@@ -361,7 +361,7 @@ type AccountUsageService struct {
 	cache                   *UsageCache
 	identityCache           IdentityCache
 	tlsFPProfileService     *TLSFingerprintProfileService
-	sub2apiBalanceFetcher   Sub2APIBalanceFetcher
+	poolBalanceCache        *sub2apiBalanceCache
 	agentIdentityTaskMu     sync.Mutex
 	agentIdentityWS         agentIdentityWSConnectionInvalidator
 	opsMonitoring           opsMonitoringStatusReader
@@ -371,7 +371,7 @@ type AccountUsageService struct {
 // changing the constructor used by focused service tests.
 func (s *AccountUsageService) SetSub2APIBalanceFetcher(fetcher Sub2APIBalanceFetcher) {
 	if s != nil {
-		s.sub2apiBalanceFetcher = fetcher
+		s.poolBalanceCache = &sub2apiBalanceCache{repo: s.accountRepo, fetcher: fetcher}
 	}
 }
 
@@ -425,20 +425,10 @@ func (s *AccountUsageService) getUsageForAccount(ctx context.Context, account *A
 	accountID := account.ID
 
 	if account.IsPoolMode() {
-		if s.sub2apiBalanceFetcher == nil {
-			return nil, fmt.Errorf("sub2api balance fetcher is not configured")
+		if s.poolBalanceCache == nil || s.poolBalanceCache.fetcher == nil {
+			return nil, fmt.Errorf("sub2api balance cache is not configured")
 		}
-		balance, err := s.sub2apiBalanceFetcher.FetchBalance(ctx, account)
-		if err != nil {
-			return nil, err
-		}
-		now := time.Now().UTC()
-		return &UsageInfo{
-			Source:        "active",
-			UpdatedAt:     &now,
-			Balance:       &balance,
-			BalanceSource: "sub2api",
-		}, nil
+		return s.poolBalanceCache.get(ctx, account, forceProbe)
 	}
 
 	// Dedicated UI load-test accounts must remain fully interactive without ever

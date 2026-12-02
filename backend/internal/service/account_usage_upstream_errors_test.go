@@ -69,12 +69,15 @@ func TestProvideAccountUsageService_PreservesPoolBalanceAndMonitoring(t *testing
 			svc := ProvideAccountUsageService(nil, repo, nil, nil, nil, nil, nil, nil,
 				NewUsageCache(), nil, nil, nil, upstream, cfg, ops)
 
-			usage, err := svc.GetUsageForAccount(context.Background(), &Account{
+			account := &Account{
 				ID: 42, Type: AccountTypeAPIKey,
 				Credentials: map[string]any{
 					"pool_mode": true, "api_key": "test-key", "base_url": "http://pool.example.test",
 				},
-			})
+			}
+			svc.accountRepo = newPoolBalanceRepo(account)
+			svc.SetSub2APIBalanceFetcher(NewSub2APIBalanceFetcherService(upstream, cfg))
+			usage, err := svc.GetUsageForAccount(context.Background(), account, true)
 			require.NoError(t, err)
 			require.NotNil(t, usage.Balance)
 			require.Equal(t, 12.34, *usage.Balance)

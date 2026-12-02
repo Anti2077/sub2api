@@ -237,3 +237,29 @@ func TestScopedAdminBatchAuthorizationPrecedesETag(t *testing.T) {
 	require.Empty(t, w.Header().Get("ETag"))
 	require.NotContains(t, w.Body.String(), "CACHE_SECRET")
 }
+
+func TestScopedAdminPoolBalanceProjectionAndMetadata(t *testing.T) {
+	a := &service.Account{ID: 1, Platform: "openai", Type: "apikey", GroupIDs: []int64{1},
+		Credentials: map[string]any{"pool_mode": true, "api_key": "API_KEY_SECRET", "base_url": "https://URL_SECRET"},
+		Extra:       map[string]any{"sub2api_balance_snapshot": map[string]any{"fingerprint": "FINGERPRINT_SECRET"}}}
+	balance := 12.34
+	u := &service.UsageInfo{Source: "cache", Balance: &balance, BalanceSource: "sub2api", Error: "TRANSPORT_SECRET"}
+	p := adminaccess.Policy{Rules: []adminaccess.Rule{{Permissions: []string{"accounts.read", "accounts.usage.read"},
+		GroupIDs: []int64{1}, AccountTypes: []string{"apikey"}, Platforms: []string{"openai"}}}}
+	out := scopedUsageDTO(u, p, a)
+	require.Equal(t, &balance, out["balance"])
+	require.Equal(t, "sub2api", out["balance_source"])
+	require.Equal(t, "cache", out["source"])
+	require.NotEmpty(t, out["error"])
+	account := scopedAdminAccountDTO(a, p)
+	require.Equal(t, true, account["credentials"].(gin.H)["pool_mode"])
+	raw, err := json.Marshal(gin.H{"account": account, "usage": out})
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "SECRET")
+	require.NotContains(t, string(raw), "fingerprint")
+
+	p.Rules[0].Permissions = []string{"accounts.read"}
+	account = scopedAdminAccountDTO(a, p)
+	_, hasPool := account["credentials"].(gin.H)["pool_mode"]
+	require.False(t, hasPool, "pool usage metadata requires usage-read permission")
+}

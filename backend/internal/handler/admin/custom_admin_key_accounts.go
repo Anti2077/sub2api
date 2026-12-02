@@ -62,6 +62,13 @@ func scopedAdminAccountDTO(a *service.Account, p adminaccess.Policy) gin.H {
 		result["created_at"] = a.CreatedAt
 	}
 	if p.AllowsAccount("accounts.usage.read", resource) {
+		// Pool-mode visibility is safe metadata; never expose its API key or URL.
+		credentials, _ := result["credentials"].(gin.H)
+		if credentials == nil {
+			credentials = gin.H{}
+		}
+		credentials["pool_mode"] = a.IsPoolMode()
+		result["credentials"] = credentials
 		extra, _ := result["extra"].(gin.H)
 		if extra == nil {
 			extra = gin.H{}

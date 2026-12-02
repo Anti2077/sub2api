@@ -578,6 +578,10 @@ export default {
       },
       usageWindow: {
         upstreamBalance: '上游余额 ${value}',
+        poolBalanceJustUpdated: '刚刚更新',
+        poolBalanceUpdatedMinutesAgo: '{minutes} 分钟前更新',
+        poolBalancePending: '等待自动获取余额',
+        poolBalanceRefreshFailed: '最近刷新失败；稍后自动重试',
         statsTitle: '5小时窗口用量统计',
         statsTitleDaily: '每日用量统计',
         geminiProDaily: 'Pro',

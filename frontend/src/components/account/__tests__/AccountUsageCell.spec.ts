@@ -20,7 +20,7 @@ vi.mock('vue-i18n', async () => {
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string) => key
+      t: (key: string, params?: { minutes?: number }) => params?.minutes != null ? key + ':' + params.minutes : key
     })
   }
 })
@@ -2483,5 +2483,54 @@ describe('AccountUsageCell', () => {
     expect(wrapper.text()).toContain('7d|56')
     expect(wrapper.text()).not.toContain('7d S')
     expect(wrapper.text()).not.toContain('7d F')
+  })
+})
+
+describe('pool balance cache age', () => {
+  it('shows the successful snapshot age, advances it, and retains it on a failed refresh', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date('2026-12-02T10:00:00Z'))
+    getUsage.mockResolvedValue({
+      source: 'cache', balance: 12.34, balance_source: 'sub2api', updated_at: '2026-12-02T09:57:00Z'
+    })
+    const wrapper = mount(AccountUsageCell, {
+      props: { account: makeAccount({ id: 99401, platform: 'openai', type: 'apikey', credentials: { pool_mode: true } }) },
+      global: { stubs: { UsageProgressBar: true, AccountQuotaInfo: true } }
+    })
+    try {
+      await flushPromises()
+      expect(getUsage).toHaveBeenLastCalledWith(99401)
+      expect(wrapper.get('[data-test="pool-balance-updated-at"]').text()).toContain('poolBalanceUpdatedMinutesAgo:3')
+      expect(wrapper.get('time').attributes('datetime')).toBe('2026-12-02T09:57:00Z')
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(wrapper.get('time').text()).toContain('poolBalanceUpdatedMinutesAgo:4')
+
+      getUsage.mockResolvedValueOnce({
+        source: 'cache', balance: 12.34, balance_source: 'sub2api',
+        updated_at: '2026-12-02T09:57:00Z', error: 'Upstream balance refresh failed'
+      })
+      await wrapper.get('button').trigger('click')
+      await flushPromises()
+      expect(getUsage).toHaveBeenLastCalledWith(99401, 'active', true)
+      expect(wrapper.text()).toContain('usageWindow.upstreamBalance')
+      expect(wrapper.text()).toContain('usageWindow.poolBalanceRefreshFailed')
+      expect(wrapper.get('time').text()).toContain('poolBalanceUpdatedMinutesAgo:4')
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows a cold cache as waiting for automatic refresh', async () => {
+    getUsage.mockResolvedValueOnce({ source: 'cache', balance_source: 'sub2api', updated_at: null })
+    const wrapper = mount(AccountUsageCell, {
+      props: { account: makeAccount({ id: 99402, platform: 'openai', type: 'apikey', credentials: { pool_mode: true } }) },
+      global: { stubs: { UsageProgressBar: true, AccountQuotaInfo: true } }
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('usageWindow.poolBalancePending')
+    expect(wrapper.find('time').exists()).toBe(false)
+    expect(getUsage).toHaveBeenLastCalledWith(99402)
+    wrapper.unmount()
   })
 })

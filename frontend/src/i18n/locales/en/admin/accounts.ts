@@ -1801,6 +1801,10 @@ export default {
       },
       usageWindow: {
         upstreamBalance: 'Upstream balance ${value}',
+        poolBalanceJustUpdated: 'Updated just now',
+        poolBalanceUpdatedMinutesAgo: 'Updated {minutes} minutes ago',
+        poolBalancePending: 'Waiting for automatic balance refresh',
+        poolBalanceRefreshFailed: 'Last refresh failed; automatic retry scheduled',
         statsTitle: '5-Hour Window Usage Statistics',
         statsTitleDaily: 'Daily Usage Statistics',
         geminiProDaily: 'Pro',

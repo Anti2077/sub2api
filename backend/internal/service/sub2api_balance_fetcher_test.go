@@ -142,10 +142,10 @@ func TestAccountUsageServicePoolModeUsesSub2APIBalance(t *testing.T) {
 		ID: 7, Type: AccountTypeAPIKey,
 		Credentials: map[string]any{"pool_mode": true},
 	}
-	repo := &stubOpenAIAccountRepo{accounts: []Account{*account}}
+	repo := newPoolBalanceRepo(account)
 	svc := &AccountUsageService{accountRepo: repo}
 	svc.SetSub2APIBalanceFetcher(sub2APIBalanceFetcherStub{})
-	usage, err := svc.GetUsage(context.Background(), account.ID)
+	usage, err := svc.GetUsage(context.Background(), account.ID, true)
 	if err != nil {
 		t.Fatalf("GetUsage() error = %v", err)
 	}

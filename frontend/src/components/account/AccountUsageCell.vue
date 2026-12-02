@@ -1,27 +1,28 @@
 <template>
   <div ref="rootRef" v-if="showUsageWindows" :aria-busy="loading || activeQueryLoading">
-    <!-- Pool mode API-key accounts: read the upstream Sub2API wallet balance. -->
+    <!-- Pool balances are persisted and refreshed by the backend every 5 minutes. -->
     <template v-if="isPoolModeAccount">
-      <div v-if="loading" class="space-y-1.5">
+      <div v-if="loading && usageInfo?.balance == null" class="space-y-1.5">
         <div class="h-3 w-24 animate-pulse rounded bg-gray-200 dark:bg-gray-700"></div>
       </div>
-      <div v-else-if="error" class="space-y-1">
-        <div class="text-xs text-red-500">{{ error }}</div>
-        <button
-          type="button"
-          class="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9px] font-medium text-blue-600 transition-colors hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30"
-          :disabled="activeQueryLoading"
-          @click="loadActiveUsage"
-        >
-          <svg class="h-2.5 w-2.5" :class="{ 'animate-spin': activeQueryLoading }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-          </svg>
-          {{ t('admin.accounts.usageWindow.activeQuery') }}
-        </button>
-      </div>
-      <div v-else-if="usageInfo?.balance != null" class="space-y-1">
-        <div class="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+      <div v-else class="space-y-1">
+        <div v-if="usageInfo?.balance != null" class="text-xs font-medium text-emerald-600 dark:text-emerald-400">
           {{ t('admin.accounts.usageWindow.upstreamBalance', { value: formatPoolBalance(usageInfo.balance) }) }}
+        </div>
+        <div v-else-if="!error && !usageInfo?.error" class="text-xs text-gray-400">
+          {{ t('admin.accounts.usageWindow.poolBalancePending') }}
+        </div>
+        <time
+          v-if="usageInfo?.updated_at"
+          data-test="pool-balance-updated-at"
+          class="block text-[10px] text-gray-500 dark:text-gray-400"
+          :datetime="usageInfo.updated_at"
+          :title="formatDateTime(usageInfo.updated_at)"
+        >
+          {{ poolBalanceAgeLabel }}
+        </time>
+        <div v-if="error || usageInfo?.error" class="text-[10px] text-amber-600 dark:text-amber-400">
+          {{ t('admin.accounts.usageWindow.poolBalanceRefreshFailed') }}
         </div>
         <button
           type="button"
@@ -35,7 +36,6 @@
           {{ t('admin.accounts.usageWindow.activeQuery') }}
         </button>
       </div>
-      <div v-else class="text-xs text-gray-400">-</div>
     </template>
     <!-- Anthropic OAuth and Setup Token accounts: fetch real usage data -->
     <template
@@ -817,6 +817,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useNow } from '@vueuse/core'
 import { adminAPI } from '@/api/admin'
 import type { Account, AccountUsageInfo, GeminiCredentials, WindowStats } from '@/types'
 import { buildAccountUsageRefreshKey } from '@/utils/accountUsageRefresh'
@@ -1729,6 +1730,16 @@ const loadActiveUsage = async () => {
     if (!unmounted.value) activeQueryLoading.value = false
   }
 }
+
+const poolBalanceNow = useNow({ interval: 60_000 })
+const poolBalanceAgeLabel = computed(() => {
+  const updatedAt = Date.parse(usageInfo.value?.updated_at ?? '')
+  if (!Number.isFinite(updatedAt)) return ''
+  const minutes = Math.max(0, Math.floor((poolBalanceNow.value.getTime() - updatedAt) / 60_000))
+  return minutes === 0
+    ? t('admin.accounts.usageWindow.poolBalanceJustUpdated')
+    : t('admin.accounts.usageWindow.poolBalanceUpdatedMinutesAgo', { minutes })
+})
 
 const formatPoolBalance = (value: number) => {
   if (!Number.isFinite(value)) return '-'

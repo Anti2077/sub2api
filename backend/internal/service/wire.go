@@ -260,6 +260,7 @@ func ProvideAccountUsageService(
 		tlsFPProfileService,
 	)
 	service.SetSub2APIBalanceFetcher(NewSub2APIBalanceFetcherService(httpUpstream, cfg))
+	service.StartPoolBalanceRefresh()
 	service.agentIdentityWS = openAIGatewayService
 	if opsService != nil {
 		service.opsMonitoring = opsService

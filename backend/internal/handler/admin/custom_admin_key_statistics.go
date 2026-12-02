@@ -196,6 +196,13 @@ func scopedUsageDTO(u *service.UsageInfo, p adminaccess.Policy, a *service.Accou
 		"is_banned":                 u.IsBanned,
 		"is_forbidden":              u.IsForbidden,
 	}
+	if a.IsPoolMode() && u.BalanceSource == "sub2api" {
+		out["balance"] = u.Balance
+		out["balance_source"] = u.BalanceSource
+		if u.Error != "" {
+			out["error"] = "Upstream balance refresh failed"
+		}
+	}
 	if p.AllowsAccount("accounts.identity.read", scopedAccountResource(a)) {
 		out["subscription_tier"] = u.SubscriptionTier
 		out["subscription_tier_raw"] = u.SubscriptionTierRaw
