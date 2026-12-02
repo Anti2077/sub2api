@@ -70,7 +70,9 @@
       "source-map-js@<1.2.2": ">=1.2.2",
       "follow-redirects@<1.16.2": ">=1.16.2",
       "editorconfig@1>minimatch": "^9.0.9",
-      "decode-uri-component@<0.5.1": ">=0.5.1"
+      "decode-uri-component@<0.5.1": ">=0.5.1",
+      "cross-spawn@>=7.0.0 <7.1.0": "^7.1.0",
+      "ws@>=8.0.0 <8.23.0": "^8.23.0"
     }
   }
 }
