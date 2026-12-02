@@ -9,7 +9,9 @@ permissions:
 
 jobs:
   shell:
-    runs-on: macos-15
+    # These mocked deployment tests need BSD tools, but do not require ARM hardware.
+    # Use Intel runners to avoid the macOS ARM capacity queue.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v6
       - name: Check deployment scripts
