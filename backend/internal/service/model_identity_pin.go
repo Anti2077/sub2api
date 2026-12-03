@@ -132,10 +132,10 @@ func (s *GatewayService) selectIdentityTarget(ctx context.Context, groupID *int6
 	}
 	if !slot.Acquired {
 		cfg := s.schedulingConfig()
-		result, err := s.newSelectionResult(ctx, a, false, nil, &AccountWaitPlan{AccountID: a.ID, MaxConcurrency: a.Concurrency, Timeout: cfg.FallbackWaitTimeout, MaxWaiting: cfg.FallbackMaxWaiting})
+		result, err := s.newSelectionResult(ctx, groupID, a, false, nil, &AccountWaitPlan{AccountID: a.ID, MaxConcurrency: a.Concurrency, Timeout: cfg.FallbackWaitTimeout, MaxWaiting: cfg.FallbackMaxWaiting})
 		return result, true, err
 	}
-	result, e := s.newSelectionResult(ctx, a, true, slot.ReleaseFunc, nil)
+	result, e := s.newSelectionResult(ctx, groupID, a, true, slot.ReleaseFunc, nil)
 	return result, true, e
 }
 func (s *OpenAIGatewayService) selectOpenAIIdentityTarget(ctx context.Context, groupID *int64, model string, excluded map[int64]struct{}, transport OpenAIUpstreamTransport, capability OpenAIEndpointCapability, imageCapability OpenAIImagesCapability, compact bool, platform string) (*AccountSelectionResult, bool, error) {
