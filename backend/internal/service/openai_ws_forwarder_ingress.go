@@ -1736,7 +1736,8 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					truncateOpenAIWSLogValue(expectedPrev, openAIWSIDValueMaxLen),
 					hasFunctionCallOutput,
 				)
-			} else if !shouldKeepPreviousResponseID && !lastTurnReplayInputComplete {
+			} else if !shouldKeepPreviousResponseID && !currentTurnReplayInputComplete {
+				// A complete previous turn does not cover an unknown or external chain.
 				logOpenAIWSModeInfo(
 					"ingress_ws_prev_response_strict_eval account_id=%d turn=%d conn_id=%s action=keep_previous_response_id reason=%s drop_reason=incomplete_replay_history previous_response_id=%s expected_previous_response_id=%s has_function_call_output=%v",
 					account.ID,

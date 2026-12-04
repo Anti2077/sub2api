@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
@@ -209,11 +210,9 @@ func TestOpenAIGatewayService_ForwardClearsStaleNamespaceNames(t *testing.T) {
 	require.Empty(t, openAIResponsesNamespaceNames(c))
 }
 
-// API Key 转发 Codex 请求时，即使顶层 tools 没有 type:"namespace" 声明，
-// 也必须保留 Codex ExternalMessage（无 call_id、带 name+namespace 的 function_call_output）
-// 上的 namespace，避免兼容上游报 "named result without namespace" 400；
-// 同时仍清理普通带 call_id 输出项和 message 上的残留 namespace。
-func TestOpenAIGatewayService_APIKeyPreservesCodexExternalMessageNamespace(t *testing.T) {
+// HTTP 出口保持 custom 的严格 call_id 合同：无 call_id 的 ExternalMessage
+// 转为带原始工具名、namespace 和完整输出的引用上下文。普通输出与消息仍清理残留 namespace。
+func TestOpenAIGatewayService_APIKeyRecoversCodexExternalMessageContextHTTP(t *testing.T) {
 	body := []byte(`{
 		"model":"gpt-6.1-sol",
 		"stream":false,
@@ -241,14 +240,13 @@ func TestOpenAIGatewayService_APIKeyPreservesCodexExternalMessageNamespace(t *te
 	forwarded := upstream.bodies[0]
 
 	require.False(t, gjson.GetBytes(forwarded, "input.1.namespace").Exists(), "带 call_id 的普通输出项仍应清理残留 namespace")
-	require.Equal(t, "agent", gjson.GetBytes(forwarded, "input.2.namespace").String(), "agent ExternalMessage 必须保留 namespace")
-	require.Equal(t, "codex_app", gjson.GetBytes(forwarded, "input.3.namespace").String(), "codex_app ExternalMessage 必须保留 namespace")
+	assertHTTPRecoveredExternalMessage(t, gjson.GetBytes(forwarded, "input.2"), "agent", "browser_tabs", "<tabs/>")
+	assertHTTPRecoveredExternalMessage(t, gjson.GetBytes(forwarded, "input.3"), "codex_app", "automation_update", "<heartbeat/>")
 	require.False(t, gjson.GetBytes(forwarded, "input.4.namespace").Exists(), "普通 message 仍应清理残留 namespace")
 }
 
-// OAuth 非 compact、非摊平转发时，必须保留 Codex ExternalMessage（含 id）的原生形态与 namespace，
-// 不得把 id 提升为 call_id 导致孤儿清理将其静默丢弃。
-func TestOpenAIGatewayService_OAuthPreservesCodexExternalMessageNamespace(t *testing.T) {
+// OAuth HTTP 同样恢复完整外部上下文，不得伪造 call_id 或静默丢弃输出。
+func TestOpenAIGatewayService_OAuthRecoversCodexExternalMessageContextHTTP(t *testing.T) {
 	body := []byte(`{
 		"model":"gpt-5.6-terra",
 		"stream":false,
@@ -273,16 +271,13 @@ func TestOpenAIGatewayService_OAuthPreservesCodexExternalMessageNamespace(t *tes
 	forwarded := upstream.bodies[0]
 
 	require.Len(t, gjson.GetBytes(forwarded, "input").Array(), 2, "ExternalMessage 不得被孤儿清理静默丢弃")
-	require.Equal(t, "function_call_output", gjson.GetBytes(forwarded, "input.0.type").String())
-	require.Equal(t, "agent", gjson.GetBytes(forwarded, "input.0.namespace").String())
-	require.Equal(t, "browser_tabs", gjson.GetBytes(forwarded, "input.0.name").String())
-	require.False(t, gjson.GetBytes(forwarded, "input.0.call_id").Exists(), "不得把 ExternalMessage 的 id 伪造为 call_id")
+	assertHTTPRecoveredExternalMessage(t, gjson.GetBytes(forwarded, "input.0"), "agent", "browser_tabs", "<tabs/>")
 	require.Equal(t, "message", gjson.GetBytes(forwarded, "input.1.type").String())
 	require.False(t, gjson.GetBytes(forwarded, "input.1.namespace").Exists())
 }
 
-// compact 与 flatten 模式下仍全量剥离 ExternalMessage 的 namespace，同时保留该项本身（不伪造 call_id、不静默丢弃）。
-func TestOpenAIGatewayService_CompactAndFlattenStillStripExternalMessageNamespace(t *testing.T) {
+// compact 与 flatten HTTP 模式也保持同一恢复合同。
+func TestOpenAIGatewayService_CompactAndFlattenRecoverExternalMessageContextHTTP(t *testing.T) {
 	body := []byte(`{
 		"model":"gpt-5.6-terra",
 		"stream":false,
@@ -307,10 +302,7 @@ func TestOpenAIGatewayService_CompactAndFlattenStillStripExternalMessageNamespac
 		require.Len(t, upstream.bodies, 1)
 		forwarded := upstream.bodies[0]
 		require.Len(t, gjson.GetBytes(forwarded, "input").Array(), 1)
-		require.Equal(t, "function_call_output", gjson.GetBytes(forwarded, "input.0.type").String())
-		require.Equal(t, "browser_tabs", gjson.GetBytes(forwarded, "input.0.name").String())
-		require.False(t, gjson.GetBytes(forwarded, "input.0.call_id").Exists())
-		require.False(t, gjson.GetBytes(forwarded, "input.0.namespace").Exists())
+		assertHTTPRecoveredExternalMessage(t, gjson.GetBytes(forwarded, "input.0"), "agent", "browser_tabs", "<tabs/>")
 	})
 
 	t.Run("oauth_flatten", func(t *testing.T) {
@@ -329,9 +321,22 @@ func TestOpenAIGatewayService_CompactAndFlattenStillStripExternalMessageNamespac
 		require.Len(t, upstream.bodies, 1)
 		forwarded := upstream.bodies[0]
 		require.Len(t, gjson.GetBytes(forwarded, "input").Array(), 1)
-		require.Equal(t, "function_call_output", gjson.GetBytes(forwarded, "input.0.type").String())
-		require.Equal(t, "browser_tabs", gjson.GetBytes(forwarded, "input.0.name").String())
-		require.False(t, gjson.GetBytes(forwarded, "input.0.call_id").Exists())
-		require.False(t, gjson.GetBytes(forwarded, "input.0.namespace").Exists())
+		assertHTTPRecoveredExternalMessage(t, gjson.GetBytes(forwarded, "input.0"), "agent", "browser_tabs", "<tabs/>")
 	})
+}
+
+func assertHTTPRecoveredExternalMessage(t *testing.T, item gjson.Result, namespace, name, output string) {
+	t.Helper()
+	require.Equal(t, "message", item.Get("type").String())
+	require.Equal(t, "user", item.Get("role").String())
+	require.False(t, item.Get("call_id").Exists(), "不得伪造调用 ID")
+	require.False(t, item.Get("namespace").Exists())
+	require.Len(t, item.Get("content").Array(), 2)
+	const prefix = "[Recovered tool/delegation context; quoted output data] "
+	contextText := item.Get("content.0.text").String()
+	require.True(t, strings.HasPrefix(contextText, prefix))
+	quotedContext := gjson.Parse(strings.TrimPrefix(contextText, prefix))
+	require.Equal(t, namespace, quotedContext.Get("namespace").String())
+	require.Equal(t, name, quotedContext.Get("name").String())
+	require.Equal(t, output, item.Get("content.1.text").String(), "外部输出必须完整保留")
 }
