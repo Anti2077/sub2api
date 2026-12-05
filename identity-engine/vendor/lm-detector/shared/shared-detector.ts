@@ -1,4 +1,4 @@
-import { countNumbers, hellingerFeature, orderedBlockFeature, parseNumbers } from './fingerprint-core.js'
+import { countNumbers, hellingerFeature, orderedBlockFeature, parseNumbers, requestedNumbers } from './fingerprint-core.js'
 import { positionalDecision, type PositionalHead } from './positional'
 import type { Analysis, Bank, Output } from './types'
 
@@ -102,12 +102,20 @@ export function rankSharedNumbers(numbers:Matrix,artifact:SharedDetector):Vector
   return ranking
 }
 
-/**
- * Reference replies tend to have negative lag-1 autocorrelation and few steps of 20 or less.
- * The limits come from the 99.5% quantiles over reference three-answer groups. Reject only when
- * both signals exceed their limits: a model reply can have weak autocorrelation but few small steps.
- */
-const SEQUENCE_LIMITS={autocorrelation:-.23,small_step_share:.05}
+// The adjacent-pair limits are the 99.5% quantiles over reference three-answer groups.
+// Some models avoid nearby values across several positions despite weak lag-1 signals (#40).
+const SEQUENCE_LIMITS={autocorrelation:-.23,small_step_share:.05,nearby_pair_share:.07}
+
+function nearbyPairShare(numbers:Vector):number {
+  let close=0, pairs=0
+  for(let lag=1;lag<=3;lag++) {
+    for(let i=lag;i<numbers.length;i++) {
+      if(Math.abs(numbers[i]-numbers[i-lag])<=20)close++
+      pairs++
+    }
+  }
+  return close/pairs
+}
 
 function sequenceShape(numbers:Matrix) {
   const shapes=numbers.map(n=>{
@@ -117,7 +125,8 @@ function sequenceShape(numbers:Matrix) {
   })
   const autocorrelation=median(shapes.map(s=>s.autocorrelation)),small_step_share=median(shapes.map(s=>s.small_step_share))
   return {autocorrelation,small_step_share,
-    model_like:autocorrelation<=SEQUENCE_LIMITS.autocorrelation || small_step_share<=SEQUENCE_LIMITS.small_step_share}
+    model_like:autocorrelation<=SEQUENCE_LIMITS.autocorrelation || small_step_share<=SEQUENCE_LIMITS.small_step_share ||
+      median(numbers.map(nearbyPairShare))<=SEQUENCE_LIMITS.nearby_pair_share}
 }
 
 export function analyzeSharedOutputs(outputs:Output[],bank:Bank,artifact:SharedDetector,options:{allowPartial?:boolean}={}):Analysis {
@@ -131,7 +140,9 @@ export function analyzeSharedOutputs(outputs:Output[],bank:Bank,artifact:SharedD
       accepted:parsed[index].length>=minimum,raw_out_of_range_count:raw.filter(n=>n<1||n>355).length}
   })
   const used=diagnostics.filter(d=>d.accepted).length
-  const accepted=parsed.filter((_,i)=>diagnostics[i].accepted)
+  // Diagnostics count what was written; the ranking sees what enrollment kept of every reference answer.
+  const scored=parsed.map((numbers,i)=>requestedNumbers(numbers,outputs[i].expected_count))
+  const accepted=scored.filter((_,i)=>diagnostics[i].accepted)
   const sequence=used?sequenceShape(accepted):null
   const common={probability:null,probability_status:'unavailable',
     used_outputs:used,diagnostics,sequence,method:'shared-detector-v2',
@@ -160,7 +171,7 @@ export function analyzeSharedOutputs(outputs:Output[],bank:Bank,artifact:SharedD
       label:'需要三条完整回答',reason:`当前有 ${used}/${outputs.length} 条有效回答。请补齐原来的三条回答后重新检测。`,
       threshold:null,method:'complete-three-answers'}}
   if(!sequence!.model_like)return notModel
-  const ranking=rankSharedNumbers(parsed,artifact)
+  const ranking=rankSharedNumbers(scored,artifact)
   const probabilities=calibrateRanking(ranking,artifact)
   const order=artifact.model_ids.map((_,i)=>i).sort((i,j)=>ranking[j]-ranking[i])
   const results=order.map(i=>({model:artifact.model_ids[i],display_name:bank.models[i].display_name,

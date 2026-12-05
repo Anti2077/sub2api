@@ -1,6 +1,8 @@
 <div align="center">
 
-# LM Fingerpoint Detector
+<img src="./web/public/branding/logo.png" alt="Dubias" width="512" height="512" />
+
+# Dubias
 
 **让模型随手写几百个整数，识别 API 背后的大语言模型**
 
@@ -12,7 +14,7 @@
 [![PyPI](https://img.shields.io/pypi/v/lmfpd?logo=pypi&logoColor=white&label=PyPI)](https://pypi.org/project/lmfpd/)
 [![Web](https://img.shields.io/badge/Web-lm.ikale.io-0ea5e9)](https://lm.ikale.io)
 [![Docs](https://img.shields.io/badge/Docs-lm.ikale.io%2Fdocs-6366f1)](https://lm.ikale.io/docs/)
-[![Bun](https://img.shields.io/badge/Bun-1.4.2-000?logo=bun)](https://bun.sh)
+[![Bun](https://img.shields.io/badge/Bun-1.4.4-000?logo=bun)](https://bun.sh)
 [![License](https://img.shields.io/badge/license-MIT-22c55e)](./LICENSE)
 
 [在线检测](https://lm.ikale.io) · [文档](https://lm.ikale.io/docs/) · [快速开始](#快速开始) · [命令行](https://lm.ikale.io/docs/cli) · [SDK](https://lm.ikale.io/docs/sdk) · [原理](https://lm.ikale.io/docs/principles)
@@ -23,7 +25,7 @@
 
 ## 简介
 
-中转站或第三方 API 声称提供某个模型，实际接入的可能是另一个模型。LM Fingerpoint Detector 用一个与语义无关的任务核对这一点：让模型凭第一反应写出约 300 个 1–355 之间的整数。语言模型写出的“随机数”并不均匀，每个模型偏好的数值、区间和末位数字相对稳定。检测器把这组分布与参考库比对，给出最接近的候选模型。
+中转站或第三方 API 声称提供某个模型，实际接入的可能是另一个模型。Dubias 用一个与语义无关的任务核对这一点：让模型凭第一反应写出约 300 个 1–355 之间的整数。语言模型写出的“随机数”并不均匀，每个模型偏好的数值、区间和末位数字相对稳定。检测器把这组分布与参考库比对，给出最接近的候选模型。
 
 - **三种入口**：[网页](https://lm.ikale.io)支持手动粘贴和直连 API；命令行 `fpd` 提供实时终端界面、多轮检测和 JSON 输出；[SDK](https://lm.ikale.io/docs/sdk) 让 TypeScript、Rust、Go 和 Python 程序直接给回答评分或检测 API 渠道，结果与命令行一致。
 - **三种协议**：OpenAI Responses、Chat Completions 和 Anthropic Messages，默认使用 SSE 流式响应。
@@ -33,7 +35,7 @@
 - **可追溯的数据维护**：`fpd sample`、`fpd enroll`、`fpd retrain` 依次完成采样、入库和离线重训。失败记录和旧尝试全部保留。
 
 > [!IMPORTANT]
-> 检测结果是**参考库内的封闭集合排序**。不在库中的模型也会得到一个“最像”的候选，排名分数和置信度都不是身份证明。判断渠道是否可信时，请固定请求参数、重复多轮，并结合其他证据。
+> 检测结果是**参考库内的封闭集合排序**。不在库中的模型也会得到一个“最像”的候选，排名分数和置信度都不是身份证明。判断渠道是否可信时，请固定请求参数、重复多轮，并结合其他证据。使用前请阅读[免责声明](https://lm.ikale.io/docs/disclaimer)。
 
 ## 快速开始
 
@@ -45,16 +47,16 @@
 # Node.js ≥ 22
 npx lmfpd@latest -b https://api.example.com/v1 -k sk-xxx -m gpt-6-astra
 
-# Bun ≥ 1.4.2
+# Bun ≥ 1.4.4
 bunx --bun lmfpd@latest -b https://api.example.com/v1 -k sk-xxx -m gpt-6-astra
 ```
 
 **SDK**：在自己的程序里评分或检测，四种语言功能相同：
 
 ```sh
-npm install lmfpd-sdk                                  # TypeScript（Node.js ≥ 22 / Bun ≥ 1.4.2）
+npm install lmfpd-sdk                                  # TypeScript（Node.js ≥ 22 / Bun ≥ 1.4.4）
 cargo add lmfpd                                        # Rust
-go get github.com/Ikaleio/lm-detector/sdk/go@latest    # Go ≥ 1.23
+go get github.com/Ikaleio/dubias/sdk/go@latest    # Go ≥ 1.23
 pip install lmfpd                                      # Python ≥ 3.10
 ```
 

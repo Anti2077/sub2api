@@ -1,6 +1,8 @@
 <div align="center">
 
-# LM Fingerpoint Detector
+<img src="./web/public/branding/logo.png" alt="Dubias" width="512" height="512" />
+
+# Dubias
 
 **Identify the large language model behind an API from a few hundred first-instinct integers**
 
@@ -12,7 +14,7 @@
 [![PyPI](https://img.shields.io/pypi/v/lmfpd?logo=pypi&logoColor=white&label=PyPI)](https://pypi.org/project/lmfpd/)
 [![Web](https://img.shields.io/badge/Web-lm.ikale.io-0ea5e9)](https://lm.ikale.io)
 [![Docs](https://img.shields.io/badge/Docs-lm.ikale.io%2Fdocs-6366f1)](https://lm.ikale.io/docs/en)
-[![Bun](https://img.shields.io/badge/Bun-1.4.2-000?logo=bun)](https://bun.sh)
+[![Bun](https://img.shields.io/badge/Bun-1.4.4-000?logo=bun)](https://bun.sh)
 [![License](https://img.shields.io/badge/license-MIT-22c55e)](./LICENSE)
 
 [Web detector](https://lm.ikale.io) · [Docs](https://lm.ikale.io/docs/en) · [Quick start](#quick-start) · [Command line](https://lm.ikale.io/docs/en/cli) · [SDK](https://lm.ikale.io/docs/en/sdk) · [How it works](https://lm.ikale.io/docs/en/principles)
@@ -23,7 +25,7 @@
 
 ## Introduction
 
-An API relay or a third-party provider can claim to serve one model and actually serve another. LM Fingerpoint Detector checks this claim with a task that has no semantic content: the model writes about 300 integers from 1 to 355, each chosen by first instinct. The "random" numbers that a language model writes are not uniform. Each model has relatively stable preferences for values, ranges, and final digits. The detector compares this distribution with a reference bank and ranks the closest candidate models.
+An API relay or a third-party provider can claim to serve one model and actually serve another. Dubias checks this claim with a task that has no semantic content: the model writes about 300 integers from 1 to 355, each chosen by first instinct. The "random" numbers that a language model writes are not uniform. Each model has relatively stable preferences for values, ranges, and final digits. The detector compares this distribution with a reference bank and ranks the closest candidate models.
 
 - **Three entry points**: the [website](https://lm.ikale.io) accepts pasted answers or calls an API directly. The `fpd` command line tool shows a live terminal interface and supports multiple rounds and JSON output. The [SDKs](https://lm.ikale.io/docs/en/sdk) let TypeScript, Rust, Go, and Python programs score replies or check an API channel directly, with the same results as the CLI.
 - **Three protocols**: OpenAI Responses, Chat Completions, and Anthropic Messages. SSE streaming is the default.
@@ -33,7 +35,7 @@ An API relay or a third-party provider can claim to serve one model and actually
 - **Traceable data maintenance**: `fpd sample`, `fpd enroll`, and `fpd retrain` collect, enroll, and refit offline. All failures and earlier attempts stay on record.
 
 > [!IMPORTANT]
-> A result is a **closed-set ranking within the reference bank**. A model that is not in the bank still gets a "closest" candidate. Ranking scores and confidence values are not proof of identity. To judge whether a channel is trustworthy, fix the request parameters, repeat several rounds, and use other evidence too.
+> A result is a **closed-set ranking within the reference bank**. A model that is not in the bank still gets a "closest" candidate. Ranking scores and confidence values are not proof of identity. To judge whether a channel is trustworthy, fix the request parameters, repeat several rounds, and use other evidence too. Read the [disclaimer](https://lm.ikale.io/docs/en/disclaimer) before use.
 
 ## Quick start
 
@@ -45,16 +47,16 @@ An API relay or a third-party provider can claim to serve one model and actually
 # Node.js 22 or later
 npx lmfpd@latest -b https://api.example.com/v1 -k sk-xxx -m gpt-6-astra
 
-# Bun 1.4.2 or later
+# Bun 1.4.4 or later
 bunx --bun lmfpd@latest -b https://api.example.com/v1 -k sk-xxx -m gpt-6-astra
 ```
 
 **SDK**: score replies or run a detection from your own program. All four languages offer the same features:
 
 ```sh
-npm install lmfpd-sdk                                  # TypeScript (Node.js 22+ or Bun 1.4.2+)
+npm install lmfpd-sdk                                  # TypeScript (Node.js 22+ or Bun 1.4.4+)
 cargo add lmfpd                                        # Rust
-go get github.com/Ikaleio/lm-detector/sdk/go@latest    # Go 1.23+
+go get github.com/Ikaleio/dubias/sdk/go@latest    # Go 1.23+
 pip install lmfpd                                      # Python 3.10+
 ```
 

@@ -5,8 +5,8 @@ The worker is a Node 24 process supervised beside the Go binary. It listens on
 and calls the Go internal capability route for each sample. Permanent API keys
 stay in Go; the worker receives only a per-run 64-byte token.
 
-The build pins `https://github.com/Ikaleio/lm-detector` at
-`4dcb4216151cbd5066d515297720130a9fd3b198` and verifies the packaged data
+The build pins `https://github.com/Ikaleio/dubias` at
+`aa45af3b51486be84e43c47a9c1dda806a1caf36` and verifies the packaged data
 hashes. `shared_detector.bin`, `unified_bank.json`, and `tokenizer_bank.json`
 are bundled; the full reference browser is retained as source provenance but
 is not served to users.
@@ -22,3 +22,8 @@ candidate rankings; partial or uncalibrated samples cannot confirm identity.
 GPT-6 Astra and GPT-6.1 Sol share the detector's reference class. These are
 site decision rules, not model-provider certification. Recent history displays
 five colored slots, with hover/focus details and click-through reports.
+
+The 2026-12-05 reference build includes 82 models (19 additions over the prior
+63-model bank). The detector, reference bank, scoring modules and checksums are
+updated together, including requested-count trimming and weak adjacent-pair
+signal handling. No production database migration or paid sampling is needed.
