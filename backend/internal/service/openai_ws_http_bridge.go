@@ -248,7 +248,11 @@ func prepareOpenAIWSHTTPBridgeBody(account *Account, payload []byte) ([]byte, er
 	}
 	delete(body, "type")
 	delete(body, "generate")
-	delete(body, "previous_response_id")
+	// API-key HTTP endpoints can resolve stored response IDs. The ingress
+	// removes the parent only after it has reconstructed the complete input.
+	if account == nil || !account.IsOpenAIApiKey() {
+		delete(body, "previous_response_id")
+	}
 	deleteOpenAIResponsesNoneReasoningEffortFromObject(account, body)
 	body["stream"] = true
 	return json.Marshal(body)
