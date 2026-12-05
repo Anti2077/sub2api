@@ -25,4 +25,23 @@ describe('translation HTML security', () => {
       warning.mockRestore()
     }
   })
+
+  it.each([
+    '<iframe src="javascript:__i18n_probe__//',
+    "<iframe src='javascript:__i18n_probe__//",
+    '<a href="javascript:__i18n_probe__//'
+  ])('keeps unterminated translation attributes from consuming the page: %s', message => {
+    const i18n = createI18n({
+      legacy: false,
+      locale: 'en',
+      escapeParameter: true,
+      warnHtmlMessage: false,
+      messages: { en: { message: baseCompile(message, { jit: true }).ast } }
+    })
+    const html = i18n.global.t('message')
+    const page = document.createElement('template')
+    page.innerHTML = `<div>${html}</div><footer class="page-tail">tail</footer>`
+    expect(page.content.querySelector('iframe, a')).toBeNull()
+    expect(page.content.querySelector('footer.page-tail')?.textContent).toBe('tail')
+  })
 })
