@@ -68,8 +68,7 @@ func sanitizeOpenAIResponsesOrphanToolOutputsWithPolicy(reqBody map[string]any, 
 		// named function outputs without a preceding function call. Preserve
 		// their native type, namespace and output instead of silently dropping
 		// the request that started the turn.
-		if callID == "" && strings.TrimSpace(firstNonEmptyString(item["type"])) == "function_call_output" &&
-			strings.TrimSpace(firstNonEmptyString(item["name"])) != "" {
+		if isStandaloneNamedFunctionCallOutput(firstNonEmptyString(item["type"]), callID, firstNonEmptyString(item["name"])) {
 			if !strictHTTP {
 				keep(nil)
 				continue
