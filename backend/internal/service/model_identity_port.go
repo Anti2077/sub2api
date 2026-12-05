@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-const IdentityEngineCommit = "4dcb4216151cbd5066d515297720130a9fd3b198"
+const IdentityEngineCommit = "aa45af3b51486be84e43c47a9c1dda806a1caf36"
 
 const (
 	DefaultIdentityConcurrentAccounts = 1

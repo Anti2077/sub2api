@@ -11,7 +11,7 @@ const { probeTokenizer, tokenizerReport } = require('./dist/shared/tokenizer-pro
 const { assertTokenizerBank } = require('./dist/shared/tokenizer-bank.js');
 const { COMMIT, verify } = require('./verify.cjs');
 const manifest = verify();
-const SOURCE = 'https://github.com/Ikaleio/lm-detector';
+const SOURCE = 'https://github.com/Ikaleio/dubias';
 const data = name => fs.readFileSync(path.join(__dirname, 'vendor/lm-detector/data', name));
 const bank = JSON.parse(data('unified_bank.json'));
 const detector = decodeDetector(new Uint8Array(data('shared_detector.bin')));
