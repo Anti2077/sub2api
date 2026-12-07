@@ -20,15 +20,23 @@ func TestGeminiResponsesGroundingPartOwnership(t *testing.T) {
 			raw := []byte(`{"candidates":[{"content":{"parts":[]},"groundingMetadata":{"webSearchQueries":["q"],"groundingChunks":[{"web":{"uri":"https://example.com","title":"source"}}],"groundingSupports":[]}}]}`)
 			var input map[string]any
 			require.NoError(t, json.Unmarshal(raw, &input))
-			candidate := input["candidates"].([]any)[0].(map[string]any)
-			candidate["content"].(map[string]any)["parts"] = []any{
+			candidates, ok := input["candidates"].([]any)
+			require.True(t, ok)
+			require.Len(t, candidates, 1)
+			candidate, ok := candidates[0].(map[string]any)
+			require.True(t, ok)
+			content, ok := candidate["content"].(map[string]any)
+			require.True(t, ok)
+			grounding, ok := candidate["groundingMetadata"].(map[string]any)
+			require.True(t, ok)
+			content["parts"] = []any{
 				map[string]any{"text": "private thought", "thought": true},
 				map[string]any{"text": tc.first},
 				map[string]any{"functionCall": map[string]any{"name": "lookup", "args": map[string]any{}}},
 				map[string]any{"inlineData": map[string]any{"mimeType": "image/png", "data": "aGVsbG8="}},
 				map[string]any{"text": tc.second},
 			}
-			candidate["groundingMetadata"].(map[string]any)["groundingSupports"] = []any{
+			grounding["groundingSupports"] = []any{
 				map[string]any{"segment": map[string]any{"partIndex": 4, "startIndex": tc.start, "endIndex": tc.end}, "groundingChunkIndices": []any{0}},
 			}
 			raw, err := json.Marshal(input)
