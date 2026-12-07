@@ -138,42 +138,70 @@ func geminiResponseToResponses(
 	responsesResp := apicompat.AnthropicToResponsesResponse(&anthropicResp)
 
 	if groundingInfo := extractGeminiGroundingMetadata(geminiResp); groundingInfo != nil {
-		var fullText strings.Builder
-		for _, item := range responsesResp.Output {
-			if item.Type != "message" {
-				continue
-			}
-			for _, part := range item.Content {
-				if part.Type == "output_text" && !strings.HasPrefix(part.Text, "![image](data:") {
-					_, _ = fullText.WriteString(part.Text)
-				}
-			}
-		}
-		if annotations := geminiGroundingToResponsesAnnotations(groundingInfo, fullText.String()); len(annotations) > 0 {
-			attached := false
-			for i := range responsesResp.Output {
-				if responsesResp.Output[i].Type != "message" {
-					continue
-				}
-				for j := range responsesResp.Output[i].Content {
-					part := &responsesResp.Output[i].Content[j]
-					if part.Type == "output_text" && !strings.HasPrefix(part.Text, "![image](data:") {
-						part.Annotations = annotations
-						attached = true
-						break
-					}
-				}
-				if attached {
-					break
-				}
-			}
-		}
+		attachGeminiResponsesGroundingAnnotations(responsesResp, geminiResp, groundingInfo)
 		if wsItems := geminiGroundingToResponsesWebSearchItems(groundingInfo); len(wsItems) > 0 {
 			responsesResp.Output = append(wsItems, responsesResp.Output...)
 		}
 	}
 
 	return responsesResp, usage, nil
+}
+
+// attachGeminiResponsesGroundingAnnotations keeps Gemini segment offsets local
+// to their original content part. Thought, tool and image parts still count in
+// Gemini partIndex, even though they do not become Responses prose blocks.
+func attachGeminiResponsesGroundingAnnotations(response *apicompat.ResponsesResponse, geminiResp map[string]any, info *geminiGroundingInfo) {
+	var textParts []*apicompat.ResponsesContentPart
+	for i := range response.Output {
+		if response.Output[i].Type != "message" {
+			continue
+		}
+		for j := range response.Output[i].Content {
+			part := &response.Output[i].Content[j]
+			if part.Type == "output_text" && !strings.HasPrefix(part.Text, "![image](data:") {
+				textParts = append(textParts, part)
+			}
+		}
+	}
+	if len(textParts) == 0 {
+		return
+	}
+	// Preserve source-only metadata when no precise support segments were supplied.
+	if len(info.Citations) == 0 {
+		textParts[0].Annotations = geminiGroundingToResponsesAnnotations(info, textParts[0].Text)
+		return
+	}
+	candidates, _ := geminiResp["candidates"].([]any)
+	if len(candidates) == 0 {
+		return
+	}
+	candidate, _ := candidates[0].(map[string]any)
+	content, _ := candidate["content"].(map[string]any)
+	parts, _ := content["parts"].([]any)
+	byOriginalIndex := make(map[int]*apicompat.ResponsesContentPart)
+	nextText := 0
+	for index, rawPart := range parts {
+		part, _ := rawPart.(map[string]any)
+		text, _ := part["text"].(string)
+		if text == "" || isGeminiThoughtPart(part) || strings.HasPrefix(text, "![image](data:") {
+			continue
+		}
+		// Conversion currently retains each prose part in order. If that contract
+		// changes, omit ambiguous annotations instead of attaching them to other text.
+		if nextText >= len(textParts) || textParts[nextText].Text != text {
+			return
+		}
+		byOriginalIndex[index] = textParts[nextText]
+		nextText++
+	}
+	for _, citation := range info.Citations {
+		part := byOriginalIndex[citation.PartIndex]
+		if part == nil {
+			continue
+		}
+		localInfo := &geminiGroundingInfo{Citations: []geminiGroundingCitation{citation}}
+		part.Annotations = append(part.Annotations, geminiGroundingToResponsesAnnotations(localInfo, part.Text)...)
+	}
 }
 
 func (s *GeminiMessagesCompatService) writeGeminiResponsesJSON(

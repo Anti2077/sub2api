@@ -14,6 +14,7 @@ type geminiGroundingSource struct {
 }
 
 type geminiGroundingCitation struct {
+	PartIndex  int
 	URL        string
 	Title      string
 	CitedText  string
@@ -214,6 +215,7 @@ func parseGeminiGroundingMetadata(gm map[string]any) *geminiGroundingInfo {
 	// 3. Supports -> citations
 	if rawSupports, ok := gm["groundingSupports"].([]any); ok && len(chunkByIdx) > 0 {
 		type citationKey struct {
+			part  int
 			url   string
 			start int
 			end   int
@@ -230,9 +232,12 @@ func parseGeminiGroundingMetadata(gm map[string]any) *geminiGroundingInfo {
 				continue
 			}
 			var segText string
-			var startIdx, endIdx int
+			var partIdx, startIdx, endIdx int
 			if seg, ok := sm["segment"].(map[string]any); ok {
 				segText, _ = seg["text"].(string)
+				if v, ok := asInt(seg["partIndex"]); ok {
+					partIdx = v
+				}
 				if v, ok := asInt(seg["startIndex"]); ok && v > 0 {
 					startIdx = v
 				}
@@ -249,12 +254,13 @@ func parseGeminiGroundingMetadata(gm map[string]any) *geminiGroundingInfo {
 				if !exists {
 					continue
 				}
-				key := citationKey{url: src.URL, start: startIdx, end: endIdx, text: segText}
+				key := citationKey{part: partIdx, url: src.URL, start: startIdx, end: endIdx, text: segText}
 				if _, dup := seenCitations[key]; dup {
 					continue
 				}
 				seenCitations[key] = struct{}{}
 				info.Citations = append(info.Citations, geminiGroundingCitation{
+					PartIndex:  partIdx,
 					URL:        src.URL,
 					Title:      src.Title,
 					CitedText:  segText,
