@@ -48,3 +48,24 @@ Use a dedicated local group/account/key pointing at the mock upstream. A success
 ## Account tags and smart folders
 
 Open `/dev/smart-account-folders.html` on the same Vite server. It mounts the production smart-folder sidebar, account creation and JSON import dialogs with synthetic accounts. Every API request is handled by a local Axios adapter. Use it to check saved conditions, automatic membership after adding/removing tags, source-tag retention during imports, narrow screens and dark mode.
+
+## Dark-mode readability
+
+Open `/dev/dark-readability.html` with the frontend development server. The fixture
+mounts the production table, pagination, select, inputs, dialog, stat cards and
+model chart with synthetic data. Its API adapter rejects network requests.
+The toolbar switches light/dark and a 390px viewport; use browser zoom for 200%.
+It is not a production route or an application build entry.
+
+`src/styles/dark-theme.mjs` defines shared dark semantic roles and legacy numeric
+aliases. `pnpm contrast:check` imports those roles and the Tailwind configuration
+rather than keeping a second copy of the dark palette. Text checks require
+4.5:1; functional borders/focus require 3:1. Decoration and disabled controls are
+not treated as normal text.
+
+The fixture's `检查实际颜色` control checks computed text, placeholders, input
+boundaries and keyboard outlines, including ancestor background transparency.
+Gradients and elements under opacity are reported as needing manual inspection;
+they are not silently passed. The audit covers DOM text, not canvas charts or
+arbitrary production pages. Chart labels, clipping, states and screen zoom still
+need visual inspection.

@@ -521,12 +521,12 @@ onUnmounted(() => {
 .select-trigger {
   @apply flex w-full items-center justify-between gap-2;
   @apply rounded-xl px-4 py-2.5 text-sm;
-  @apply bg-white dark:bg-dark-800;
-  @apply border border-gray-200 dark:border-dark-600;
-  @apply text-gray-900 dark:text-gray-100;
+  @apply bg-white dark:bg-surface-raised;
+  @apply border border-gray-200 dark:border-control-border;
+  @apply text-gray-900 dark:text-content-primary;
   @apply transition-all duration-200;
   @apply focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/30;
-  @apply hover:border-gray-300 dark:hover:border-dark-500;
+  @apply hover:border-gray-300 dark:hover:border-content-secondary;
   @apply cursor-pointer;
 }
 
@@ -539,7 +539,16 @@ onUnmounted(() => {
 }
 
 .select-trigger-disabled {
-  @apply cursor-not-allowed bg-gray-100 opacity-60 dark:bg-dark-900;
+  @apply cursor-not-allowed bg-gray-100 opacity-60 dark:bg-dark-900 dark:opacity-100 dark:text-content-muted dark:border-control-divider;
+}
+
+.dark .select-trigger-error {
+  @apply border-status-danger;
+}
+
+.dark .select-trigger:focus,
+.dark .select-trigger-open {
+  @apply border-control-focus;
 }
 
 .select-value {
@@ -560,7 +569,7 @@ onUnmounted(() => {
 <style>
 .select-dropdown-portal {
   @apply w-max min-w-[200px];
-  @apply bg-white dark:bg-dark-800;
+  @apply bg-white dark:bg-surface-raised;
   @apply rounded-xl;
   @apply border border-gray-200 dark:border-dark-700;
   @apply shadow-lg shadow-black/10 dark:shadow-black/30;
@@ -575,8 +584,8 @@ onUnmounted(() => {
 
 .select-dropdown-portal .select-search-input {
   @apply flex-1 bg-transparent text-sm;
-  @apply text-gray-900 dark:text-gray-100;
-  @apply placeholder:text-gray-400 dark:placeholder:text-dark-400;
+  @apply text-gray-900 dark:text-content-primary;
+  @apply placeholder:text-gray-400 dark:placeholder:text-content-muted;
   @apply focus:outline-none;
 }
 
@@ -587,23 +596,23 @@ onUnmounted(() => {
 .select-dropdown-portal .select-option {
   @apply flex items-center justify-between gap-2;
   @apply px-4 py-2.5 text-sm;
-  @apply text-gray-700 dark:text-gray-300;
+  @apply text-gray-700 dark:text-content-secondary;
   @apply cursor-pointer transition-colors duration-150;
-  @apply hover:bg-gray-50 dark:hover:bg-dark-700;
+  @apply hover:bg-gray-50 dark:hover:bg-surface-hover;
   pointer-events: auto !important;
 }
 
 .select-dropdown-portal .select-option-selected {
-  @apply bg-primary-50 dark:bg-primary-900/20;
-  @apply text-primary-700 dark:text-primary-300;
+  @apply bg-primary-50 dark:bg-surface-selected;
+  @apply text-primary-700 dark:text-content-link;
 }
 
 .select-dropdown-portal .select-option-focused {
-  @apply bg-gray-100 dark:bg-dark-700;
+  @apply bg-gray-100 dark:bg-surface-hover;
 }
 
 .select-dropdown-portal .select-option-disabled {
-  @apply cursor-not-allowed opacity-40;
+  @apply cursor-not-allowed opacity-40 dark:opacity-100 dark:text-content-muted;
 }
 
 .select-dropdown-portal .select-option-group {

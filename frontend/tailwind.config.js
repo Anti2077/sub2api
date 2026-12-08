@@ -1,6 +1,11 @@
+import { darkPalette, darkTheme } from './src/styles/dark-theme.mjs'
+
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: ['./index.html', './src/**/*.{vue,js,ts,jsx,tsx}'],
+  content: [
+    './index.html', './src/**/*.{vue,js,ts,jsx,tsx}',
+    ...(process.env.NODE_ENV === 'production' ? [] : ['./dev/**/*.{html,vue,ts}'])
+  ],
   darkMode: 'class',
   theme: {
     extend: {
@@ -39,20 +44,8 @@ export default {
           200: '#f2efe7',
           300: '#e7e4dc'
         },
-        // Airier blue-gray surfaces keep dark mode readable without feeling heavy.
-        dark: {
-          50: '#f7f9fa',
-          100: '#eaf0f2',
-          200: '#d6e2e5',
-          300: '#c9d7db',
-          400: '#b7cbd1',
-          500: '#83aab5',
-          600: '#5b8999',
-          700: '#426f80',
-          800: '#315f72',
-          900: '#284f61',
-          950: '#203f50'
-        }
+        ...darkTheme,
+        dark: darkPalette
       },
       fontFamily: {
         sans: [

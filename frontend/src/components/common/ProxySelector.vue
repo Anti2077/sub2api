@@ -320,7 +320,7 @@ onUnmounted(() => {
   @apply flex w-full items-center justify-between gap-2;
   @apply rounded-xl px-4 py-2.5 text-sm;
   @apply bg-white dark:bg-dark-800;
-  @apply border border-gray-200 dark:border-dark-600;
+  @apply border border-gray-200 dark:border-control-border;
   @apply text-gray-900 dark:text-gray-100;
   @apply transition-all duration-200;
   @apply focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-500/30;
@@ -404,7 +404,7 @@ onUnmounted(() => {
 
 .account-count-badge {
   @apply inline-flex flex-shrink-0 items-center whitespace-nowrap rounded px-1.5 py-0.5 text-xs tabular-nums;
-  @apply bg-gray-100 text-gray-600 dark:bg-dark-600 dark:text-gray-400;
+  @apply bg-gray-100 text-gray-600 dark:bg-surface-hover dark:text-content-secondary;
 }
 
 .test-btn {

@@ -1,3 +1,6 @@
+import tailwindConfig from '../tailwind.config.js'
+import { darkTheme } from '../src/styles/dark-theme.mjs'
+
 const colors = {
   white: '#ffffff',
   gray50: '#f9fafb',
@@ -8,17 +11,7 @@ const colors = {
   gray800: '#1f2937',
   gray900: '#111827',
   gray950: '#030712',
-  dark50: '#f7f9fa',
-  dark100: '#eaf0f2',
-  dark200: '#d6e2e5',
-  dark300: '#c9d7db',
-  dark400: '#b7cbd1',
-  dark500: '#83aab5',
-  dark600: '#5b8999',
-  dark700: '#426f80',
-  dark800: '#315f72',
-  dark900: '#284f61',
-  dark950: '#203f50',
+  ...Object.fromEntries(Object.entries(tailwindConfig.theme.extend.colors.dark).map(([step, hex]) => [`dark${step}`, hex])),
   primary50: '#f4f8fa',
   primary100: '#e8f1f5',
   primary300: '#b1d0dd',
@@ -117,7 +110,7 @@ const checks = [
   ['input.text.light', 'gray800', 'white'],
   ['input.text.dark', 'dark100', 'dark800'],
   ['input.placeholder.light', 'gray500', 'white'],
-  ['input.placeholder.dark', 'dark300', 'dark800'],
+  ['input.placeholder.dark', darkTheme.content.muted, 'dark800'],
   ['group-actions.rest.light', 'gray700', 'white'],
   ['group-actions.rest.dark', 'dark200', 'gray900'],
   ['group-actions.edit-hover.light', 'primary700', 'gray100'],
@@ -130,10 +123,10 @@ const checks = [
   ['group-actions.rpm-override-hover.dark', 'orange100', 'dark700'],
   ['group-actions.delete-hover.light', 'red700', '#fef2f2'],
   ['group-actions.delete-hover.dark', 'red300', blend(colors.red900, colors.gray800, 0.2)],
-  ['legacy-gray-500.dark', 'dark200', 'dark900'],
-  ['legacy-gray-400.dark', 'dark100', 'dark800'],
+  ['legacy-gray-500.dark', darkTheme.content.muted, 'dark900'],
+  ['legacy-gray-400.dark', darkTheme.content.secondary, 'dark800'],
   ['text.sidebar-section.light', 'gray500', 'white'],
-  ['text.sidebar-section.dark', 'dark100', 'dark900'],
+  ['text.sidebar-section.dark', darkTheme.content.muted, 'dark900'],
   ['text.error.light', 'red700', 'white'],
   ['text.code.light', 'primary800', 'gray100'],
   ['text.code.dark', 'primary100', 'dark800'],
@@ -141,7 +134,7 @@ const checks = [
   ['badge.success.light', 'emerald700', 'emerald100'],
   ['badge.warning.light', 'amber700', 'amber100'],
   ['badge.danger.light', 'red700', 'red100'],
-  ['table.header.dark', 'dark100', 'dark800'],
+  ['table.header.dark', darkTheme.content.secondary, 'dark800'],
   ['table.cell.dark', 'dark100', 'dark900'],
   ['account-actions.rest.dark', 'dark100', 'dark900'],
   ['account-actions.hover.dark', 'primary100', 'dark700'],
@@ -184,14 +177,37 @@ const checks = [
   ['semantic.orange-fallback.dark', 'orange100', 'dark700']
 ]
 
+for (const [role, foreground] of Object.entries(darkTheme.content)) {
+  for (const [surface, background] of Object.entries(darkTheme.surface)) {
+    checks.push([`role.${role}.${surface}.dark`, foreground, background])
+  }
+}
+for (const state of ['success', 'warning', 'danger', 'info']) {
+  checks.push([`status.${state}.dark`, darkTheme.status[state], darkTheme.status[`${state}-bg`]])
+}
+checks.push(
+  ['button.primary.dark', 'white', darkTheme.control.action],
+  ['button.primary.hover.dark', 'white', darkTheme.control['action-hover']],
+  ['button.stripe.dark', 'white', colors.stripe],
+  ['button.stripe.hover.dark', 'white', colors.stripeHover],
+  ['legacy.dark400.hover', 'dark400', darkTheme.surface.hover],
+  ['legacy.dark500.hover', 'dark500', darkTheme.surface.hover],
+  ['legacy.primary400.hover', tailwindConfig.theme.extend.colors.primary[400], darkTheme.surface.hover]
+)
+
+const boundaryChecks = Object.entries(darkTheme.surface).flatMap(([surface, background]) => [
+  [`boundary.control.${surface}.dark`, darkTheme.control.border, background, 3],
+  [`boundary.focus.${surface}.dark`, darkTheme.control.focus, background, 3]
+])
+
 const minimumRatio = 4.5
 const failures = []
 
-for (const [name, foregroundToken, backgroundToken] of checks) {
+for (const [name, foregroundToken, backgroundToken, threshold = minimumRatio] of [...checks, ...boundaryChecks]) {
   const foreground = colors[foregroundToken] ?? foregroundToken
   const background = colors[backgroundToken] ?? backgroundToken
   const ratio = contrastRatio(foreground, background)
-  const passes = ratio >= minimumRatio
+  const passes = ratio >= threshold
 
   console.log(`${passes ? 'PASS' : 'FAIL'} ${ratio.toFixed(2).padStart(5)}:1 ${name} (${foreground} on ${background})`)
 
@@ -204,5 +220,5 @@ if (failures.length > 0) {
   console.error(`\n${failures.length} contrast check(s) failed. Target for normal text: ${minimumRatio}:1.`)
   process.exitCode = 1
 } else {
-  console.log(`\nAll ${checks.length} contrast checks passed at ${minimumRatio}:1 or higher.`)
+  console.log(`\nAll ${checks.length + boundaryChecks.length} contrast checks passed (text >= ${minimumRatio}:1; control/focus boundaries >= 3:1).`)
 }
