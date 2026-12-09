@@ -1,0 +1,25 @@
+# Optional adapter overlay; merge with the operator's EXISTING Compose files.
+# No application image, environment, database, Redis, or account changes.
+services:
+  vless-reality:
+    # Supply an immutable, verified sing-box 1.14.2 image reference by digest.
+    image: ${VLESS_REALITY_IMAGE:?Set a verified sing-box 1.14.2 image at sha256 digest}
+    network_mode: service:sub2api
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    command: [run, -c, /etc/sing-box/config.json]
+    volumes:
+      - type: bind
+        source: ${VLESS_REALITY_CONFIG:?Set the absolute path to private config.json}
+        target: /etc/sing-box/config.json
+        read_only: true
+        bind:
+          create_host_path: false
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: '2'

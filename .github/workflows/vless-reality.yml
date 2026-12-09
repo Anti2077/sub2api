@@ -1,0 +1,37 @@
+name: VLESS REALITY Adapter
+
+on:
+  push:
+    branches: ['Anti2077/custom', 'momo/vless-reality-*']
+    paths: ['tools/vless-reality/**', 'deploy/docker-compose.vless-reality.yml', '.github/workflows/vless-reality.yml']
+  pull_request:
+    paths: ['tools/vless-reality/**', 'deploy/docker-compose.vless-reality.yml', '.github/workflows/vless-reality.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  tunnel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Download and verify pinned client
+        run: |
+          curl --fail --location --retry 2 --max-time 90 \
+            https://github.com/SagerNet/sing-box/releases/download/v1.14.2/sing-box-1.14.2-linux-amd64.tar.gz \
+            -o "$RUNNER_TEMP/sing-box.tar.gz"
+          echo "a684484d7477d1437282ee411f4d131d0340aaad60a7868841ebd5d87dd8a0c6  $RUNNER_TEMP/sing-box.tar.gz" | sha256sum -c -
+          tar --no-same-owner -xzf "$RUNNER_TEMP/sing-box.tar.gz" -C "$RUNNER_TEMP"
+          echo "SING_BOX_BINARY=$RUNNER_TEMP/sing-box-1.14.2-linux-amd64/sing-box" >> "$GITHUB_ENV"
+      - name: Import and real local REALITY tunnel tests
+        run: python3 -m unittest discover -s tools/vless-reality -p 'test_*.py' -v
+      - name: Validate optional Compose overlay
+        env:
+          VLESS_REALITY_IMAGE: example.invalid/sing-box@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          VLESS_REALITY_CONFIG: /tmp/test-only-not-production.json
+          POSTGRES_PASSWORD: test-only-not-production
+        run: docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.vless-reality.yml config > /dev/null
