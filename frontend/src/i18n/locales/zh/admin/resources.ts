@@ -111,7 +111,9 @@ export default {
       urlCopied: '代理 URL 已复制',
       allProtocols: '全部协议',
       allStatus: '全部状态',
-      searchProxies: '搜索代理...',
+      searchProxies: '搜索代理名称或 IP...',
+      selectorAccountCount: '{count} 个账号',
+      selectorAccountCountTitle: '当前绑定此代理的账号数',
       protocols: {
         http: 'HTTP',
         https: 'HTTPS',
@@ -142,6 +144,7 @@ export default {
       batchTest: '批量测试',
       testFailed: '失败',
       latencyFailed: '链接失败',
+      lastCheckedAt: '检测于 {time}',
       batchTestEmpty: '暂无可测试的代理',
       batchTestDone: '批量测试完成，共测试 {count} 个代理',
       batchTestFailed: '批量测试失败',
@@ -255,6 +258,7 @@ export default {
         actions: '操作'
       },
       types: {
+        card: '卡券',
         balance: '余额',
         concurrency: '并发数',
         subscription: '订阅',
@@ -530,6 +534,8 @@ export default {
       allTypes: '全部类型',
       inputCost: '输入费用',
       outputCost: '输出费用',
+      longContext: '长上下文',
+      longContextPricingTooltip: '已应用长上下文计费。输入和输出费率取决于定价档位，并非统一倍率。',
       cacheCreationCost: '缓存创建费用',
       cacheReadCost: '缓存读取费用',
       inputTokens: '输入 Token',

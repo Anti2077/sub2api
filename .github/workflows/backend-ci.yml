@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
   pull_request:
 
@@ -9,7 +10,9 @@ permissions:
 
 jobs:
   shell:
-    runs-on: macos-15
+    # These mocked deployment tests need BSD tools, but do not require ARM hardware.
+    # Use Intel runners to avoid the macOS ARM capacity queue.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v6
       - name: Check deployment scripts
@@ -22,6 +25,7 @@ jobs:
           /bin/sh deploy/tests/docker-compose-security-test.sh
           /bin/sh deploy/tests/docker-compose-gateway-env-test.sh
           /bin/sh deploy/tests/docker-runtime-resources-test.sh
+          /bin/sh deploy/tests/docker-tls-trust-test.sh
           /bin/sh deploy/test-caddyfile-cache.sh
 
   test:
@@ -38,7 +42,7 @@ jobs:
           cache-dependency-path: backend/go.sum
       - name: Verify Go version
         run: |
-          go version | grep -q 'go1.27.0'
+          go version | grep -q 'go1.27.4'
       - name: Unit tests
         working-directory: backend
         run: make test-unit
@@ -57,12 +61,19 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: '20'
+          node-version: '24.22.1'
           cache: 'pnpm'
           cache-dependency-path: frontend/pnpm-lock.yaml
       - name: Install frontend dependencies
         working-directory: frontend
         run: pnpm install --frozen-lockfile
+      - name: Build packaged identity worker
+        run: |
+          pnpm --dir identity-engine install --frozen-lockfile
+          pnpm --dir identity-engine build
+          pnpm --dir identity-engine test
+      - name: Container process lifecycle and version contract tests
+        run: node --test --test-concurrency=1 deploy/tests/container-supervisor.test.cjs deploy/tests/identity-engine-version.test.cjs
       - name: Frontend typecheck and critical vitest
         run: make test-frontend
 
@@ -78,11 +89,11 @@ jobs:
           cache-dependency-path: backend/go.sum
       - name: Verify Go version
         run: |
-          go version | grep -q 'go1.27.0'
+          go version | grep -q 'go1.27.4'
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.13
+          version: v2.14.0
           args: --timeout=30m
           working-directory: backend
 

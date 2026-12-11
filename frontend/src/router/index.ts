@@ -282,12 +282,14 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'leaderboard.description'
     }
   },
+  { path: '/cards', name:'Cards', component:()=>import('@/views/user/CardsView.vue'),meta:{requiresAuth:true,requiresAdmin:false,titleKey:'rewards.cards'} },
+  { path: '/farm', name:'Farm', component:()=>import('@/views/user/FarmView.vue'),meta:{requiresAuth:true,requiresAdmin:false,titleKey:'rewards.farm'} },
   { path: '/daily-lottery', redirect: '/incentives#lottery' },
   { path: '/incentives', name: 'Incentives', component: () => import('@/views/user/IncentivesView.vue'), meta: { requiresAuth: true, requiresAdmin: false, titleKey: 'incentives.title' } },
   {
     path: '/redeem',
+    redirect: to => ({path:'/cards',query:{...to.query,tab:'redeem'}}),
     name: 'Redeem',
-    component: () => import('@/views/user/RedeemView.vue'),
     meta: {
       requiresAuth: true,
       requiresAdmin: false,
@@ -318,6 +320,29 @@ const routes: RouteRecordRaw[] = [
       title: 'Available Channels',
       titleKey: 'availableChannels.title',
       descriptionKey: 'availableChannels.description'
+    }
+  },
+  {
+    path: '/settings/mcp',
+    name: 'MCP',
+    component: () => import('@/views/user/MCPView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'MCP Connection',
+      titleKey: 'mcp.title',
+      descriptionKey: 'mcp.description'
+    }
+  },
+  {
+    path: '/oauth/mcp/authorize',
+    name: 'MCPOAuthAuthorize',
+    component: () => import('@/views/auth/MCPOAuthAuthorizeView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'Authorize MCP Application',
+      titleKey: 'mcp.consentTitle'
     }
   },
   {
@@ -467,6 +492,18 @@ const routes: RouteRecordRaw[] = [
       title: 'Admin Dashboard',
       titleKey: 'admin.dashboard.title',
       descriptionKey: 'admin.dashboard.description'
+    }
+  },
+  {
+    path: '/admin/model-identity',
+    name: 'AdminModelIdentity',
+    component: () => import('@/views/admin/ModelIdentityView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Model Identity',
+      titleKey: 'admin.modelIdentity.title',
+      descriptionKey: 'admin.modelIdentity.overviewDescription'
     }
   },
   {
@@ -646,6 +683,8 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'admin.promo.description'
     }
   },
+  { path:'/admin/reward-cards',name:'AdminRewardCards',component:()=>import('@/views/admin/RewardsView.vue'),meta:{requiresAuth:true,requiresAdmin:true,titleKey:'rewards.admin'} },
+  { path:'/admin/farm',name:'AdminFarm',component:()=>import('@/views/admin/RewardsView.vue'),meta:{requiresAuth:true,requiresAdmin:true,titleKey:'rewards.farmAdmin'} },
   { path: '/admin/daily-lottery', redirect: '/admin/incentives' },
   { path: '/admin/incentives', name: 'AdminIncentives', component: () => import('@/views/admin/IncentivesView.vue'), meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'incentives.settings' } },
   {

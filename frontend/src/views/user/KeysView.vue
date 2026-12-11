@@ -212,15 +212,26 @@
             <div class="text-sm">
               <div class="flex items-center gap-1.5">
                 <span class="text-gray-500 dark:text-gray-400">{{ t('keys.today') }}:</span>
-                <span class="font-medium text-gray-900 dark:text-white">
-                  ${{ (usageStats[row.id]?.today_actual_cost ?? 0).toFixed(4) }}
+                <span
+                  v-if="usageLoading"
+                  data-test="usage-pending"
+                  class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
+                />
+                <span v-else-if="usageStats[row.id]" class="font-medium text-gray-900 dark:text-white">
+                  ${{ usageStats[row.id].today_actual_cost.toFixed(4) }}
                 </span>
+                <span v-else :title="t('usage.statsUnavailable')">—</span>
               </div>
               <div class="mt-0.5 flex items-center gap-1.5">
                 <span class="text-gray-500 dark:text-gray-400">{{ t('keys.total') }}:</span>
-                <span class="font-medium text-gray-900 dark:text-white">
-                  ${{ (usageStats[row.id]?.total_actual_cost ?? 0).toFixed(4) }}
+                <span
+                  v-if="usageLoading"
+                  class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
+                />
+                <span v-else-if="usageStats[row.id]" class="font-medium text-gray-900 dark:text-white">
+                  ${{ usageStats[row.id].total_actual_cost.toFixed(4) }}
                 </span>
+                <span v-else :title="t('usage.statsUnavailable')">—</span>
               </div>
               <!-- Quota progress (if quota is set) -->
               <div v-if="row.quota > 0" class="mt-1.5">
@@ -1075,53 +1086,79 @@
       :api-key="selectedKey?.key || ''"
       :base-url="publicSettings?.api_base_url || ''"
       :platform="selectedKey?.group?.platform || null"
+      :claude-code-only="selectedKey?.group?.claude_code_only || false"
       :allow-messages-dispatch="selectedKey?.group?.allow_messages_dispatch || false"
       @close="closeUseKeyModal"
     />
 
-    <!-- CCS Client Selection Dialog for Antigravity -->
+    <!-- CC Switch import options -->
     <BaseDialog
       :show="showCcsClientSelect"
-      :title="t('keys.ccsClientSelect.title')"
+      :title="t(selectingCodexTransport ? 'keys.ccsClientSelect.transportTitle' : 'keys.ccsClientSelect.title')"
       width="narrow"
       @close="closeCcsClientSelect"
     >
       <div class="space-y-4">
-        <p class="text-sm text-gray-600 dark:text-gray-400">
+        <p v-if="!selectingCodexTransport" class="text-sm text-gray-600 dark:text-gray-400">
           {{ t('keys.ccsClientSelect.description') }}
-	        </p>
-	        <div class="grid grid-cols-2 gap-3">
-	          <button
-	            @click="handleCcsClientSelect('claude')"
-	            class="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-gray-200 dark:border-dark-600 hover:border-primary-500 dark:hover:border-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-all"
-	          >
-	            <Icon name="terminal" size="xl" class="text-gray-600 dark:text-gray-400" />
-	            <span class="font-medium text-gray-900 dark:text-white">{{
-	              t('keys.ccsClientSelect.claudeCode')
-	            }}</span>
-	            <span class="text-xs text-gray-500 dark:text-gray-400">{{
-	              t('keys.ccsClientSelect.claudeCodeDesc')
-	            }}</span>
-	          </button>
-	          <button
-	            @click="handleCcsClientSelect('gemini')"
-	            class="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-gray-200 dark:border-dark-600 hover:border-primary-500 dark:hover:border-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-all"
-	          >
-	            <Icon name="sparkles" size="xl" class="text-gray-600 dark:text-gray-400" />
-	            <span class="font-medium text-gray-900 dark:text-white">{{
-	              t('keys.ccsClientSelect.geminiCli')
-	            }}</span>
-	            <span class="text-xs text-gray-500 dark:text-gray-400">{{
-	              t('keys.ccsClientSelect.geminiCliDesc')
-	            }}</span>
-	          </button>
-	        </div>
-	      </div>
+        </p>
+        <div class="grid grid-cols-2 gap-3">
+          <button
+            v-for="option in ccsClientOptions"
+            :key="option.clientType"
+            type="button"
+            @click="handleCcsClientSelect(option.clientType)"
+            class="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-gray-200 dark:border-dark-600 hover:border-primary-500 dark:hover:border-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-all"
+          >
+            <Icon :name="option.icon" size="xl" class="text-gray-600 dark:text-gray-400" />
+            <span class="font-medium text-gray-900 dark:text-white">{{
+              t(`keys.ccsClientSelect.${option.label}`)
+            }}</span>
+            <span class="text-xs text-gray-500 dark:text-gray-400">{{
+              t(`keys.ccsClientSelect.${option.label}Desc`)
+            }}</span>
+          </button>
+        </div>
+      </div>
       <template #footer>
         <div class="flex justify-end">
           <button @click="closeCcsClientSelect" class="btn btn-secondary">
             {{ t('common.cancel') }}
           </button>
+        </div>
+      </template>
+    </BaseDialog>
+
+    <!-- Default model selection for allowlisted imports -->
+    <BaseDialog
+      :show="showCcsModelSelect"
+      :title="t('keys.ccsModelSelect.title')"
+      width="narrow"
+      @close="closeCcsModelSelect"
+    >
+      <div class="space-y-4">
+        <p class="text-sm text-gray-600 dark:text-gray-400">
+          {{ t('keys.ccsModelSelect.description') }}
+        </p>
+        <p v-if="ccsModelsLoading" role="status" class="text-sm">{{ t('common.loading') }}</p>
+        <div class="space-y-2">
+          <label for="ccs-default-model" class="input-label mb-0">{{ t('keys.ccsModelSelect.title') }}</label>
+          <select
+            id="ccs-default-model"
+            v-model="selectedCcsModel"
+            :disabled="ccsModelsLoading || !ccsModelOptions.length"
+            :aria-describedby="ccsModelsError ? 'ccs-model-error' : undefined"
+            class="input"
+          >
+            <option v-for="model in ccsModelOptions" :key="model" :value="model">{{ model }}</option>
+          </select>
+          <p v-if="ccsModelsError" id="ccs-model-error" role="alert" class="input-error-text">{{ ccsModelsError }}</p>
+        </div>
+      </div>
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <button @click="closeCcsModelSelect" class="btn btn-secondary">{{ t('common.cancel') }}</button>
+          <button class="btn btn-primary" :disabled="ccsModelsLoading || !selectedCcsModel" @click="handleCcsModelSelect">{{ t('common.confirm') }}</button>
         </div>
       </template>
     </BaseDialog>
@@ -1226,12 +1263,15 @@ import BulkEditKeysModal from '@/components/keys/BulkEditKeysModal.vue'
 import type { Column } from '@/components/common/types'
 import type { BatchApiKeyUsageStats } from '@/api/usage'
 import { formatDateTime } from '@/utils/format'
+import { buildGatewayUrl } from '@/api/client'
 import { maskApiKey } from '@/utils/maskApiKey'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformBadgeLightClass } from '@/utils/platformColors'
 import { KEY_GROUP_PROVIDERS, KEY_GROUP_PROVIDER_ICONS, getKeyGroupProvider, type KeyGroupProvider } from '@/utils/keyGroupProviders'
 import {
+  CC_SWITCH_USAGE_SCRIPT,
   buildCcSwitchImportDeeplink,
+  loadCcSwitchModelOptions,
   type CcSwitchClientType
 } from '@/utils/ccswitchImport'
 
@@ -1264,7 +1304,7 @@ const allColumns = computed<Column[]>(() => [
   { key: 'name', label: t('common.name'), sortable: true },
   { key: 'id', label: t('keys.id'), sortable: true },
   { key: 'key', label: t('keys.apiKey'), sortable: false },
-  { key: 'group', label: t('keys.group'), sortable: false },
+  { key: 'group', label: t('keys.group'), sortable: true },
   { key: 'current_concurrency', label: t('keys.currentConcurrency'), sortable: true },
   { key: 'usage', label: t('keys.usage'), sortable: false },
   { key: 'rate_limit', label: t('keys.rateLimitColumn'), sortable: false },
@@ -1376,6 +1416,7 @@ const submitting = ref(false)
 const now = ref(new Date())
 let resetTimer: ReturnType<typeof setInterval> | null = null
 const usageStats = ref<Record<string, BatchApiKeyUsageStats>>({})
+const usageLoading = ref(false)
 const userGroupRates = ref<Record<number, number>>({})
 
 const pagination = ref({
@@ -1401,8 +1442,25 @@ const showResetQuotaDialog = ref(false)
 const showResetRateLimitDialog = ref(false)
 const showUseKeyModal = ref(false)
 const showCcsClientSelect = ref(false)
+const showCcsModelSelect = ref(false)
 const showColumnDropdown = ref(false)
 const pendingCcsRow = ref<ApiKey | null>(null)
+const selectedCcsModel = ref('')
+const ccsModelOptions = ref<string[]>([])
+const ccsModelsLoading = ref(false)
+const ccsModelsError = ref('')
+let ccsModelsController: AbortController | null = null
+const pendingCcsClient = ref<CcSwitchClientType>('claude')
+const selectingCodexTransport = computed(() => pendingCcsRow.value?.group?.platform === 'openai')
+const ccsClientOptions = computed(() => selectingCodexTransport.value
+  ? [
+      { clientType: 'codex-http', icon: 'terminal', label: 'codexHttp' },
+      { clientType: 'codex-websocket', icon: 'terminal', label: 'codexWebSocket' }
+    ] as const
+  : [
+      { clientType: 'claude', icon: 'terminal', label: 'claudeCode' },
+      { clientType: 'gemini', icon: 'sparkles', label: 'geminiCli' }
+    ] as const)
 const selectedKey = ref<ApiKey | null>(null)
 const copiedKeyId = ref<number | null>(null)
 const groupSelectorKeyId = ref<number | null>(null)
@@ -1587,6 +1645,8 @@ const loadApiKeys = async () => {
   abortController = controller
   const { signal } = controller
   loading.value = true
+  usageStats.value = {}
+  usageLoading.value = false
   try {
     // Build filters
     const filters: {
@@ -1611,18 +1671,10 @@ const loadApiKeys = async () => {
     pagination.value.total = response.total
     pagination.value.pages = response.pages
 
-    // Load usage stats for all API keys in the list
+    // 用量统计要聚合 30 天的 usage_logs，可能比列表慢很多：不阻塞表格渲染，单独加载
+    usageLoading.value = response.items.length > 0
     if (response.items.length > 0) {
-      const keyIds = response.items.map((k) => k.id)
-      try {
-        const usageResponse = await usageAPI.getDashboardApiKeysUsage(keyIds, { signal })
-        if (signal.aborted) return
-        usageStats.value = usageResponse.stats
-      } catch (e) {
-        if (!isAbortError(e)) {
-          console.error('Failed to load usage stats:', e)
-        }
-      }
+      void loadUsageStats(response.items.map((k) => k.id), signal)
     }
   } catch (error) {
     if (isAbortError(error)) {
@@ -1632,6 +1684,22 @@ const loadApiKeys = async () => {
   } finally {
     if (abortController === controller) {
       loading.value = false
+    }
+  }
+}
+
+const loadUsageStats = async (keyIds: number[], signal: AbortSignal) => {
+  try {
+    const usageResponse = await usageAPI.getDashboardApiKeysUsage(keyIds, { signal })
+    if (signal.aborted) return
+    usageStats.value = usageResponse.stats
+  } catch (e) {
+    if (!isAbortError(e)) {
+      console.error('Failed to load usage stats:', e)
+    }
+  } finally {
+    if (!signal.aborted) {
+      usageLoading.value = false
     }
   }
 }
@@ -2010,45 +2078,63 @@ const resetRateLimitUsage = async () => {
 const importToCcswitch = (row: ApiKey) => {
   const platform = row.group?.platform || 'anthropic'
 
-  // For antigravity platform, show client selection dialog
-  if (platform === 'antigravity') {
+  if (platform === 'antigravity' || platform === 'openai') {
     pendingCcsRow.value = row
     showCcsClientSelect.value = true
     return
   }
-
-  // For other platforms, execute directly
-  executeCcsImport(row, platform === 'gemini' ? 'gemini' : 'claude')
+  prepareCcsImport(row, row.group?.platform === 'gemini' ? 'gemini' : 'claude')
 }
 
-const executeCcsImport = (row: ApiKey, clientType: CcSwitchClientType) => {
+const prepareCcsImport = async (row: ApiKey, clientType: CcSwitchClientType) => {
+  if (!row.group?.model_allowlist?.enabled) {
+    executeCcsImport(row, clientType)
+    return
+  }
+  closeCcsModelSelect()
+  pendingCcsRow.value = row
+  pendingCcsClient.value = clientType
+  showCcsModelSelect.value = true
+  ccsModelsLoading.value = true
+  const controller = new AbortController()
+  ccsModelsController = controller
+  try {
+    const baseUrl = publicSettings.value?.api_base_url || window.location.origin
+    const options = await loadCcSwitchModelOptions(row.group.model_allowlist.models || [], {
+      baseUrl, platform: row.group.platform, clientType, apiKey: row.key, signal: controller.signal
+    })
+    if (controller.signal.aborted) return
+    ccsModelOptions.value = options
+    selectedCcsModel.value = options[0] || ''
+    if (!options.length) ccsModelsError.value = t('keys.ccsModelSelect.empty')
+  } catch {
+    if (!controller.signal.aborted) ccsModelsError.value = t('keys.ccsModelSelect.loadFailed')
+  } finally {
+    if (!controller.signal.aborted) ccsModelsLoading.value = false
+  }
+}
+
+const executeCcsImport = (row: ApiKey, clientType: CcSwitchClientType, model?: string) => {
   const baseUrl = publicSettings.value?.api_base_url || window.location.origin
   const platform = row.group?.platform || 'anthropic'
 
-  const usageScript = `({
-    request: {
-      url: "{{baseUrl}}/v1/usage",
-      method: "GET",
-      headers: { "Authorization": "Bearer {{apiKey}}" }
-    },
-    extractor: function(response) {
-      const remaining = response?.remaining ?? response?.quota?.remaining ?? response?.balance;
-      const unit = response?.unit ?? response?.quota?.unit ?? "USD";
-      return {
-        isValid: response?.is_active ?? response?.isValid ?? true,
-        remaining,
-        unit
-      };
-    }
-  })`
+  const usageScript = CC_SWITCH_USAGE_SCRIPT
   const providerName = (publicSettings.value?.site_name || 'sub2api').trim() || 'sub2api'
+  const siteLogo = publicSettings.value?.site_logo?.trim()
+  const iconUrl = siteLogo
+    ? siteLogo.startsWith('data:image/')
+      ? buildGatewayUrl('/api/v1/settings/site-logo')
+      : new URL(siteLogo, window.location.origin).toString()
+    : undefined
   const deeplink = buildCcSwitchImportDeeplink({
     baseUrl,
     platform,
     clientType,
     providerName,
     apiKey: row.key,
-    usageScript
+    usageScript,
+    iconUrl,
+    model
   })
 
   try {
@@ -2067,16 +2153,32 @@ const executeCcsImport = (row: ApiKey, clientType: CcSwitchClientType) => {
 }
 
 const handleCcsClientSelect = (clientType: CcSwitchClientType) => {
-  if (pendingCcsRow.value) {
-    executeCcsImport(pendingCcsRow.value, clientType)
-  }
-  showCcsClientSelect.value = false
-  pendingCcsRow.value = null
+  const row = pendingCcsRow.value
+  closeCcsClientSelect()
+  if (row) prepareCcsImport(row, clientType)
 }
 
 const closeCcsClientSelect = () => {
   showCcsClientSelect.value = false
   pendingCcsRow.value = null
+}
+
+const handleCcsModelSelect = () => {
+  if (!ccsModelsLoading.value && pendingCcsRow.value && ccsModelOptions.value.includes(selectedCcsModel.value)) {
+    executeCcsImport(pendingCcsRow.value, pendingCcsClient.value, selectedCcsModel.value)
+  }
+  closeCcsModelSelect()
+}
+
+const closeCcsModelSelect = () => {
+  ccsModelsController?.abort()
+  ccsModelsController = null
+  ccsModelsLoading.value = false
+  ccsModelsError.value = ''
+  showCcsModelSelect.value = false
+  pendingCcsRow.value = null
+  selectedCcsModel.value = ''
+  ccsModelOptions.value = []
 }
 
 function formatResetTime(resetAt: string | null): string {
@@ -2102,6 +2204,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  ccsModelsController?.abort()
   document.removeEventListener('click', closeGroupSelector)
   if (resetTimer) clearInterval(resetTimer)
 })

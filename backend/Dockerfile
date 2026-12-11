@@ -1,9 +1,9 @@
-FROM golang:1.27.0-alpine
+FROM golang:1.27.4-alpine
 
 WORKDIR /app
 
 # 安装必要的工具
-RUN apk add --no-cache git
+RUN apk add --no-cache git 'ca-certificates>=20261020-r0'
 
 # 复制go.mod和go.sum
 COPY go.mod go.sum ./

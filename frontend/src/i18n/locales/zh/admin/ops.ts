@@ -4,6 +4,8 @@ export default {
       description: '运维监控与排障',
       // Dashboard
       systemHealth: '系统健康',
+      outputTps: '单次输出 TPS',
+      outputTpsSamples: '有效样本：{count}',
       overview: '概览',
       routingMonitor: {
         lastUpdated: "最近同步：",
@@ -13,8 +15,10 @@ export default {
         pausedHint: "画面已暂停，后台继续接收事件。恢复后显示当前实时数据。",
         noMatches: "没有符合筛选条件的路由。",
         clearFilters: "清除筛选",
+        showAPIKeys: '展开所有密钥',
+        graphLabelWithAPIKeys: '用户到 API 密钥、请求模型再到实际账号的路由图',
         graphTitle: "请求流向",
-        graphHint: "点击节点或连线筛选链路；点击下方链路查看请求与账号切换详情。",
+        graphHint: "未展开所有密钥时，点击用户可展开或收起其密钥；点击其他节点或连线筛选链路，点击下方链路查看详情。",
         graphLimit: "图中链路上限",
         shownRoutes: "图中显示 {shown} / {total} 条链路",
         edgeHint: "数字表示请求数；虚线表示包含进行中的请求；右侧是最终选中的账号。",
@@ -38,7 +42,7 @@ export default {
         top10: '仅看 Top 10',
         details: '路由详情',
         close: '关闭详情',
-        columns: { user: '用户', requestedModel: '请求模型', account: '实际账号 / 上游' },
+        columns: { user: '用户', apiKey: 'API 密钥名称', requestedModel: '请求模型', account: '实际账号 / 上游' },
         filters: { user: '用户', requestedModel: '请求模型', account: '账号', all: '全部' },
         status: { connecting: '连接中', connected: '已连接', polling: '快照同步', reconnecting: '重连中', offline: '离线', closed: '已断开' },
         detail: { status: '状态', duration: '耗时', time: '时间', requestId: '请求 ID', requestedModel: '请求模型', upstreamModel: '上游模型', hops: '账号跳转', requestList: '此链路请求列表' }
@@ -79,8 +83,14 @@ export default {
         stacktraceThreshold: '堆栈阈值',
         samplingInitial: '采样初始条数',
         samplingThereafter: '后续采样间隔',
-        retentionDays: '保留天数',
-        retentionDaysHint: '由定时数据清理任务执行。',
+        retentionDays: '运维日志保留天数',
+        requestRetentionDays: '请求日志保留天数',
+        requestRetentionDaysHint: '请求使用明细每 6 小时滚动清理一次，保存后在下次清理生效。永久保留会持续占用存储空间。',
+        retentionDaysInvalid: '运维日志须保留 1–3650 天；请求日志须保留 1–3650 天或选择永久保留。',
+        retentionDaysOption: '{days} 天',
+        retentionDaysCustom: '自定义天数',
+        retentionForever: '永久保留',
+        retentionDaysHint: '按运维设置中启用的数据清理计划执行。',
         caller: '调用方',
         sampling: '采样',
         persistAccessLogs: '将访问日志写入数据库',
@@ -107,6 +117,7 @@ export default {
         logDetails: '日志详情',
         loadFailed: '加载系统日志失败',
         runtimeConfigActive: '运行时日志配置已生效',
+        runtimeConfigLoadFailed: '日志配置加载失败，请刷新后重试。',
         runtimeConfigSaveFailed: '保存日志配置失败',
         resetRuntimeConfigConfirm: '确定要重置为启动配置（env/yaml）并立即应用吗？',
         runtimeConfigReset: '已重置为启动日志配置',
@@ -391,6 +402,12 @@ export default {
           upstream_detail: '上游详情',
           upstream_events: '上游事件'
         },
+        reportedHeaders: {
+          title: '身份上报请求头',
+          hint: '本次请求转发时实际发给上游的身份请求头（由账号「请求头覆写」中的变量生成），可拿去与上游逐层对账。覆写值里混有固定文本时，固定文本以 … 代替、变量以「名称=值」显示，避免密钥进入日志。',
+          copy: '复制',
+          copied: '已复制'
+        },
         basicInfo: '基本信息',
         platform: '平台',
         model: '模型',
@@ -457,6 +474,7 @@ export default {
           kind: '类型',
           platform: '平台',
           model: '模型',
+          account: '账号',
           duration: '耗时',
           status: '状态码',
           requestId: '请求ID',
@@ -835,6 +853,7 @@ export default {
         accountError: '异常'
       },
       tooltips: {
+        outputTps: '每条有效用量记录的输出 Token ÷ 总耗时（含首字等待），再按当前时间、平台和分组计算分位数。输出可含推理 Token，不重复相加。P50 为中位数，P5/P10 反映较慢请求；数值越高越快。排除图片、Live、无有效输出或耗时的记录。样本来自仍保留的使用明细；无样本或统计暂不可用时显示 —。',
         totalRequests: '当前时间窗口内的总请求数和Token消耗量。',
         throughputTrend: '当前窗口内的请求/QPS 与 token/TPS 趋势。',
         switchRateTrend: '近5小时内账号切换次数 / 请求总数的趋势（平均切换次数）。',

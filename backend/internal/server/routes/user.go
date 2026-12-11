@@ -18,6 +18,7 @@ func RegisterUserRoutes(
 	panelRateLimiter *middleware.PanelRateLimiter,
 ) {
 	authenticated := v1.Group("")
+	authenticated.Use(middleware.PrivateNoStore())
 	authenticated.Use(gin.HandlerFunc(jwtAuth))
 	authenticated.Use(middleware.BackendModeUserGuard(settingService))
 	// 面板全局按用户限流：防止单个账号高频刷接口打爆数据库
@@ -25,10 +26,28 @@ func RegisterUserRoutes(
 	// 用户管理面变更类操作入审计（含 TOTP 启用/禁用、step-up 验证、密码修改等安全事件）
 	authenticated.Use(gin.HandlerFunc(auditLog))
 	{
+		if h.Rewards != nil {
+			r := authenticated.Group("/rewards")
+			r.GET("/cards", h.Rewards.Cards)
+			r.POST("/cards/:id/activate", h.Rewards.Activate)
+			r.GET("/records", h.Rewards.Records)
+			r.GET("/farm", h.Rewards.Farm)
+			r.GET("/neighbors", h.Rewards.Neighbors)
+			r.POST("/actions", h.Rewards.Action)
+			r.GET("/shop", h.Rewards.Shop)
+			r.GET("/farm/ledger", h.Rewards.FarmLedger)
+		}
 		// 用户接口
 		user := authenticated.Group("/user")
 		{
 			user.GET("/profile", h.User.GetProfile)
+			if h.MCPOAuth != nil {
+				user.GET("/mcp/config", h.MCPOAuth.ConnectionConfig)
+				user.GET("/mcp/grants", h.MCPOAuth.ListGrants)
+				user.DELETE("/mcp/grants/:id", h.MCPOAuth.RevokeGrant)
+				user.GET("/mcp/authorize", h.MCPOAuth.Preview)
+				user.POST("/mcp/authorize", h.MCPOAuth.Decide)
+			}
 			user.PUT("/password", h.User.ChangePassword)
 			user.PUT("", h.User.UpdateProfile)
 			user.GET("/aff", h.User.GetAffiliate)
@@ -94,6 +113,9 @@ func RegisterUserRoutes(
 		{
 			channels.GET("/available", h.AvailableChannel.List)
 		}
+
+		// Image requests use the global budget, not the heavy aggregation budget.
+		authenticated.GET("/usage/leaderboard/avatar/:username/:version", h.Usage.LeaderboardAvatar)
 
 		// 使用记录（聚合统计属重查询，叠加更严格的按用户限流）
 		usage := authenticated.Group("/usage")

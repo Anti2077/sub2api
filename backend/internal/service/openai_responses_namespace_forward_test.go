@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
@@ -207,4 +208,135 @@ func TestOpenAIGatewayService_ForwardClearsStaleNamespaceNames(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Empty(t, openAIResponsesNamespaceNames(c))
+}
+
+// HTTP 出口保持 custom 的严格 call_id 合同：无 call_id 的 ExternalMessage
+// 转为带原始工具名、namespace 和完整输出的引用上下文。普通输出与消息仍清理残留 namespace。
+func TestOpenAIGatewayService_APIKeyRecoversCodexExternalMessageContextHTTP(t *testing.T) {
+	body := []byte(`{
+		"model":"gpt-6.1-sol",
+		"stream":false,
+		"tools":[{"type":"function","name":"exec","parameters":{"type":"object"}}],
+		"input":[
+			{"type":"function_call","call_id":"call_1","name":"exec","arguments":"{}"},
+			{"type":"function_call_output","call_id":"call_1","namespace":"leftover","name":"exec","output":"ok"},
+			{"type":"function_call_output","id":"fco_ext_1","namespace":"agent","name":"browser_tabs","output":"<tabs/>"},
+			{"type":"function_call_output","id":"fco_ext_2","namespace":"codex_app","name":"automation_update","output":"<heartbeat/>"},
+			{"type":"message","role":"user","namespace":"leftover","content":[{"type":"input_text","text":"hello"}]}
+		]
+	}`)
+	upstream := &httpUpstreamRecorder{responses: []*http.Response{
+		newOpenAIRejectedFieldTestResponse(http.StatusOK, namespaceForwardOKResponse),
+	}}
+	c := newOpenAIRejectedFieldTestContext(body)
+
+	result, err := newOpenAIRejectedFieldTestService(upstream).Forward(
+		context.Background(), c, newOpenAIRejectedFieldTestAccount(), body,
+	)
+
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Len(t, upstream.bodies, 1)
+	forwarded := upstream.bodies[0]
+
+	require.False(t, gjson.GetBytes(forwarded, "input.1.namespace").Exists(), "带 call_id 的普通输出项仍应清理残留 namespace")
+	assertHTTPRecoveredExternalMessage(t, gjson.GetBytes(forwarded, "input.2"), "agent", "browser_tabs", "<tabs/>")
+	assertHTTPRecoveredExternalMessage(t, gjson.GetBytes(forwarded, "input.3"), "codex_app", "automation_update", "<heartbeat/>")
+	require.False(t, gjson.GetBytes(forwarded, "input.4.namespace").Exists(), "普通 message 仍应清理残留 namespace")
+}
+
+// OAuth HTTP 同样恢复完整外部上下文，不得伪造 call_id 或静默丢弃输出。
+func TestOpenAIGatewayService_OAuthRecoversCodexExternalMessageContextHTTP(t *testing.T) {
+	body := []byte(`{
+		"model":"gpt-5.6-terra",
+		"stream":false,
+		"instructions":"test",
+		"input":[
+			{"type":"function_call_output","id":"fco_ext_1","namespace":"agent","name":"browser_tabs","output":"<tabs/>"},
+			{"type":"message","role":"user","namespace":"leftover","content":[{"type":"input_text","text":"hi"}]}
+		]
+	}`)
+	upstream := &httpUpstreamRecorder{responses: []*http.Response{
+		newOpenAIRejectedFieldTestResponse(http.StatusOK, namespaceForwardOKResponse),
+	}}
+	c := newOpenAIRejectedFieldTestContext(body)
+
+	result, err := newOpenAIRejectedFieldTestService(upstream).Forward(
+		context.Background(), c, newOpenAIOAuthNamespaceTestAccount(), body,
+	)
+
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Len(t, upstream.bodies, 1)
+	forwarded := upstream.bodies[0]
+
+	require.Len(t, gjson.GetBytes(forwarded, "input").Array(), 2, "ExternalMessage 不得被孤儿清理静默丢弃")
+	assertHTTPRecoveredExternalMessage(t, gjson.GetBytes(forwarded, "input.0"), "agent", "browser_tabs", "<tabs/>")
+	require.Equal(t, "message", gjson.GetBytes(forwarded, "input.1.type").String())
+	require.False(t, gjson.GetBytes(forwarded, "input.1.namespace").Exists())
+}
+
+// compact 与 flatten HTTP 模式也保持同一恢复合同。
+func TestOpenAIGatewayService_CompactAndFlattenRecoverExternalMessageContextHTTP(t *testing.T) {
+	body := []byte(`{
+		"model":"gpt-5.6-terra",
+		"stream":false,
+		"instructions":"test",
+		"input":[
+			{"type":"function_call_output","id":"fco_ext_1","namespace":"agent","name":"browser_tabs","output":"<tabs/>"}
+		]
+	}`)
+
+	t.Run("oauth_compact", func(t *testing.T) {
+		upstream := &httpUpstreamRecorder{responses: []*http.Response{
+			newOpenAIRejectedFieldTestResponse(http.StatusOK, namespaceForwardOKResponse),
+		}}
+		c := newOpenAIRejectedFieldTestContext(body)
+		c.Request.URL.Path = "/v1/responses/compact"
+
+		result, err := newOpenAIRejectedFieldTestService(upstream).Forward(
+			context.Background(), c, newOpenAIOAuthNamespaceTestAccount(), body,
+		)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		require.Len(t, upstream.bodies, 1)
+		forwarded := upstream.bodies[0]
+		require.Len(t, gjson.GetBytes(forwarded, "input").Array(), 1)
+		assertHTTPRecoveredExternalMessage(t, gjson.GetBytes(forwarded, "input.0"), "agent", "browser_tabs", "<tabs/>")
+	})
+
+	t.Run("oauth_flatten", func(t *testing.T) {
+		upstream := &httpUpstreamRecorder{responses: []*http.Response{
+			newOpenAIRejectedFieldTestResponse(http.StatusOK, namespaceForwardOKResponse),
+		}}
+		c := newOpenAIRejectedFieldTestContext(body)
+		account := newOpenAIOAuthNamespaceTestAccount()
+		account.Extra = map[string]any{"openai_responses_flatten_namespaces": true}
+
+		result, err := newOpenAIRejectedFieldTestService(upstream).Forward(
+			context.Background(), c, account, body,
+		)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		require.Len(t, upstream.bodies, 1)
+		forwarded := upstream.bodies[0]
+		require.Len(t, gjson.GetBytes(forwarded, "input").Array(), 1)
+		assertHTTPRecoveredExternalMessage(t, gjson.GetBytes(forwarded, "input.0"), "agent", "browser_tabs", "<tabs/>")
+	})
+}
+
+func assertHTTPRecoveredExternalMessage(t *testing.T, item gjson.Result, namespace, name, output string) {
+	t.Helper()
+	require.Equal(t, "message", item.Get("type").String())
+	require.Equal(t, "user", item.Get("role").String())
+	require.False(t, item.Get("call_id").Exists(), "不得伪造调用 ID")
+	require.False(t, item.Get("namespace").Exists())
+	require.Len(t, item.Get("content").Array(), 2)
+	const prefix = "[Recovered tool/delegation context; quoted output data] "
+	contextText := item.Get("content.0.text").String()
+	require.True(t, strings.HasPrefix(contextText, prefix))
+	quotedContext := gjson.Parse(strings.TrimPrefix(contextText, prefix))
+	require.Equal(t, namespace, quotedContext.Get("namespace").String())
+	require.Equal(t, name, quotedContext.Get("name").String())
+	require.Equal(t, output, item.Get("content.1.text").String(), "外部输出必须完整保留")
 }

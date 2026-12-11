@@ -1,9 +1,19 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import PaymentProviderDialog from '@/components/payment/PaymentProviderDialog.vue'
 import { STRIPE_SDK_API_VERSION } from '@/components/payment/providerConfig'
 import type { ProviderInstance } from '@/types/payment'
+
+const showError = vi.hoisted(() => vi.fn())
+
+vi.mock('@/stores', () => ({
+  useAppStore: () => ({ showError }),
+}))
+
+beforeEach(() => {
+  showError.mockReset()
+})
 
 const messages: Record<string, string> = {
   'admin.settings.payment.providerConfig': 'Credentials',
@@ -84,6 +94,7 @@ function mountDialog(options: { editing?: ProviderInstance | null } = {}) {
           template: '<div><slot /><slot name="footer" /></div>',
         },
         Select: {
+          name: 'Select',
           props: ['modelValue', 'options', 'disabled'],
           template: '<div />',
         },
@@ -117,6 +128,34 @@ describe('PaymentProviderDialog callback URLs', () => {
     const payload = wrapper.emitted('save')?.[0]?.[0] as { config: Record<string, string> }
     expect(payload.config.notifyUrl).toBe(expectedNotify + '/api/v1/payment/webhook/easypay')
     expect(payload.config.returnUrl).toBe(expectedReturn + '/payment/result')
+    wrapper.unmount()
+  })
+})
+
+describe('PaymentProviderDialog EasyPay refund protocol', () => {
+  it.each([undefined, '1', '0'])('loads and saves the refund success code %s', async (storedCode) => {
+    const provider = providerFactory({
+      provider_key: 'easypay', name: 'EasyPay', supported_types: ['alipay'],
+      config: {
+        pid: 'pid-1', apiBase: 'https://pay.example.com',
+        ...(storedCode === undefined ? {} : { refundSuccessCode: storedCode }),
+      },
+    })
+    const wrapper = mountDialog({ editing: provider })
+    ;(wrapper.vm as unknown as { loadProvider: (provider: ProviderInstance) => void }).loadProvider(provider)
+    await nextTick()
+
+    const selector = wrapper.findAllComponents({ name: 'Select' }).find(select =>
+      select.props('options').some((option: { value: string }) => option.value === '0'),
+    )
+    expect(selector, 'refund success code selector').toBeDefined()
+    expect(selector!.props('modelValue')).toBe(storedCode ?? '1')
+    const selectedCode = storedCode === '0' ? '1' : '0'
+    selector!.vm.$emit('update:modelValue', selectedCode)
+    await wrapper.find('form').trigger('submit')
+
+    const payload = wrapper.emitted('save')?.[0]?.[0] as { config: Record<string, string> }
+    expect(payload.config.refundSuccessCode).toBe(selectedCode)
     wrapper.unmount()
   })
 })
@@ -236,10 +275,10 @@ describe('PaymentProviderDialog payment guide', () => {
   })
 
   it.each([
-    ['alipay_hk', 'hkpay'],
-    ['usdt.trc20', 'usdt.trc20'],
-    ['usdt_trc20', 'usdt/trc20'],
-  ])('rejects invalid EasyPay mapping %s to %s', async (type, upstreamType) => {
+    ['alipay_hk', 'hkpay', 'admin.settings.payment.validationEasyPayCustomMethodPrefixReserved'],
+    ['usdt.trc20', 'usdt.trc20', 'admin.settings.payment.validationEasyPayCustomMethodTypeInvalid'],
+    ['usdt_trc20', 'usdt/trc20', 'admin.settings.payment.validationEasyPayCustomMethodUpstreamTypeInvalid'],
+  ])('rejects invalid EasyPay mapping %s to %s', async (type, upstreamType, expectedError) => {
     const provider = providerFactory({
       provider_key: 'easypay',
       name: 'EasyPay',
@@ -273,7 +312,10 @@ describe('PaymentProviderDialog payment guide', () => {
     await upstreamTypeInput.setValue(upstreamType)
     await displayNameInput.setValue('Custom payment')
     await wrapper.find('form').trigger('submit.prevent')
+    await vi.dynamicImportSettled()
 
     expect(wrapper.emitted('save')).toBeUndefined()
+    expect(showError).toHaveBeenCalledTimes(1)
+    expect(showError).toHaveBeenCalledWith(expectedError)
   })
 })

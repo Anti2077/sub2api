@@ -156,7 +156,7 @@ const TablePageLayoutStub = {
 
 const DataTableStub = {
   name: 'DataTable',
-  props: { columns: Array, data: Array, selectedKeys: Array, selectable: Boolean },
+  props: { columns: Array, data: Array, selectedKeys: Array, selectable: Boolean, loading: Boolean },
   emits: ['sort', 'update:selectedKeys'],
   template: `
     <div>
@@ -176,6 +176,9 @@ const DataTableStub = {
         <slot name="cell-actions" :row="row" />
         <div data-test="current-concurrency">
           <slot name="cell-current_concurrency" :value="row.current_concurrency" :row="row" />
+        </div>
+        <div data-test="usage">
+          <slot name="cell-usage" :row="row" />
         </div>
         <div
           v-if="columns.some((col) => col.key === 'last_used_ip')"
@@ -210,6 +213,7 @@ const PaginationStub = {
   template: `
     <div>
       <button data-test="page-size-50" @click="$emit('update:pageSize', 50)">50</button>
+      <button data-test="page-2" @click="$emit('update:page', 2)">Page 2</button>
     </div>
   `,
 }
@@ -294,6 +298,195 @@ describe('user KeysView column settings', () => {
     getAvailableGroups.mockResolvedValue([])
     getUserGroupRates.mockResolvedValue({})
     isCurrentStep.mockReturnValue(false)
+  })
+
+  describe('CC Switch default model selection', () => {
+    const setGroup = (platform: string, models: string[], enabled = true) => {
+      const key = { ...createApiKey(), group_id: 1, group: { id: 1, name: 'Test', platform, model_allowlist: { enabled, models } } }
+      listKeys.mockResolvedValue({ items: [key], total: 1, page: 1, page_size: 20, pages: 1 })
+    }
+    const importButton = (wrapper: VueWrapper) => getButtonByText(wrapper, 'keys.importToCcSwitch')
+
+    it.each([
+      { platform: 'openai', choice: 'codexHttp', webSocket: false },
+      { platform: 'openai', choice: 'codexWebSocket', webSocket: true },
+      { platform: 'grok', choice: '', webSocket: undefined },
+      { platform: 'anthropic', choice: '', webSocket: undefined },
+      { platform: 'gemini', choice: '', webSocket: undefined },
+    ])('imports the selected allowlisted model for $platform $choice only after confirmation', async ({ platform, choice, webSocket }) => {
+      setGroup(platform, ['custom-first', 'custom-second'])
+      const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+      const wrapper = await mountView()
+      await importButton(wrapper).trigger('click')
+      if (choice) await getButtonByText(wrapper, `keys.ccsClientSelect.${choice}`).trigger('click')
+      await flushPromises()
+      expect(open).not.toHaveBeenCalled()
+      expect(wrapper.get<HTMLSelectElement>('#ccs-default-model').element.value).toBe('custom-first')
+      expect(wrapper.findAll('[role="dialog"]')).toHaveLength(1)
+      await wrapper.get('#ccs-default-model').setValue('custom-second')
+      await getButtonByText(wrapper, 'common.confirm').trigger('click')
+      const params = new URL(open.mock.calls[0][0] as string).searchParams
+      expect(params.get('model')).toBe('custom-second')
+      if (platform === 'openai') {
+        const payload = JSON.parse(atob(params.get('config') || '')) as { config: string }
+        expect(payload.config).toContain('model = "custom-second"')
+        expect(payload.config).toContain(`supports_websockets = ${webSocket}`)
+      }
+      wrapper.unmount()
+      open.mockRestore()
+    })
+
+    it('cancels without launching CC Switch', async () => {
+      setGroup('openai', ['custom-model'])
+      const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+      const wrapper = await mountView()
+      await importButton(wrapper).trigger('click')
+      if (wrapper.text().includes('keys.ccsClientSelect.codexHttp')) {
+        await getButtonByText(wrapper, 'keys.ccsClientSelect.codexHttp').trigger('click')
+      }
+      await flushPromises()
+      await getButtonByText(wrapper, 'common.cancel').trigger('click')
+      expect(open).not.toHaveBeenCalled()
+      expect(wrapper.find('#ccs-default-model').exists()).toBe(false)
+      wrapper.unmount()
+      open.mockRestore()
+    })
+
+    it('blocks an empty enabled allowlist', async () => {
+      setGroup('openai', [])
+      const wrapper = await mountView()
+      await importButton(wrapper).trigger('click')
+      if (wrapper.text().includes('keys.ccsClientSelect.codexHttp')) {
+        await getButtonByText(wrapper, 'keys.ccsClientSelect.codexHttp').trigger('click')
+      }
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toBe('keys.ccsModelSelect.empty')
+      expect(getButtonByText(wrapper, 'common.confirm').attributes('disabled')).toBeDefined()
+      wrapper.unmount()
+    })
+
+    it.each(['claudeCode', 'geminiCli'])('preserves the Antigravity client choice %s', async (client) => {
+      setGroup('antigravity', ['custom-model'])
+      const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+      const wrapper = await mountView()
+      await importButton(wrapper).trigger('click')
+      if (wrapper.text().includes('keys.ccsClientSelect.codexHttp')) {
+        await getButtonByText(wrapper, 'keys.ccsClientSelect.codexHttp').trigger('click')
+      }
+      await getButtonByText(wrapper, `keys.ccsClientSelect.${client}`).trigger('click')
+      await flushPromises()
+      await getButtonByText(wrapper, 'common.confirm').trigger('click')
+      const params = new URL(open.mock.calls[0][0] as string).searchParams
+      expect(params.get('app')).toBe(client === 'claudeCode' ? 'claude' : 'gemini')
+      expect(params.get('model')).toBe('custom-model')
+      wrapper.unmount()
+      open.mockRestore()
+    })
+
+    it('shows a failure and blocks importing if wildcard discovery fails', async () => {
+      setGroup('openai', ['gpt-*'])
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network')))
+      const wrapper = await mountView()
+      await importButton(wrapper).trigger('click')
+      if (wrapper.text().includes('keys.ccsClientSelect.codexHttp')) {
+        await getButtonByText(wrapper, 'keys.ccsClientSelect.codexHttp').trigger('click')
+      }
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toBe('keys.ccsModelSelect.loadFailed')
+      expect(getButtonByText(wrapper, 'common.confirm').attributes('disabled')).toBeDefined()
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    })
+
+    it('ignores a wildcard response after cancelling and reopening another key', async () => {
+      setGroup('openai', ['gpt-*'])
+      let resolveResponse!: (value: unknown) => void
+      vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(resolve => { resolveResponse = resolve })))
+      const wrapper = await mountView()
+      await importButton(wrapper).trigger('click')
+      if (wrapper.text().includes('keys.ccsClientSelect.codexHttp')) {
+        await getButtonByText(wrapper, 'keys.ccsClientSelect.codexHttp').trigger('click')
+      }
+      expect(getButtonByText(wrapper, 'common.confirm').attributes('disabled')).toBeDefined()
+      await getButtonByText(wrapper, 'common.cancel').trigger('click')
+      setGroup('openai', ['other-model'])
+      await wrapper.get('button[title="Refresh"]').trigger('click')
+      await flushPromises()
+      await importButton(wrapper).trigger('click')
+      if (wrapper.text().includes('keys.ccsClientSelect.codexHttp')) {
+        await getButtonByText(wrapper, 'keys.ccsClientSelect.codexHttp').trigger('click')
+      }
+      await flushPromises()
+      resolveResponse({ ok: true, json: async () => ({ data: [{ id: 'gpt-old' }] }) })
+      await flushPromises()
+      expect(wrapper.get<HTMLSelectElement>('#ccs-default-model').element.value).toBe('other-model')
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    })
+
+    it('retains the existing default when allowlisting is disabled', async () => {
+      setGroup('openai', ['custom-model'], false)
+      const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+      const wrapper = await mountView()
+      await importButton(wrapper).trigger('click')
+      if (wrapper.text().includes('keys.ccsClientSelect.codexHttp')) {
+        await getButtonByText(wrapper, 'keys.ccsClientSelect.codexHttp').trigger('click')
+      }
+      const params = new URL(open.mock.calls[0][0] as string).searchParams
+      expect(params.get('model')).toBe('gpt-6.1-sol')
+      const payload = JSON.parse(atob(params.get('config') || '')) as { config: string }
+      expect(payload.config).toContain('model = "gpt-6.1-sol"')
+      expect(wrapper.find('#ccs-default-model').exists()).toBe(false)
+      wrapper.unmount()
+      open.mockRestore()
+    })
+  })
+
+  it.each([
+    { platform: 'openai', choice: 'codexHttp', app: 'codex', webSocket: false },
+    { platform: 'openai', choice: 'codexWebSocket', app: 'codex', webSocket: true },
+    { platform: 'antigravity', choice: 'geminiCli', app: 'gemini', webSocket: undefined },
+  ])('imports a $platform key to CC Switch after choosing $choice', async ({ platform, choice, app, webSocket }) => {
+    listKeys.mockResolvedValueOnce({
+      items: [{ ...createApiKey(), group_id: 1, group: { id: 1, name: 'Test group', platform } }],
+      total: 1,
+      page: 1,
+      page_size: 20,
+      pages: 1,
+    })
+    const wrapper = await mountView()
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+
+    try {
+      const importButton = getButtonByText(wrapper, 'keys.importToCcSwitch')
+      await importButton.trigger('click')
+      expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+      await wrapper.get('[data-test="close-dialog"]').trigger('click')
+      expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+      expect(open).not.toHaveBeenCalled()
+
+      await importButton.trigger('click')
+      await getButtonByText(wrapper, `keys.ccsClientSelect.${choice}`).trigger('click')
+      expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+      expect(open).toHaveBeenCalledTimes(1)
+      expect(open).toHaveBeenCalledWith(expect.stringMatching(/^ccswitch:\/\/v1\/import\?/), '_self')
+      const params = new URL(open.mock.calls[0][0] as string).searchParams
+      expect(params.get('app')).toBe(app)
+
+      if (webSocket === undefined) {
+        expect(params.get('endpoint')).toBe(`${window.location.origin}/antigravity`)
+        expect(params.has('config')).toBe(false)
+      } else {
+        const { config } = JSON.parse(atob(params.get('config') || '')) as { config: string }
+        const [, provider] = config.split('[model_providers.sub2api]\n')
+        expect(provider).toContain(`\nsupports_websockets = ${webSocket}\n`)
+        expect(provider).toContain(`base_url = "${window.location.origin}"`)
+        expect(provider).toContain('experimental_bearer_token = "sk-test-key"')
+      }
+    } finally {
+      open.mockRestore()
+      wrapper.unmount()
+    }
   })
 
   it.each([
@@ -511,7 +704,11 @@ describe('user KeysView column settings', () => {
     expect(currentConcurrencyColumn?.sortable).toBe(true)
   })
 
-  it('keeps filters and selected page size when sorting by current concurrency', async () => {
+  it.each([
+    { key: 'current_concurrency', order: 'asc' },
+    { key: 'group', order: 'asc' },
+    { key: 'group', order: 'desc' },
+  ] as const)('keeps filters and resets pagination and selection when sorting $key $order', async ({ key, order }) => {
     getAvailableGroups.mockResolvedValue([{ id: 42, name: 'OpenAI' }])
     const wrapper = await mountView()
 
@@ -528,11 +725,19 @@ describe('user KeysView column settings', () => {
     await selects[1].vm.$emit('update:modelValue', 'active')
     await flushPromises()
 
+    await wrapper.get('[data-test="page-2"]').trigger('click')
+    await flushPromises()
+    const table = wrapper.findComponent({ name: 'DataTable' })
+    table.vm.$emit('update:selectedKeys', [1])
+    await nextTick()
+    expect(table.props('selectedKeys')).toEqual([1])
+    expect(visibleColumnMeta(wrapper).find((column) => column.key === key)?.sortable).toBe(true)
     listKeys.mockClear()
 
-    await wrapper.get('[data-test="sort-current-concurrency"]').trigger('click')
+    table.vm.$emit('sort', key, order)
     await flushPromises()
 
+    expect(table.props('selectedKeys')).toEqual([])
     expect(listKeys).toHaveBeenLastCalledWith(
       1,
       50,
@@ -540,15 +745,15 @@ describe('user KeysView column settings', () => {
         search: 'target',
         status: 'active',
         group_id: 42,
-        sort_by: 'current_concurrency',
-        sort_order: 'asc',
+        sort_by: key,
+        sort_order: order,
       },
       expect.objectContaining({ signal: expect.any(AbortSignal) })
     )
   })
 
   describe('create provider selection', () => {
-    const platforms = ['anthropic', 'openai', 'kimi', 'zhipu', 'deepseek', 'minimax', 'gemini', 'grok', 'antigravity', 'composite', 'opencode_go']
+    const platforms = ['anthropic', 'openai', 'kimi', 'zhipu', 'deepseek', 'minimax', 'gemini', 'grok', 'antigravity', 'composite', 'opencode_go', 'typesafe']
     const availableGroups = platforms.map((platform, index) => ({
       id: index + 1,
       // Deliberately ambiguous names: classification must follow the platform.
@@ -579,8 +784,8 @@ describe('user KeysView column settings', () => {
       await chooseProvider(wrapper, 'domestic')
       expect(optionIds(wrapper)).toEqual([3, 4, 5, 6])
       await chooseProvider(wrapper, 'other')
-      expect(optionIds(wrapper)).toEqual([7, 8, 9, 10, 11])
-      expect(wrapper.findAllComponents({ name: 'Select' })[0].props('options')).toHaveLength(13)
+      expect(optionIds(wrapper)).toEqual([7, 8, 9, 10, 11, 12])
+      expect(wrapper.findAllComponents({ name: 'Select' })[0].props('options')).toHaveLength(14)
     })
 
     it('clears the previous group on provider change and submits only the newly selected group', async () => {
@@ -638,7 +843,51 @@ describe('user KeysView column settings', () => {
       await wrapper.get('[data-test="close-dialog"]').trigger('click')
       await getButtonByText(wrapper, 'common.edit').trigger('click')
       expect(wrapper.find('[data-tour="key-form-provider"]').exists()).toBe(false)
-      expect(optionIds(wrapper)).toHaveLength(11)
+      expect(optionIds(wrapper)).toHaveLength(12)
+    })
+  })
+
+  describe('usage stats loading', () => {
+    it('renders the key list without waiting for slow usage stats', async () => {
+      let resolveUsage!: (value: { stats: Record<string, unknown> }) => void
+      getDashboardApiKeysUsage.mockReturnValue(new Promise((resolve) => { resolveUsage = resolve }))
+      const wrapper = await mountView()
+
+      const table = wrapper.findComponent({ name: 'DataTable' })
+      expect(table.props('loading')).toBe(false)
+      expect(table.props('data')).toHaveLength(1)
+      expect(wrapper.find('[data-test="usage-pending"]').exists()).toBe(true)
+
+      resolveUsage({
+        stats: { 1: { api_key_id: 1, today_actual_cost: 0.5, total_actual_cost: 12.25 } },
+      })
+      await flushPromises()
+      expect(wrapper.find('[data-test="usage-pending"]').exists()).toBe(false)
+      expect(wrapper.get('[data-test="usage"]').text()).toContain('$12.2500')
+    })
+
+    it('stops showing usage placeholders when the usage request fails', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+      getDashboardApiKeysUsage.mockRejectedValue(new Error('timeout'))
+      const wrapper = await mountView()
+
+      expect(wrapper.find('[data-test="usage-pending"]').exists()).toBe(false)
+      const usage = () => wrapper.get('[data-test="usage"]').text()
+      expect(usage()).not.toContain('$')
+      expect(usage()).toContain('—')
+
+      getDashboardApiKeysUsage.mockResolvedValueOnce({
+        stats: { 1: { api_key_id: 1, today_actual_cost: 0, total_actual_cost: 12 } },
+      })
+      await wrapper.get('button[title="Refresh"]').trigger('click')
+      await flushPromises()
+      expect(usage()).toContain('$0.0000')
+      expect(usage()).toContain('$12.0000')
+
+      await wrapper.get('button[title="Refresh"]').trigger('click')
+      await flushPromises()
+      expect(usage()).not.toContain('$')
+      consoleError.mockRestore()
     })
   })
 })

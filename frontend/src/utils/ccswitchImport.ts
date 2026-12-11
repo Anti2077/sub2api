@@ -1,9 +1,10 @@
 import type { GroupPlatform } from '@/types'
+import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
 
-export const OPENAI_CC_SWITCH_CODEX_MODEL = 'gpt-5.5'
+export const OPENAI_CC_SWITCH_CODEX_MODEL = 'gpt-6.1-sol'
 export const GROK_CC_SWITCH_MODEL = 'grok-4.5'
 
-export type CcSwitchClientType = 'claude' | 'gemini'
+export type CcSwitchClientType = 'claude' | 'gemini' | 'codex-http' | 'codex-websocket'
 
 export interface CcSwitchImportConfig {
   app: string
@@ -18,11 +19,92 @@ export interface CcSwitchImportDeeplinkInput {
   providerName: string
   apiKey: string
   usageScript: string
+  iconUrl?: string
+  model?: string
 }
+
+/** Expand wildcard entries through the key's already allowlist-filtered gateway list. */
+export async function loadCcSwitchModelOptions(
+  patterns: string[],
+  input: Pick<CcSwitchImportDeeplinkInput, 'baseUrl' | 'platform' | 'clientType' | 'apiKey'> & { signal?: AbortSignal }
+): Promise<string[]> {
+  const entries = patterns.map(model => model.trim()).filter(Boolean)
+  let discovered: string[] = []
+  if (entries.some(model => model.includes('*'))) {
+    const root = input.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '')
+    const prefix = input.platform === 'antigravity' ? '/antigravity' : ''
+    const response = await fetch(`${root}${prefix}/v1/models`, {
+      headers: { Authorization: `Bearer ${input.apiKey}` },
+      signal: input.signal ? AbortSignal.any([input.signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
+      credentials: 'omit',
+      redirect: 'error'
+    })
+    if (!response.ok) throw new Error('Could not load models')
+    const payload: { data: { id: string }[] } = await response.json()
+    discovered = payload.data.map(model => model.id.trim()).filter(model => model && !model.includes('*'))
+  }
+  const result: string[] = []
+  const seen = new Set<string>()
+  for (const entry of entries) {
+    const escaped = entry.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')
+    const models = entry.includes('*') ? discovered.filter(model => new RegExp(`^${escaped}$`, 'i').test(model)) : [entry]
+    for (const model of models) {
+      if (seen.has(model.toLowerCase())) continue
+      seen.add(model.toLowerCase())
+      result.push(model)
+    }
+  }
+  return result
+}
+
+/**
+ * Balance query CC Switch runs against the imported provider. CC Switch fills
+ * `{{baseUrl}}` with the provider's base URL as stored — Codex and Grok imports
+ * carry a trailing `/v1` (see `withV1Endpoint`), Claude ones do not, and users
+ * may edit it either way afterwards — then evaluates the script, so the URL
+ * strips an existing `/v1` instead of blindly appending one (`/v1/v1/usage`
+ * is a 404 and CC Switch shows "query failed").
+ */
+export const CC_SWITCH_USAGE_SCRIPT = `({
+    request: {
+      url: "{{baseUrl}}".replace(/\\/+$/, "").replace(/\\/v1$/, "") + "/v1/usage",
+      method: "GET",
+      headers: { "Authorization": "Bearer {{apiKey}}" }
+    },
+    extractor: function(response) {
+      const remaining = response?.remaining ?? response?.quota?.remaining ?? response?.balance;
+      const unit = response?.unit ?? response?.quota?.unit ?? "USD";
+      return {
+        isValid: response?.is_active ?? response?.isValid ?? true,
+        remaining,
+        unit
+      };
+    }
+  })`
 
 function withV1Endpoint(baseUrl: string): string {
   const normalizedBaseUrl = baseUrl.replace(/\/+$/, '')
   return normalizedBaseUrl.endsWith('/v1') ? normalizedBaseUrl : `${normalizedBaseUrl}/v1`
+}
+
+function withoutTrailingSlashes(baseUrl: string): string {
+  return baseUrl.replace(/\/+$/, '')
+}
+
+function resolveCcSwitchIconUrl(iconUrl?: string): string | null {
+  if (!iconUrl) return null
+
+  try {
+    const url = new URL(iconUrl)
+    const hostname = url.hostname.replace(/^\[|\]$/g, '')
+    const isIpAddress = hostname.includes(':') || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname)
+    if (url.protocol !== 'https:' || url.username || url.password || url.port || isIpAddress || !hostname.includes('.')) {
+      return null
+    }
+    return url.toString()
+  } catch {
+    return null
+  }
 }
 
 export function resolveCcSwitchImportConfig(
@@ -39,7 +121,9 @@ export function resolveCcSwitchImportConfig(
     case 'openai':
       return {
         app: 'codex',
-        endpoint: withV1Endpoint(baseUrl),
+        // CC Switch's Codex provider appends the OpenAI-compatible path itself.
+        // Passing /v1 here can make the client request /v1/v1/....
+        endpoint: withoutTrailingSlashes(baseUrl),
         model: OPENAI_CC_SWITCH_CODEX_MODEL
       }
     case 'gemini':
@@ -63,6 +147,7 @@ export function resolveCcSwitchImportConfig(
 
 export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput): string {
   const config = resolveCcSwitchImportConfig(input.platform, input.clientType, input.baseUrl)
+  const model = input.model || config.model
   const entries: [string, string][] = [
     ['resource', 'provider'],
     ['app', config.app],
@@ -76,8 +161,32 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
     ['usageAutoInterval', '30']
   ]
 
-  if (config.model) {
-    entries.splice(2, 0, ['model', config.model])
+  const iconUrl = resolveCcSwitchIconUrl(input.iconUrl)
+  if (iconUrl) entries.push(['iconUrl', iconUrl])
+
+  if (model) {
+    entries.splice(2, 0, ['model', model])
+  }
+
+  if (config.app === 'codex') {
+    // CC Switch's embedded-config import preserves provider auth and headers.
+    // It deliberately leaves global [features] settings to the user.
+    const transport = input.clientType === 'codex-http' || input.clientType === 'codex-websocket'
+      ? `supports_websockets = ${input.clientType === 'codex-websocket'}\n`
+      : ''
+    const codexConfig = `model_provider = "sub2api"
+model = ${JSON.stringify(model)}
+web_search = "live"
+
+[model_providers.sub2api]
+name = "Sub2API"
+base_url = ${JSON.stringify(config.endpoint)}
+wire_api = "responses"
+${transport}${buildCodexApiKeyAuthConfig(input.apiKey)}
+`
+    const payload = JSON.stringify({ config: codexConfig })
+    const bytes = new TextEncoder().encode(payload)
+    entries.push(['config', btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))])
   }
 
   return `ccswitch://v1/import?${new URLSearchParams(entries).toString()}`

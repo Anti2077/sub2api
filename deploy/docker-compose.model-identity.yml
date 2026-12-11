@@ -1,0 +1,7 @@
+# Optional compatibility overlay. The custom image now includes the worker;
+# there is no second service or port to publish.
+services:
+  sub2api:
+    environment:
+      MODEL_IDENTITY_ENGINE_URL: http://127.0.0.1:8081
+      MODEL_IDENTITY_CALLBACK_URL: http://127.0.0.1:8080

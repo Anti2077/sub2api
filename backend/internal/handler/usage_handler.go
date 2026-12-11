@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"encoding/base64"
+	"encoding/hex"
 	"net/http"
 	"strconv"
 	"strings"
@@ -50,6 +52,7 @@ type UsageHandler struct {
 	apiKeyService  *service.APIKeyService
 	opsService     *service.OpsService
 	settingService *service.SettingService
+	channelService *service.ChannelService
 }
 
 // NewUsageHandler creates a new UsageHandler
@@ -58,13 +61,49 @@ func NewUsageHandler(
 	apiKeyService *service.APIKeyService,
 	opsService *service.OpsService,
 	settingService *service.SettingService,
+	channelService *service.ChannelService,
 ) *UsageHandler {
 	return &UsageHandler{
 		usageService:   usageService,
 		apiKeyService:  apiKeyService,
 		opsService:     opsService,
 		settingService: settingService,
+		channelService: channelService,
 	}
+}
+
+// userUsageLogs 将使用记录转换为普通用户 DTO。对于所属渠道开启了
+// "向用户显示实际响应模型"的记录，额外填充 response_model。
+// 渠道开关一次性从渠道内存缓存中批量读取，不产生额外数据库查询。
+func (h *UsageHandler) userUsageLogs(c *gin.Context, records []service.UsageLog) []dto.UsageLog {
+	var exposed map[int64]bool
+	if h.channelService != nil && len(records) > 0 {
+		seen := make(map[int64]struct{}, 2)
+		ids := make([]int64, 0, 2)
+		for i := range records {
+			if records[i].ChannelID == nil {
+				continue
+			}
+			id := *records[i].ChannelID
+			if _, ok := seen[id]; ok {
+				continue
+			}
+			seen[id] = struct{}{}
+			ids = append(ids, id)
+		}
+		exposed = h.channelService.ResponseModelExposedChannels(c.Request.Context(), ids)
+	}
+
+	acceptLanguage := c.GetHeader("Accept-Language")
+	out := make([]dto.UsageLog, 0, len(records))
+	for i := range records {
+		item := dto.UsageLogFromService(&records[i]).Localized(acceptLanguage)
+		if records[i].ChannelID != nil && exposed[*records[i].ChannelID] {
+			item.ApplyResponseModel(&records[i])
+		}
+		out = append(out, *item)
+	}
+	return out
 }
 
 func (h *UsageHandler) parseUserUsageFilters(c *gin.Context, requireRange bool) (*userUsageFilters, bool) {
@@ -252,11 +291,7 @@ func (h *UsageHandler) List(c *gin.Context) {
 		return
 	}
 
-	out := make([]dto.UsageLog, 0, len(records))
-	for i := range records {
-		out = append(out, *dto.UsageLogFromService(&records[i]))
-	}
-	response.Paginated(c, out, result.Total, page, pageSize)
+	response.Paginated(c, h.userUsageLogs(c, records), result.Total, page, pageSize)
 }
 
 // ListErrors handles listing the current user's failed requests (redacted).
@@ -400,7 +435,7 @@ func (h *UsageHandler) GetByID(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, dto.UsageLogFromService(record))
+	response.Success(c, &h.userUsageLogs(c, []service.UsageLog{*record})[0])
 }
 
 // Stats handles getting usage statistics
@@ -417,6 +452,9 @@ func (h *UsageHandler) Stats(c *gin.Context) {
 		return
 	}
 	stats.TotalAccountCost = nil
+	for i := range stats.Endpoints {
+		stats.Endpoints[i].AccountCost = 0
+	}
 	stats.UpstreamEndpoints = nil
 	stats.EndpointPaths = nil
 
@@ -784,4 +822,59 @@ func (h *UsageHandler) GetMyAPIKeyDailyUsage(c *gin.Context) {
 		"start_date": startTime.Format("2006-01-02"),
 		"end_date":   endTime.AddDate(0, 0, -1).Format("2006-01-02"),
 	})
+}
+
+// LeaderboardAvatar serves one version only after authentication and a fresh
+// privacy check. Browsers may store bytes but must revalidate before reuse.
+func (h *UsageHandler) LeaderboardAvatar(c *gin.Context) {
+	subject, ok := middleware2.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	version := c.Param("version")
+	if len(version) != 32 {
+		response.ErrorFrom(c, service.ErrLeaderboardAvatarNotFound)
+		return
+	}
+	if _, err := hex.DecodeString(version); err != nil {
+		response.ErrorFrom(c, service.ErrLeaderboardAvatarNotFound)
+		return
+	}
+	avatar, err := h.usageService.GetLeaderboardAvatar(c.Request.Context(), subject.UserID, c.Param("username"), version)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	header, encoded, ok := strings.Cut(avatar.URL, ",")
+	contentType := strings.TrimSuffix(strings.TrimPrefix(header, "data:"), ";base64")
+	switch contentType {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+	default:
+		response.ErrorFrom(c, service.ErrLeaderboardAvatarNotFound)
+		return
+	}
+	if !ok || header != "data:"+contentType+";base64" || len(encoded) > base64.StdEncoding.EncodedLen(10*1024*1024) {
+		response.ErrorFrom(c, service.ErrLeaderboardAvatarNotFound)
+		return
+	}
+	etag := `"` + version + `"`
+	c.Header("Cache-Control", "private, no-cache")
+	c.Header("ETag", etag)
+	c.Header("X-Content-Type-Options", "nosniff")
+	for _, validator := range strings.Split(c.GetHeader("If-None-Match"), ",") {
+		validator = strings.TrimSpace(validator)
+		if validator == "*" || strings.TrimPrefix(validator, "W/") == etag {
+			c.Status(http.StatusNotModified)
+			return
+		}
+	}
+	image, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		c.Header("Cache-Control", "private, no-store")
+		c.Header("ETag", "")
+		response.ErrorFrom(c, service.ErrLeaderboardAvatarNotFound)
+		return
+	}
+	c.Data(http.StatusOK, contentType, image)
 }

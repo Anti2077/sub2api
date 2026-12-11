@@ -7,8 +7,8 @@
 # Stage 3: Final minimal image
 # =============================================================================
 
-ARG NODE_IMAGE=node:24-alpine
-ARG GOLANG_IMAGE=golang:1.27.0-alpine
+ARG NODE_IMAGE=node:24.22.1-alpine
+ARG GOLANG_IMAGE=golang:1.27.4-alpine
 ARG ALPINE_IMAGE=alpine:3.21
 ARG POSTGRES_IMAGE=postgres:18-alpine
 ARG GOPROXY=https://goproxy.cn,direct
@@ -43,6 +43,14 @@ COPY frontend/ ./
 COPY docs/legal/ /app/docs/legal/
 RUN pnpm run build
 
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS identity-builder
+WORKDIR /app/identity-engine
+RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
+COPY identity-engine/package.json identity-engine/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY identity-engine/ ./
+RUN pnpm build && pnpm test && pnpm test:engine && rm -rf node_modules
+
 # -----------------------------------------------------------------------------
 # Stage 2: Backend Builder
 # -----------------------------------------------------------------------------
@@ -66,7 +74,7 @@ ENV GOPROXY=${GOPROXY}
 ENV GOSUMDB=${GOSUMDB}
 
 # Install build dependencies
-RUN apk add --no-cache git ca-certificates tzdata
+RUN apk add --no-cache git 'ca-certificates>=20261020-r0' tzdata
 
 WORKDIR /app/backend
 
@@ -105,25 +113,29 @@ FROM ${POSTGRES_IMAGE} AS pg-client
 # -----------------------------------------------------------------------------
 # Stage 4: Final Runtime Image
 # -----------------------------------------------------------------------------
-FROM ${ALPINE_IMAGE}
+FROM ${NODE_IMAGE} AS runtime
 
 # Labels
 LABEL maintainer="Wei-Shaw <github.com/Wei-Shaw>"
 LABEL description="Sub2API - AI API Gateway Platform"
 LABEL org.opencontainers.image.source="https://github.com/Wei-Shaw/sub2api"
 
-# Install runtime dependencies
-RUN apk add --no-cache \
-    ca-certificates \
+# Refresh inherited packages as well as installing runtime dependencies.
+# Node includes npm/Corepack for builds; the packaged worker needs only node.
+RUN apk upgrade --no-cache && apk add --no-cache \
+    'ca-certificates>=20261020-r0' \
     tzdata \
     su-exec \
+    tini \
     libpq \
     zstd-libs \
     lz4-libs \
     krb5-libs \
     libldap \
     libedit \
-    && rm -rf /var/cache/apk/*
+    && rm -rf /var/cache/apk/* /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+    && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+       /usr/local/bin/pnpm /usr/local/bin/pnpx /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
 # Copy pg_dump and psql from the same postgres image used in docker-compose
 # This ensures version consistency between backup tools and the database server
@@ -132,7 +144,8 @@ COPY --from=pg-client /usr/local/bin/psql /usr/local/bin/psql
 COPY --from=pg-client /usr/local/lib/libpq.so.5* /usr/local/lib/
 
 # Create non-root user
-RUN addgroup -g 1000 sub2api && \
+RUN deluser node && (delgroup node 2>/dev/null || true) && \
+    addgroup -g 1000 sub2api && \
     adduser -u 1000 -G sub2api -s /bin/sh -D sub2api
 
 # Set working directory
@@ -141,12 +154,16 @@ WORKDIR /app
 # Copy binary/resources with ownership to avoid extra full-layer chown copy
 COPY --from=backend-builder --chown=sub2api:sub2api /app/sub2api /app/sub2api
 COPY --from=backend-builder --chown=sub2api:sub2api /app/backend/resources /app/resources
+COPY --from=identity-builder /app/identity-engine/server.cjs /app/identity-engine/engine.cjs /app/identity-engine/verify.cjs /app/identity-engine/package.json /app/identity-engine/
+COPY --from=identity-builder /app/identity-engine/dist /app/identity-engine/dist
+COPY --from=identity-builder /app/identity-engine/vendor/lm-detector /app/identity-engine/vendor/lm-detector
 
 # Create data directory
 RUN mkdir -p /app/data && chown sub2api:sub2api /app/data
 
 # Copy entrypoint script (fixes volume permissions then drops to sub2api)
 COPY deploy/docker-entrypoint.sh /app/docker-entrypoint.sh
+COPY deploy/container-supervisor.cjs /app/container-supervisor.cjs
 RUN chmod +x /app/docker-entrypoint.sh
 
 # Expose port (can be overridden by SERVER_PORT env var)

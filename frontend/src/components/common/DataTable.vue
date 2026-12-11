@@ -51,7 +51,7 @@
         class="rounded-lg border border-gray-200 bg-white p-4 dark:border-dark-700 dark:bg-dark-900"
         :class="{
           'cursor-pointer': clickableRows,
-          'border-primary-300 bg-primary-50/40 dark:border-primary-700 dark:bg-primary-900/10': selectable && isRowSelected(row, index)
+          'border-primary-300 bg-primary-50/40 dark:border-primary-700 dark:bg-surface-selected': selectable && isRowSelected(row, index)
         }"
         @click="clickableRows && emit('rowClick', row)"
       >
@@ -73,10 +73,10 @@
             :data-field="column.key"
             class="flex min-w-0 items-start justify-between gap-4"
           >
-            <span class="text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-dark-400">
+            <span class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-content-secondary">
               {{ column.label }}
             </span>
-            <div class="min-w-0 max-w-full text-right text-sm text-gray-900 dark:text-gray-100">
+            <div class="min-w-0 max-w-full [overflow-wrap:anywhere] text-right text-sm text-gray-900 dark:text-gray-100">
               <slot :name="`cell-${column.key}`" :row="row" :value="row[column.key]" :expanded="actionsExpanded">
                 {{ column.formatter ? column.formatter(row[column.key], row) : row[column.key] }}
               </slot>
@@ -123,7 +123,7 @@
             scope="col"
             :aria-sort="column.sortable ? getColumnAriaSort(column.key) : undefined"
             :class="[
-              'sticky-header-cell py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-dark-400',
+              'sticky-header-cell py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-content-secondary',
               getAdaptivePaddingClass(),
               { 'cursor-pointer hover:bg-gray-100 dark:hover:bg-dark-700': column.sortable },
               getStickyColumnClass(column, index),
@@ -212,11 +212,12 @@
             :key="resolveRowKey(item.row, item.index)"
             :data-row-id="resolveRowKey(item.row, item.index)"
             :data-index="item.index"
+            :data-selected="selectable && isRowSelected(item.row, item.index)"
             :ref="item.measure ? measureElement : undefined"
-            class="hover:bg-gray-50 dark:hover:bg-dark-800"
+            class="hover:bg-gray-50 dark:hover:bg-surface-hover"
             :class="{
               'cursor-pointer': clickableRows,
-              'bg-primary-50/40 dark:bg-primary-900/10': selectable && isRowSelected(item.row, item.index)
+              'bg-primary-50/40 dark:bg-surface-selected': selectable && isRowSelected(item.row, item.index)
             }"
             @click="clickableRows && emit('rowClick', item.row)"
           >
@@ -971,7 +972,7 @@ defineExpose({
 }
 
 .dark .table-wrapper .table-header {
-  background-color: theme('colors.dark.800');
+  background-color: theme('colors.surface.raised');
 }
 
 /* 表体保持在表头下方 */
@@ -989,7 +990,7 @@ defineExpose({
 }
 
 .dark .sticky-header-cell {
-  background-color: theme('colors.dark.800');
+  background-color: theme('colors.surface.raised');
 }
 
 /* Sticky 列基础样式 */
@@ -1029,7 +1030,7 @@ tbody .sticky-col {
 }
 
 .dark tbody .sticky-col {
-  background-color: theme('colors.dark.900');
+  background-color: theme('colors.surface.card');
 }
 
 /* hover 状态保持 */
@@ -1038,7 +1039,13 @@ tbody tr:hover .sticky-col {
 }
 
 .dark tbody tr:hover .sticky-col {
-  background-color: theme('colors.dark.800');
+  background-color: theme('colors.surface.hover');
+}
+
+.dark tbody tr[data-selected='true'],
+.dark tbody tr[data-selected='true'] .sticky-col,
+.dark tbody tr[data-selected='true']:hover .sticky-col {
+  background-color: theme('colors.surface.selected');
 }
 
 /* 阴影只在可滚动时显示 */

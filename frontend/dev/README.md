@@ -44,3 +44,28 @@ Verify group/account listing through authenticated endpoints. Compare daily spen
 - account costs: `SUM(COALESCE(account_stats_cost, total_cost) * COALESCE(account_rate_multiplier, 1))`.
 
 Use a dedicated local group/account/key pointing at the mock upstream. A successful gateway request must return 200 and emit `started` followed by `completed`, with the correct user and account IDs. Confirm the route also appears in the browser through the real WebSocket connection. Existing backup accounts must not be allowed to make outbound production requests during testing.
+
+## Account tags and smart folders
+
+Open `/dev/smart-account-folders.html` on the same Vite server. It mounts the production smart-folder sidebar, account creation and JSON import dialogs with synthetic accounts. Every API request is handled by a local Axios adapter. Use it to check saved conditions, automatic membership after adding/removing tags, source-tag retention during imports, narrow screens and dark mode.
+
+## Dark-mode readability
+
+Open `/dev/dark-readability.html` with the frontend development server. The fixture
+mounts the production table, pagination, select, inputs, dialog, stat cards and
+model chart with synthetic data. Its API adapter rejects network requests.
+The toolbar switches light/dark and a 390px viewport; use browser zoom for 200%.
+It is not a production route or an application build entry.
+
+`src/styles/dark-theme.mjs` defines shared dark semantic roles and legacy numeric
+aliases. `pnpm contrast:check` imports those roles and the Tailwind configuration
+rather than keeping a second copy of the dark palette. Text checks require
+4.5:1; functional borders/focus require 3:1. Decoration and disabled controls are
+not treated as normal text.
+
+The fixture's `检查实际颜色` control checks computed text, placeholders, input
+boundaries and keyboard outlines, including ancestor background transparency.
+Gradients and elements under opacity are reported as needing manual inspection;
+they are not silently passed. The audit covers DOM text, not canvas charts or
+arbitrary production pages. Chart labels, clipping, states and screen zoom still
+need visual inspection.

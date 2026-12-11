@@ -73,6 +73,7 @@ export default {
     invalidEmail: '请输入有效的邮箱地址',
     optional: '可选',
     selectOption: '请选择',
+    select: '请选择',
     searchPlaceholder: '搜索...',
     noOptionsFound: '无匹配选项',
     noGroupsAvailable: '无可用分组',
@@ -346,6 +347,7 @@ export default {
   // Navigation
   nav: {
     dashboard: '仪表盘',
+    modelIdentity: '模型身份',
     personalDashboard: '个人仪表盘',
     announcements: '公告',
     apiKeys: 'API 密钥',
@@ -461,6 +463,7 @@ export default {
     loginFailed: '登录失败，请检查您的凭据后重试。',
     errors: {
       USER_NOT_ACTIVE: '账号已被禁用',
+      EMAIL_BLOCKED: '该邮箱不允许注册，请更换其他邮箱。',
     },
     registrationFailed: '注册失败，请重试。',
     emailDomainRegistrationLimit:

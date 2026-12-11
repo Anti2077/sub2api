@@ -73,6 +73,7 @@ export default {
     invalidEmail: 'Please enter a valid email address',
     optional: 'optional',
     selectOption: 'Select an option',
+    select: 'Select an option',
     searchPlaceholder: 'Search...',
     noOptionsFound: 'No options found',
     noGroupsAvailable: 'No groups available',
@@ -346,6 +347,7 @@ export default {
   // Navigation
   nav: {
     dashboard: 'Dashboard',
+    modelIdentity: 'Model identity',
     personalDashboard: 'Personal Dashboard',
     announcements: 'Announcements',
     apiKeys: 'API Keys',
@@ -461,6 +463,7 @@ export default {
     loginFailed: 'Login failed. Please check your credentials and try again.',
     errors: {
       USER_NOT_ACTIVE: 'Account has been disabled.',
+      EMAIL_BLOCKED: 'This email address is not allowed. Please use a different one.',
     },
     registrationFailed: 'Registration failed. Please try again.',
     emailDomainRegistrationLimit:

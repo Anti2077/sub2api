@@ -14,8 +14,19 @@ import (
 func routingInfo(requestID string, accountID int64) OpsRoutingRequestInfo {
 	return OpsRoutingRequestInfo{
 		RequestID: requestID, ClientRequestID: "client-" + requestID, UserLabel: "alice",
+		APIKeyID: 42, APIKeyName: "development",
 		RequestedModel: "claude-3-7-sonnet", UpstreamModel: "claude-3-7-sonnet-20250219",
 		Platform: PlatformAnthropic, AccountID: accountID, AccountName: "account-" + string(rune('0'+accountID)), AccountPlatform: PlatformAnthropic,
+	}
+}
+
+func TestOpsRoutingMonitorInstanceIDsAreUnique(t *testing.T) {
+	instances := make(map[string]struct{}, 1000)
+	for i := 0; i < 1000; i++ {
+		monitor := NewOpsRoutingMonitorService(nil, nil)
+		require.NotEmpty(t, monitor.instance)
+		require.NotContains(t, instances, monitor.instance)
+		instances[monitor.instance] = struct{}{}
 	}
 }
 
@@ -35,6 +46,8 @@ func TestOpsRoutingMonitorLifecycleAndFailover(t *testing.T) {
 	switched, ok := switchedEnvelope["data"].(map[string]any)
 	require.True(t, ok)
 	require.Equal(t, "switched", switched["event_type"])
+	require.Equal(t, float64(42), switched["api_key_id"])
+	require.Equal(t, "development", switched["api_key_name"])
 
 	monitor.Finish(routingInfo("req-1", 2), "200", 125*time.Millisecond, false, "")
 	var completedEnvelope map[string]any
@@ -42,6 +55,8 @@ func TestOpsRoutingMonitorLifecycleAndFailover(t *testing.T) {
 	completed, ok := completedEnvelope["data"].(map[string]any)
 	require.True(t, ok)
 	require.Equal(t, "completed", completed["event_type"])
+	require.Equal(t, float64(42), completed["api_key_id"])
+	require.Equal(t, "development", completed["api_key_name"])
 	require.Equal(t, float64(2), completed["attempt_count"])
 	require.Len(t, completed["hops"], 2)
 
@@ -49,6 +64,7 @@ func TestOpsRoutingMonitorLifecycleAndFailover(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, snapshot.Active)
 	require.Len(t, snapshot.Recent, 1)
+	require.Equal(t, "development", snapshot.Recent[0].APIKeyName)
 }
 
 func TestOpsRoutingMonitorRecentWindowIsOneMinute(t *testing.T) {
@@ -99,13 +115,15 @@ func TestOpsRoutingMonitorRedisSnapshotAndPubSub(t *testing.T) {
 		require.NoError(t, json.Unmarshal(payload, &envelope))
 		require.Equal(t, "routing_event", envelope["type"])
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for cross-instance routing event")
+		t.Fatalf("timed out waiting for cross-instance routing event (instances: %s, %s; queued: %d)", monitorOne.instance, monitorTwo.instance, len(monitorOne.redisQueue))
 	}
 
 	snapshot, err := monitorTwo.Snapshot(context.Background())
 	require.NoError(t, err)
 	require.Len(t, snapshot.Active, 1)
 	require.Equal(t, int64(3), snapshot.Active[0].AccountID)
+	require.Equal(t, int64(42), snapshot.Active[0].APIKeyID)
+	require.Equal(t, "development", snapshot.Active[0].APIKeyName)
 }
 
 func TestOpsRoutingMonitorRedisSnapshotFiltersExpiredEvents(t *testing.T) {
