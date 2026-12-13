@@ -93,6 +93,7 @@ export default {
 
   // API Keys
   keys: {
+    aggregate: { label: '聚合多个分组', hint: '选择 2–8 个分组，按模型自动选择来源。同名模型按实际用量比较各来源组完整费用，取较高费用结算；支持 HTTP 文本与工具调用，各分组权限和额度独立生效。', required: '请选择 2–8 个分组', count: '聚合 · {count} 个分组' },
     title: 'API 密钥',
     description: '管理您的 API 密钥和访问令牌',
     searchPlaceholder: '搜索名称或Key...',

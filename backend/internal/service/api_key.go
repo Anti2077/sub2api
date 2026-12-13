@@ -34,10 +34,15 @@ type APIKey struct {
 	UserID        int64
 	Key           string
 	Name          string
-	GroupID       *int64
-	Status        string
-	IPWhitelist   []string
-	IPBlacklist   []string
+	GroupIDs      []int64
+	// AvailableGroups is request-local, hydrated after authentication; never cached.
+	AvailableGroups []*Group
+	PricingGroups   []*Group
+	AvailableModels []string
+	GroupID         *int64
+	Status          string
+	IPWhitelist     []string
+	IPBlacklist     []string
 	// 预编译的 IP 规则，用于认证热路径避免重复 ParseIP/ParseCIDR。
 	CompiledIPWhitelist *ip.CompiledIPRules `json:"-"`
 	CompiledIPBlacklist *ip.CompiledIPRules `json:"-"`

@@ -479,6 +479,10 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		}
 	}
 
+	if cost != nil && cost.AggregatePricingGroupID != 0 {
+		multiplier = cost.AggregatePricingRate
+	}
+	logAggregatePricing(apiKey, cost, requestID)
 	// 确定 RequestedModel（渠道映射前的原始模型）
 	requestedModel := result.Model
 	if input.OriginalModel != "" {
@@ -693,7 +697,7 @@ func openAISubscriptionLongContextExempt(account *Account, result *OpenAIForward
 	return openai.GPT63ModelID(model) != "" || openai.GPT62ModelID(model) != "" || openai.IsGPT61SolModelSpelling(model) || openai.IsGPT61TerraModelSpelling(model)
 }
 
-func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
+func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCostSingleGroup(
 	ctx context.Context,
 	result *OpenAIForwardResult,
 	apiKey *APIKey,

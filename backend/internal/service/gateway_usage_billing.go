@@ -877,6 +877,9 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 		}
 	}
 
+	if cost != nil && cost.AggregatePricingGroupID != 0 {
+		multiplier = cost.AggregatePricingRate
+	}
 	// 判断计费方式：订阅模式 vs 余额模式
 	isSubscriptionBilling := subscription != nil && apiKey.Group != nil && apiKey.Group.IsSubscriptionType()
 	billingType := BillingTypeBalance
@@ -888,6 +891,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	accountRateMultiplier := account.BillingRateMultiplier()
 	usageLog := s.buildRecordUsageLog(ctx, input, result, apiKey, user, account, subscription,
 		requestedModel, multiplier, imageMultiplier, accountRateMultiplier, billingType, cacheTTLOverridden, cost)
+	logAggregatePricing(apiKey, cost, usageLog.RequestID)
 
 	// 计算账号统计定价费用（使用最终上游模型匹配自定义规则）。纯存储费不是一次模型请求，
 	// 账号统计成本回落 total_cost（官方存储价）。
@@ -1092,7 +1096,7 @@ func applyUpstreamPriceFactor(cost *CostBreakdown, result *ForwardResult) {
 }
 
 // calculateRecordUsageCost 根据请求类型计算费用。
-func (s *GatewayService) calculateRecordUsageCost(
+func (s *GatewayService) calculateRecordUsageCostSingleGroup(
 	ctx context.Context,
 	result *ForwardResult,
 	apiKey *APIKey,

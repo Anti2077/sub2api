@@ -38,6 +38,7 @@ type GeminiResponsesStateCache interface {
 }
 
 type geminiResponsesStoredState struct {
+	GroupID  int64             `json:"group_id,omitempty"`
 	UserID   int64             `json:"user_id,omitempty"`
 	APIKeyID int64             `json:"api_key_id,omitempty"`
 	Items    []json.RawMessage `json:"items"`
@@ -204,7 +205,16 @@ func (s *GeminiMessagesCompatService) saveGeminiResponsesState(
 	}
 
 	owner := geminiResponsesOwnerFromContext(c)
+	groupID := int64(0)
+	if c != nil {
+		if raw, ok := c.Get("api_key"); ok {
+			if key, ok := raw.(*APIKey); ok && key.GroupID != nil {
+				groupID = *key.GroupID
+			}
+		}
+	}
 	payload, err := json.Marshal(geminiResponsesStoredState{
+		GroupID:  groupID,
 		UserID:   owner.userID,
 		APIKeyID: owner.apiKeyID,
 		Items:    combined,
@@ -413,4 +423,16 @@ func responsesOutputToInputItems(outputs []apicompat.ResponsesOutput) []json.Raw
 		}
 	}
 	return items
+}
+
+// Aggregate continuation requires the original key AND source group. Legacy
+// states without a group cannot be guessed into a new aggregate route.
+func (s *GeminiMessagesCompatService) HasAggregateResponsesBinding(ctx context.Context, key *APIKey, groupID int64, previous string) bool {
+	if s == nil || key == nil || groupID <= 0 {
+		return false
+	}
+	c := &gin.Context{}
+	c.Set("api_key", key)
+	stored, err := s.loadGeminiResponsesState(ctx, c, previous)
+	return err == nil && stored.GroupID == groupID && stored.UserID == key.UserID && stored.APIKeyID == key.ID
 }

@@ -208,6 +208,8 @@ type UsageTokens struct {
 
 // CostBreakdown 费用明细
 type CostBreakdown struct {
+	AggregatePricingGroupID   int64 // request-local billing audit; routing group remains unchanged
+	AggregatePricingRate      float64
 	RewardTextCost            float64 // Customer text charge before special tool/media surcharges.
 	RewardBaseRate            float64 // Effective rate before peak factor; discount keeps the peak factor.
 	InputCost                 float64 // 文本输入费用（不含图片输入，图片输入单独记入 ImageInputCost）

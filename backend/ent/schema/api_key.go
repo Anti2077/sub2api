@@ -41,6 +41,7 @@ func (APIKey) Fields() []ent.Field {
 		field.String("name").
 			MaxLen(100).
 			NotEmpty(),
+		field.JSON("group_ids", []int64{}).Optional().Comment("Selected source groups for an aggregate API key; empty retains legacy group_id"),
 		field.Int64("group_id").
 			Optional().
 			Nillable(),

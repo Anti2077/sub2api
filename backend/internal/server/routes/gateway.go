@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -29,6 +30,11 @@ func RegisterGatewayRoutes(
 	compositeResolver *service.CompositeRouteResolver,
 	cfg *config.Config,
 ) {
+	if apiKeyService != nil && h.Gateway != nil && h.OpenAIGateway != nil {
+		apiKeyService.ConfigureMultiGroupRouting(h.Gateway.APIKeyGroupModels, func(ctx context.Context, key *service.APIKey, id int64, previous string) bool {
+			return h.OpenAIGateway.APIKeyGroupCanContinue(ctx, id, previous) || h.Gateway.APIKeyGroupCanContinue(ctx, key, id, previous)
+		})
+	}
 	bodyMemoryBudget := pkghttputil.NewBodyMemoryBudget(cfg.Gateway.RequestBodyMemoryBudgetBytes)
 	bodyLimit := middleware.RequestBodyLimit(cfg.Gateway.MaxBodySize, bodyMemoryBudget)
 	textBodyLimit := middleware.RequestBodyLimit(cfg.Gateway.TextMaxBodySize, bodyMemoryBudget)
@@ -79,6 +85,10 @@ func RegisterGatewayRoutes(
 		dispatchOpenAICompatibleCountTokens(c, h.OpenAIGateway.CountTokens, h.OpenAIGateway.GrokCountTokens, h.Gateway.CountTokens)
 	}
 	codexModelsHandler := func(c *gin.Context) {
+		if key, ok := middleware.GetAPIKeyFromContext(c); ok && key.IsMultiGroup() {
+			h.Gateway.CodexModels(c)
+			return
+		}
 		dispatchCodexModelsGateway(c, h.OpenAIGateway.CodexModels, h.Gateway.CodexModels)
 	}
 	modelsHandler := func(c *gin.Context) {

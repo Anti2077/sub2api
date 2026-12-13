@@ -93,6 +93,7 @@ export default {
 
   // API Keys
   keys: {
+    aggregate: { label: 'Aggregate multiple groups', hint: 'Select 2–8 groups. Models route to their source group; duplicate models are billed at the highest complete source-group charge for the actual usage. HTTP text and tool calls are supported; each group retains its permissions and limits.', required: 'Select 2–8 groups', count: 'Aggregate · {count} groups' },
     title: 'API Keys',
     description: 'Manage your API keys and access tokens',
     searchPlaceholder: 'Search name or key...',

@@ -162,8 +162,9 @@
                 class="-mx-2 -my-1 flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 transition-all duration-200 hover:bg-gray-100 dark:hover:bg-dark-700"
                 :title="t('keys.clickToChangeGroup')"
               >
+                <span v-if="row.group_ids?.length > 1" class="text-sm font-medium text-gray-800 dark:text-gray-100">{{ t('keys.aggregate.count', { count: row.group_ids.length }) }}</span>
                 <GroupBadge
-                  v-if="row.group"
+                  v-else-if="row.group"
                   :name="row.group.name"
                   :platform="row.group.platform"
                   :subscription-type="row.group.subscription_type"
@@ -496,7 +497,7 @@
           />
         </div>
 
-        <fieldset v-if="!showEditModal" data-tour="key-form-provider">
+        <fieldset v-if="!showEditModal && !formData.aggregate" data-tour="key-form-provider">
           <legend class="input-label">{{ t('keys.providerLabel') }}</legend>
           <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <label
@@ -544,9 +545,23 @@
           </p>
         </fieldset>
 
+        <div class="space-y-2">
+          <label class="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-100">
+            <input v-model="formData.aggregate" type="checkbox" data-testid="key-aggregate-toggle" />
+            {{ t('keys.aggregate.label') }}
+          </label>
+          <p v-if="formData.aggregate" class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('keys.aggregate.hint') }}</p>
+        </div>
         <div>
-          <label class="input-label" for="key-form-group">{{ t('keys.groupLabel') }}</label>
+          <div v-if="formData.aggregate" class="max-h-64 space-y-2 overflow-auto rounded-lg border border-gray-200 p-3 dark:border-dark-600" data-testid="key-aggregate-groups">
+            <label v-for="option in groupOptions.filter(group => group.platform !== 'typesafe')" :key="option.value" class="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-100">
+              <input v-model="formData.group_ids" type="checkbox" :value="option.value" :disabled="formData.group_ids.length >= 8 && !formData.group_ids.includes(option.value)" />
+              <GroupBadge :name="option.label" :platform="option.platform" :rate-multiplier="option.rate" :user-rate-multiplier="option.userRate" :subscription-type="option.subscriptionType" />
+            </label>
+          </div>
+          <label v-else class="input-label" for="key-form-group">{{ t('keys.groupLabel') }}</label>
           <Select
+            v-if="!formData.aggregate"
             :key="showEditModal ? 'edit' : createProvider"
             id="key-form-group"
             :aria-label="t('keys.groupLabel')"
@@ -1085,7 +1100,7 @@
       :show="showUseKeyModal"
       :api-key="selectedKey?.key || ''"
       :base-url="publicSettings?.api_base_url || ''"
-      :platform="selectedKey?.group?.platform || null"
+      :platform="(selectedKey?.group_ids?.length ?? 0) > 1 ? 'composite' : selectedKey?.group?.platform || null"
       :claude-code-only="selectedKey?.group?.claude_code_only || false"
       :allow-messages-dispatch="selectedKey?.group?.allow_messages_dispatch || false"
       @close="closeUseKeyModal"
@@ -1487,6 +1502,8 @@ const setGroupButtonRef = (keyId: number, el: Element | ComponentPublicInstance 
 
 const formData = ref({
   name: '',
+  aggregate: false,
+  group_ids: [] as number[],
   group_id: null as number | null,
   status: 'active' as 'active' | 'inactive',
   use_custom_key: false,
@@ -1765,6 +1782,8 @@ const editKey = (key: ApiKey) => {
   const hasExpiration = !!key.expires_at
   formData.value = {
     name: key.name,
+    aggregate: (key.group_ids?.length ?? 0) > 1,
+    group_ids: [...(key.group_ids ?? [])],
     group_id: key.group_id,
     status: key.status === 'quota_exhausted' || key.status === 'expired' ? 'inactive' : key.status,
     use_custom_key: false,
@@ -1799,6 +1818,7 @@ const toggleKeyStatus = async (key: ApiKey) => {
 }
 
 const openGroupSelector = (key: ApiKey) => {
+  if ((key.group_ids?.length ?? 0) > 1) { editKey(key); return }
   if (groupSelectorKeyId.value === key.id) {
     groupSelectorKeyId.value = null
     dropdownPosition.value = null
@@ -1865,8 +1885,8 @@ const confirmDelete = (key: ApiKey) => {
 
 const handleSubmit = async () => {
   // Validate group_id is required
-  if (formData.value.group_id === null) {
-    appStore.showError(t('keys.groupRequired'))
+  if (formData.value.aggregate ? formData.value.group_ids.length < 2 : formData.value.group_id === null) {
+    appStore.showError(t(formData.value.aggregate ? 'keys.aggregate.required' : 'keys.groupRequired'))
     return
   }
 
@@ -1922,7 +1942,9 @@ const handleSubmit = async () => {
     if (showEditModal.value && selectedKey.value) {
       const updates: UpdateApiKeyRequest = {
         name: formData.value.name,
-        group_id: formData.value.group_id,
+        ...(formData.value.aggregate
+          ? { group_ids: formData.value.group_ids }
+          : { group_id: formData.value.group_id }),
         ip_whitelist: ipWhitelist,
         ip_blacklist: ipBlacklist,
         quota: quota,
@@ -1940,13 +1962,13 @@ const handleSubmit = async () => {
       const customKey = formData.value.use_custom_key ? formData.value.custom_key : undefined
       await keysAPI.create(
         formData.value.name,
-        formData.value.group_id,
+        formData.value.aggregate ? formData.value.group_ids[0] : formData.value.group_id,
         customKey,
         ipWhitelist,
         ipBlacklist,
         quota,
         expiresInDays,
-        rateLimitData
+        { ...rateLimitData, ...(formData.value.aggregate ? { group_ids: formData.value.group_ids } : {}) }
       )
       appStore.showSuccess(t('keys.keyCreatedSuccess'))
       // Only advance tour if active, on submit step, and creation succeeded
@@ -1991,6 +2013,8 @@ const closeModals = () => {
   selectedKey.value = null
   formData.value = {
     name: '',
+    aggregate: false,
+    group_ids: [],
     group_id: null,
     status: 'active',
     use_custom_key: false,

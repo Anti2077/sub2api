@@ -847,6 +847,49 @@ describe('user KeysView column settings', () => {
     })
   })
 
+  describe('aggregate keys', () => {
+    const groups = [
+      { id: 1, name: 'Claude', platform: 'anthropic', rate_multiplier: 1, subscription_type: 'standard' },
+      { id: 2, name: 'GPT', platform: 'openai', rate_multiplier: 2, subscription_type: 'standard' },
+    ]
+    it('requires multiple selections and creates one key across providers', async () => {
+      getAvailableGroups.mockResolvedValue(groups)
+      vi.mocked(keysAPI.create).mockResolvedValue(createApiKey())
+      const wrapper = await mountView()
+      await wrapper.get('[data-tour="keys-create-btn"]').trigger('click')
+      await wrapper.get('[data-tour="key-form-name"]').setValue('Maus')
+      await wrapper.get('[data-testid="key-aggregate-toggle"]').setValue(true)
+      expect(wrapper.find('[data-tour="key-form-provider"]').exists()).toBe(false)
+      const options = wrapper.findAll('[data-testid="key-aggregate-groups"] input')
+      await options[0].setValue(true)
+      await wrapper.get('#key-form').trigger('submit')
+      expect(keysAPI.create).not.toHaveBeenCalled()
+      expect(showError).toHaveBeenCalledWith('keys.aggregate.required')
+      await options[1].setValue(true)
+      await wrapper.get('#key-form').trigger('submit')
+      await flushPromises()
+      const request = vi.mocked(keysAPI.create).mock.calls[0]
+      expect(request[0]).toBe('Maus')
+      expect(request[7]).toMatchObject({ group_ids: [1, 2] })
+      wrapper.unmount()
+    })
+    it('preserves aggregate membership when renaming an existing key', async () => {
+      getAvailableGroups.mockResolvedValue(groups)
+      listKeys.mockResolvedValue({ items: [{ ...createApiKey(), group_id: 1, group_ids: [1, 2] }], total: 1, page: 1, page_size: 20, pages: 1 })
+      updateKey.mockResolvedValue(createApiKey())
+      const wrapper = await mountView()
+      await getButtonByText(wrapper, 'common.edit').trigger('click')
+      expect(wrapper.get<HTMLInputElement>('[data-testid="key-aggregate-toggle"]').element.checked).toBe(true)
+      expect(wrapper.findAll<HTMLInputElement>('[data-testid="key-aggregate-groups"] input').map(input => input.element.checked)).toEqual([true, true])
+      await wrapper.get('[data-tour="key-form-name"]').setValue('Renamed')
+      await wrapper.get('#key-form').trigger('submit')
+      await flushPromises()
+      expect(updateKey).toHaveBeenCalledWith(1, expect.objectContaining({ name: 'Renamed', group_ids: [1, 2] }))
+      expect(updateKey.mock.calls[0][1]).not.toHaveProperty('group_id')
+      wrapper.unmount()
+    })
+  })
+
   describe('usage stats loading', () => {
     it('renders the key list without waiting for slow usage stats', async () => {
       let resolveUsage!: (value: { stats: Record<string, unknown> }) => void
