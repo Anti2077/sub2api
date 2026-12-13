@@ -47,7 +47,7 @@ func (s *GatewayService) calculateRecordUsageCost(ctx context.Context, result *F
 		alternate.GroupID = &id
 		alternate.PricingGroups = nil
 		rate, imageRate, _ := s.recordUsageMultipliers(ctx, &alternate, key.User, result.Model, at)
-		candidate := s.calculateRecordUsageCostSingleGroup(ctx, result, &alternate, model, rate, imageRate, at)
+		candidate := s.calculateRecordUsageCostSingleGroup(aggregatePricingContext(ctx, group), result, &alternate, model, rate, imageRate, at)
 		cost = moreExpensiveAggregateCost(cost, aggregatePricingCost(candidate, group, rate))
 	}
 	return cost
@@ -74,11 +74,20 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(ctx context.Contex
 		}
 		rate, imageRate := computePeakAwareMultipliers(&alternate, base, at)
 		videoRate := resolveVideoRateMultiplier(&alternate, base)
-		candidate, candidateErr := s.calculateOpenAIRecordUsageCostSingleGroup(ctx, result, &alternate, models, rate, imageRate, videoRate, base, tokens, tier, gate, exempt, at)
+		candidate, candidateErr := s.calculateOpenAIRecordUsageCostSingleGroup(aggregatePricingContext(ctx, group), result, &alternate, models, rate, imageRate, videoRate, base, tokens, tier, gate, exempt, at)
 		if candidateErr != nil {
 			return nil, candidateErr
 		}
 		cost = moreExpensiveAggregateCost(cost, aggregatePricingCost(candidate, group, rate))
 	}
 	return cost, nil
+}
+
+// A composite source's resolved platform must not leak into a different source
+// group's channel lookup. Concrete groups keep their own pricing namespace.
+func aggregatePricingContext(ctx context.Context, group *Group) context.Context {
+	if group != nil && group.Platform != PlatformComposite {
+		return WithoutCompositeRouteContext(ctx)
+	}
+	return ctx
 }

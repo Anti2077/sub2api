@@ -848,6 +848,26 @@ describe('user KeysView column settings', () => {
   })
 
   describe('aggregate keys', () => {
+    it('imports aggregate keys with an explicitly chosen merged model and no unsupported transport', async () => {
+      listKeys.mockResolvedValue({ items: [{ ...createApiKey(), group_id: 1, group_ids: [1, 2], group: { id: 1, platform: 'openai' } }], total: 1, page: 1, page_size: 20, pages: 1 })
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data: [{ id: 'claude-test' }, { id: 'gpt-test' }] }) })
+      vi.stubGlobal('fetch', fetchMock)
+      const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+      try {
+        const wrapper = await mountView()
+        await getButtonByText(wrapper, 'keys.importToCcSwitch').trigger('click')
+        await flushPromises()
+        expect(open).not.toHaveBeenCalled()
+        expect(wrapper.find('[data-testid="ccs-codex-websocket"]').exists()).toBe(false)
+        await wrapper.get('#ccs-default-model').setValue('gpt-test')
+        await getButtonByText(wrapper, 'common.confirm').trigger('click')
+        const params = new URL(open.mock.calls[0][0] as string).searchParams
+        expect(params.get('app')).toBe('claude')
+        expect(params.get('model')).toBe('gpt-test')
+        wrapper.unmount()
+      } finally {open.mockRestore(); vi.unstubAllGlobals()}
+    })
+
     const groups = [
       { id: 1, name: 'Claude', platform: 'anthropic', rate_multiplier: 1, subscription_type: 'standard' },
       { id: 2, name: 'GPT', platform: 'openai', rate_multiplier: 2, subscription_type: 'standard' },

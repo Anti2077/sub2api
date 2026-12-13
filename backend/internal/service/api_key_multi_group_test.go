@@ -258,3 +258,15 @@ func TestAggregateKeyRoutingHonorsWildcardCatalogAndWhitelist(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(1), *out.GroupID)
 }
+
+func TestAggregatePricingContextDoesNotLeakResolvedProvider(t *testing.T) {
+	ctx := WithResolvedTargetPlatform(context.Background(), PlatformOpenAI)
+	ctx = WithCompositeCandidatePlatforms(ctx, []string{PlatformOpenAI, PlatformDeepseek})
+	scoped := aggregatePricingContext(ctx, &Group{Platform: PlatformAnthropic})
+	_, ok := ResolvedTargetPlatformFromContext(scoped)
+	require.False(t, ok)
+	require.Empty(t, CompositeCandidatePlatformsFromContext(scoped))
+	platform, ok := ResolvedTargetPlatformFromContext(ctx)
+	require.True(t, ok)
+	require.Equal(t, PlatformOpenAI, platform)
+}

@@ -2100,6 +2100,7 @@ const resetRateLimitUsage = async () => {
 }
 
 const importToCcswitch = (row: ApiKey) => {
+  if ((row.group_ids?.length ?? 0) > 1) {prepareCcsImport(row, 'claude'); return}
   const platform = row.group?.platform || 'anthropic'
 
   if (platform === 'antigravity' || platform === 'openai') {
@@ -2111,7 +2112,8 @@ const importToCcswitch = (row: ApiKey) => {
 }
 
 const prepareCcsImport = async (row: ApiKey, clientType: CcSwitchClientType) => {
-  if (!row.group?.model_allowlist?.enabled) {
+  const aggregate = (row.group_ids?.length ?? 0) > 1
+  if (!aggregate && !row.group?.model_allowlist?.enabled) {
     executeCcsImport(row, clientType)
     return
   }
@@ -2124,8 +2126,8 @@ const prepareCcsImport = async (row: ApiKey, clientType: CcSwitchClientType) => 
   ccsModelsController = controller
   try {
     const baseUrl = publicSettings.value?.api_base_url || window.location.origin
-    const options = await loadCcSwitchModelOptions(row.group.model_allowlist.models || [], {
-      baseUrl, platform: row.group.platform, clientType, apiKey: row.key, signal: controller.signal
+    const options = await loadCcSwitchModelOptions(aggregate ? ['*'] : row.group?.model_allowlist?.models || [], {
+      baseUrl, platform: aggregate ? 'composite' : row.group?.platform, clientType, apiKey: row.key, signal: controller.signal
     })
     if (controller.signal.aborted) return
     ccsModelOptions.value = options
@@ -2140,7 +2142,7 @@ const prepareCcsImport = async (row: ApiKey, clientType: CcSwitchClientType) => 
 
 const executeCcsImport = (row: ApiKey, clientType: CcSwitchClientType, model?: string) => {
   const baseUrl = publicSettings.value?.api_base_url || window.location.origin
-  const platform = row.group?.platform || 'anthropic'
+  const platform = (row.group_ids?.length ?? 0) > 1 ? 'composite' : row.group?.platform || 'anthropic'
 
   const usageScript = CC_SWITCH_USAGE_SCRIPT
   const providerName = (publicSettings.value?.site_name || 'sub2api').trim() || 'sub2api'
