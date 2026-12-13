@@ -373,6 +373,20 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		if actualModel == "" {
 			actualModel = reqModel
 		}
+		// Both HTTP and SSE compact failures can change the effective model.
+		// Enforce the persistent ceiling on that model before sending a retry,
+		// without applying group mappings again.
+		if compactModelFallbackRetried {
+			if cappedBody, changed, policyErr := enforceOpenAIGPT63PersistentCeilingFromContext(ctx, account, actualModel, body); policyErr != nil {
+				if IsReasoningEffortPolicyDenied(policyErr) {
+					writeOpenAIReasoningEffortPolicyDeniedResponse(c, policyErr)
+				}
+				return nil, policyErr
+			} else if changed {
+				body = cappedBody
+				reasoningEffort = extractOpenAIReasoningEffortFromBody(body, actualModel, reqModel)
+			}
+		}
 		SetOpsUpstreamModel(c, actualModel)
 		upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
 		syncOpenAIResponsesInstructionsEcho(c, body)
