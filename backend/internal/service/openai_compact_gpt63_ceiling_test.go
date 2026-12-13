@@ -28,11 +28,12 @@ func TestCompactFallbackGPT63PersistentCeiling(t *testing.T) {
 						reasoning := `"reasoning":{"effort":"disabled"}`
 						input := `[{"type":"message","role":"user","content":"hello"},{"type":"compaction_trigger"}]`
 						checkPath := "reasoning.effort"
-						if form == "configuration" {
+						switch form {
+						case "configuration":
 							reasoning = `"reasoning":{"effort":"low"}`
 							input = `[{"type":"configuration_update","reasoning":{"effort":"disabled"}},{"type":"compaction_trigger"}]`
 							checkPath = "input.0.reasoning.effort"
-						} else if form == "experimental" {
+						case "experimental":
 							reasoning = `"reasoning":{"experimental":{"persistent":{}}}`
 						}
 						body := []byte(fmt.Sprintf(`{"model":"gpt-5.5","stream":%t,"instructions":"compact-test",%s,"input":%s}`, stream, reasoning, input))
