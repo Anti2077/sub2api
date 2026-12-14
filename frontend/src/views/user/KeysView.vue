@@ -162,7 +162,20 @@
                 class="-mx-2 -my-1 flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 transition-all duration-200 hover:bg-gray-100 dark:hover:bg-dark-700"
                 :title="t('keys.clickToChangeGroup')"
               >
-                <span v-if="row.group_ids?.length > 1" class="text-sm font-medium text-gray-800 dark:text-gray-100">{{ t('keys.aggregate.count', { count: row.group_ids.length }) }}</span>
+                <span v-if="row.group_ids?.length > 1" class="flex min-w-0 flex-col items-start gap-1.5 text-left">
+                  <span class="text-xs font-medium text-gray-600 dark:text-gray-300">{{ t('keys.aggregate.count', { count: row.group_ids.length }) }}</span>
+                  <span class="flex max-w-80 flex-wrap gap-1">
+                    <GroupBadge
+                      v-for="group in getKeyDisplayGroups(row)"
+                      :key="group.id"
+                      :name="group.name"
+                      :platform="group.platform"
+                      :show-rate="false"
+                      :truncate="false"
+                      class="max-w-full"
+                    />
+                  </span>
+                </span>
                 <GroupBadge
                   v-else-if="row.group"
                   :name="row.group.name"
@@ -1426,6 +1439,11 @@ const handleBulkUpdated = (succeededIds: number[]) => {
 }
 
 const groups = ref<Group[]>([])
+// Keep every selected group visible even if it is no longer available to select.
+const getKeyDisplayGroups = (key: ApiKey) => (key.group_ids ?? []).map((id) => {
+  const group = groups.value.find((group) => group.id === id) || (key.group?.id === id ? key.group : undefined)
+  return { id, name: group?.name || `${t('keys.group')} #${id}`, platform: group?.platform }
+})
 const loading = ref(false)
 const submitting = ref(false)
 const now = ref(new Date())
