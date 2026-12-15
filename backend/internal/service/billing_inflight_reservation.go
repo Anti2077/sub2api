@@ -636,6 +636,31 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 
 // estimate 返回保守的单请求费用（USD，已乘倍率）；无法定价返回 (0,false)。
 func (d inflightEstimateDeps) estimate(ctx context.Context, apiKey *APIKey, req InflightEstimateRequest) (float64, bool) {
+	best, priced := d.estimateSingleGroup(ctx, apiKey, req)
+	if !apiKey.IsMultiGroup() || apiKey.Group == nil {
+		return best, priced
+	}
+	// A continuation may be pinned to a cheaper source. As at settlement,
+	// compare whole estimates for this model's authorized pricing groups.
+	for _, group := range apiKey.PricingGroups {
+		if group == nil || group.ID == apiKey.Group.ID {
+			continue
+		}
+		alternate := *apiKey
+		alternate.Group = group
+		id := group.ID
+		alternate.GroupID = &id
+		alternate.PricingGroups = nil
+		amount, ok := d.estimateSingleGroup(aggregatePricingContext(ctx, group), &alternate, req)
+		if ok && amount > best {
+			best = amount
+		}
+		priced = priced && ok
+	}
+	return best, priced
+}
+
+func (d inflightEstimateDeps) estimateSingleGroup(ctx context.Context, apiKey *APIKey, req InflightEstimateRequest) (float64, bool) {
 	if apiKey == nil || apiKey.User == nil {
 		return 0, false
 	}

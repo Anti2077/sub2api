@@ -35,12 +35,12 @@ func TestModelRateValidationAndInheritance(t *testing.T) {
 }
 
 func TestModelRateRecordUsageAndCacheIsolation(t *testing.T) {
-	for _, custom := range []bool{false, true} {
+	for _, override := range []float64{0, .45, .65} {
 		logs := &openAIRecordUsageLogRepoStub{inserted: true}
 		users := &openAIRecordUsageUserRepoStub{}
 		repo := &openAIUserGroupRateRepoStub{}
-		if custom {
-			v := .45
+		if override != 0 {
+			v := override
 			repo.rate = &v
 		}
 		svc := newOpenAIRecordUsageServiceForTest(logs, users, &openAIRecordUsageSubRepoStub{}, repo)
@@ -54,8 +54,8 @@ func TestModelRateRecordUsageAndCacheIsolation(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, logs.lastLog)
 			want := tc.want
-			if custom {
-				want = .45
+			if override != 0 {
+				want = override
 			}
 			require.Equal(t, want, logs.lastLog.RateMultiplier)
 			base := expectedOpenAICost(t, svc, "gpt-5.1", usage, 1)

@@ -811,6 +811,8 @@ it('uses the public model override without changing base prices, other rows or u
   const astra = tokenModel({ name: 'gpt-6.3-astra', model_rate_multiplier: 0.12 })
   const table = mountTable([astra, tokenModel()], 0.3)
   const rows = table.findAll('tbody tr').map(row => row.text())
+  expect(rows.find(text => text.includes(astra.name))).toContain('0.12x')
+  expect(mountTable([astra], 0.3, 0.65).text()).toContain('$1.95')
   expect(rows.find(text => text.includes(astra.name))).toContain('$0.36')
   expect(rows.find(text => text.includes(astra.name))).toContain('$1.80')
   expect(rows.find(text => text.includes('claude-sonnet'))).toContain('$0.90')

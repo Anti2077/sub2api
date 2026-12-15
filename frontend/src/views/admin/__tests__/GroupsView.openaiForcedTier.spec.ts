@@ -246,6 +246,34 @@ describe("GroupsView OpenAI forced service tier", () => {
     updateGroup.mockResolvedValue({});
   });
 
+  it("saves the model rate, reopens it, clears it and restores inheritance", async () => {
+    const group = { ...sourceGroup, rate_multiplier: 0.3, allow_image_generation: true, image_rate_independent: true, image_price_1k: .2, image_price_2k: .2, image_price_4k: .2 };
+    const open = async (data: AdminGroup) => {
+      updateGroup.mockClear();
+      return await openEditDialog(data);
+    };
+    const first = await open(group);
+    const button = (w: ReturnType<typeof mountView>, key: string) => w.findAll("button").find(b => b.text().includes("admin.groups.modelRates." + key))!;
+    await button(first, "add").trigger("click");
+    const model = 'input[placeholder="gpt-6.3-astra"]';
+    const rate = 'input[placeholder="0.12"]';
+    await first.get(model).setValue("gpt-6.3-astra");
+    await first.get(rate).setValue("0.12");
+    const payload = await submit(first);
+    expect(payload).toMatchObject({model_rate_multipliers: { "gpt-6.3-astra": .12 }, rate_multiplier: .3, image_rate_independent: true, image_price_1k:.2, image_price_2k:.2, image_price_4k:.2});
+    first.unmount();
+    const second = await open({...group,...JSON.parse(JSON.stringify(payload))});
+    expect((second.get(model).element as HTMLInputElement).value).toBe("gpt-6.3-astra");
+    expect((second.get(rate).element as HTMLInputElement).value).toBe("0.12");
+    await button(second, "remove").trigger("click");
+    const removed = await submit(second);
+    expect(removed.model_rate_multipliers).toEqual({});
+    expect(removed.rate_multiplier).toBe(.3);
+    second.unmount();
+    const third = await open({...group,...JSON.parse(JSON.stringify(removed))});
+    expect(third.find(model).exists()).toBe(false);
+    third.unmount();
+  });
   it("shows both switches off for a group that follows the client", async () => {
     const wrapper = await openEditDialog(sourceGroup);
 
