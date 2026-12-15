@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -119,6 +120,7 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 		AllowBatchImageGeneration:       source.AllowBatchImageGeneration,
 		ImageCountBilling:               source.ImageCountBilling,
 		ImageRateIndependent:            source.ImageRateIndependent,
+		ModelRateMultipliers:            maps.Clone(source.ModelRateMultipliers),
 		ImageRateMultiplier:             source.ImageRateMultiplier,
 		ImagePrice1K:                    cloneGroupValuePointer(source.ImagePrice1K),
 		ImagePrice2K:                    cloneGroupValuePointer(source.ImagePrice2K),

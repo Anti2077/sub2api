@@ -103,6 +103,12 @@ function effectiveRate(g: ModelPlazaGroup): number {
   return g.user_rate_multiplier ?? g.rate_multiplier
 }
 
+function rowRate(g: ModelPlazaGroup, m: ModelPlazaGroup['models'][number]): number {
+  if (m.pricing?.billing_mode === 'image' && g.image_rate_independent) return g.image_rate_multiplier
+  if (m.pricing?.billing_mode === 'video' && g.video_rate_independent) return g.video_rate_multiplier
+  return g.user_rate_multiplier ?? m.model_rate_multiplier ?? g.rate_multiplier
+}
+
 const platforms = computed(() =>
   [...new Set((props.response?.groups ?? []).map((g) => g.platform).filter(Boolean))].sort()
 )
@@ -112,13 +118,13 @@ const groupOptions = computed(() =>
     id: g.id,
     name: g.name,
     platform: g.platform,
-    rate: effectiveRate(g)
+    rates: g.models.map((m) => rowRate(g, m))
   }))
 )
 
 /** 全量生效倍率;当前组合下不可用的项由 FilterBar 置灰而非隐藏。 */
 const rates = computed(() =>
-  [...new Set((props.response?.groups ?? []).map(effectiveRate))].sort((a, b) => a - b)
+  [...new Set(groupOptions.value.flatMap((g) => g.rates))].sort((a, b) => a - b)
 )
 
 /** 数据刷新后选中的倍率可能不复存在,重置为全部。 */
@@ -137,7 +143,8 @@ const filteredGroups = computed(() => {
     groups = groups.filter((g) => g.id === selectedGroupId.value)
   }
   if (selectedRate.value !== 'all') {
-    groups = groups.filter((g) => effectiveRate(g) === selectedRate.value)
+    groups = groups.map((g) => ({ ...g, models: g.models.filter((m) => rowRate(g, m) === selectedRate.value) }))
+      .filter((g) => g.models.length > 0)
   }
   // 模型名搜索:分组内只留命中的模型,整组无命中则隐藏该分组。
   const q = searchQuery.value.trim().toLowerCase()

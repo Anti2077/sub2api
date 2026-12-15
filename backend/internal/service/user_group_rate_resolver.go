@@ -10,6 +10,10 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
+// Cache absence, never the caller's model-dependent fallback. Concurrent
+// singleflight waiters may each be pricing a different model.
+type inheritedGroupRate struct{}
+
 type userGroupRateResolver struct {
 	repo         UserGroupRateRepository
 	cache        *gocache.Cache
@@ -49,6 +53,10 @@ func (r *userGroupRateResolver) Resolve(ctx context.Context, userID, groupID int
 	key := fmt.Sprintf("%d:%d", userID, groupID)
 	if r.cache != nil {
 		if cached, ok := r.cache.Get(key); ok {
+			if _, inherited := cached.(inheritedGroupRate); inherited {
+				userGroupRateCacheHitTotal.Add(1)
+				return groupDefaultMultiplier
+			}
 			if multiplier, castOK := cached.(float64); castOK {
 				userGroupRateCacheHitTotal.Add(1)
 				return multiplier
@@ -63,6 +71,10 @@ func (r *userGroupRateResolver) Resolve(ctx context.Context, userID, groupID int
 	value, err, shared := r.sf.Do(key, func() (any, error) {
 		if r.cache != nil {
 			if cached, ok := r.cache.Get(key); ok {
+				if _, inherited := cached.(inheritedGroupRate); inherited {
+					userGroupRateCacheHitTotal.Add(1)
+					return cached, nil
+				}
 				if multiplier, castOK := cached.(float64); castOK {
 					userGroupRateCacheHitTotal.Add(1)
 					return multiplier, nil
@@ -76,7 +88,7 @@ func (r *userGroupRateResolver) Resolve(ctx context.Context, userID, groupID int
 			return nil, repoErr
 		}
 
-		multiplier := groupDefaultMultiplier
+		var multiplier any = inheritedGroupRate{}
 		if userRate != nil {
 			multiplier = *userRate
 		}

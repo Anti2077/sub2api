@@ -1114,6 +1114,15 @@ export default {
         searchPricePer1k: 'Search price per 1k calls (USD)',
         pricePlaceholder: 'optional'
       },
+      modelRates: {
+        title: 'Per-model rates',
+        add: 'Add rate',
+        hint: 'Match the full public request ID, ignoring case. Replaces the group default ({rate}×) without changing base prices. User overrides take priority. Independent image and video rates are unchanged. Remove to inherit.',
+        model: 'Model ID',
+        rate: 'Rate ×',
+        remove: 'Remove',
+        invalid: 'Use unique exact model IDs, no wildcards, and rates from 0.0001 to 999999.9999 with up to four decimals.'
+      },
       modelPricing: {
         title: 'Per-model group pricing',
         description: 'Overrides channel and built-in prices for matching models. Long-context tiers come from official presets — do not enter custom intervals. Use per-request tiers such as realtime, tts, and stt for audio.',

@@ -121,7 +121,7 @@ const props = defineProps<{
   /** 数据中出现的平台(去重排序后)。 */
   platforms: string[]
   /** 全量分组(含平台与生效倍率),三个维度的置灰联动由此推导。 */
-  groups: Array<{ id: number; name: string; platform: string; rate: number }>
+  groups: Array<{ id: number; name: string; platform: string; rates: number[] }>
   /** 全量生效倍率去重升序。 */
   rates: number[]
   platform: string
@@ -149,21 +149,21 @@ function platformEnabled(p: string): boolean {
     (g) =>
       g.platform === p &&
       (props.groupId === 'all' || g.id === props.groupId) &&
-      (props.rate === 'all' || g.rate === props.rate)
+      (props.rate === 'all' || g.rates.includes(props.rate))
   )
 }
 
-function groupEnabled(g: { platform: string; rate: number }): boolean {
+function groupEnabled(g: { platform: string; rates: number[] }): boolean {
   return (
     (props.platform === 'all' || g.platform === props.platform) &&
-    (props.rate === 'all' || g.rate === props.rate)
+    (props.rate === 'all' || g.rates.includes(props.rate))
   )
 }
 
 function rateEnabled(r: number): boolean {
   return props.groups.some(
     (g) =>
-      g.rate === r &&
+      g.rates.includes(r) &&
       (props.platform === 'all' || g.platform === props.platform) &&
       (props.groupId === 'all' || g.id === props.groupId)
   )

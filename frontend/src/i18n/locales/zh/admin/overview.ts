@@ -1111,6 +1111,15 @@ export default {
         searchPricePer1k: '搜索每千次价格（USD）',
         pricePlaceholder: '可选'
       },
+      modelRates: {
+        title: '单模型倍率',
+        add: '添加倍率',
+        hint: '按客户请求的完整模型 ID 匹配，忽略大小写。直接替代分组默认 {rate}×，不改基价。用户专属倍率优先，独立图片和视频倍率不受影响。移除后恢复继承。',
+        model: '模型 ID',
+        rate: '倍率 ×',
+        remove: '移除',
+        invalid: '模型 ID 须唯一，不能用通配符。倍率范围 0.0001–999999.9999，最多四位小数。'
+      },
       modelPricing: {
         title: '分组逐模型定价',
         description: '匹配模型后覆盖渠道和内置价格。长上下文阶梯沿用官方/预设价卡，无需再手填区间。音频可用按次层级配置 realtime、tts、stt。',

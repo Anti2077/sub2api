@@ -806,3 +806,13 @@ describe('PlazaModelPricingTable 分时计价', () => {
     expect(wrapper.find('[title*="modelPlaza.table.timePricingRowHint"]').exists()).toBe(false)
   })
 })
+
+it('uses the public model override without changing base prices, other rows or user rates', () => {
+  const astra = tokenModel({ name: 'gpt-6.3-astra', model_rate_multiplier: 0.12 })
+  const table = mountTable([astra, tokenModel()], 0.3)
+  const rows = table.findAll('tbody tr').map(row => row.text())
+  expect(rows.find(text => text.includes(astra.name))).toContain('$0.36')
+  expect(rows.find(text => text.includes(astra.name))).toContain('$1.80')
+  expect(rows.find(text => text.includes('claude-sonnet'))).toContain('$0.90')
+  expect(mountTable([astra], 0.3, 0.45).text()).toContain('$1.35')
+})

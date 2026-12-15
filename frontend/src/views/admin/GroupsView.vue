@@ -1433,6 +1433,8 @@
         </div>
 
 
+        <GroupModelRates v-if="!authStore.isSimpleMode" v-model="createRates" :default-rate="createForm.rate_multiplier" />
+
         <div class="border-t border-gray-200 pt-4 mt-4 dark:border-dark-400">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="min-w-0 flex-1">
@@ -3039,6 +3041,8 @@
         />
 
 
+        <GroupModelRates v-if="!authStore.isSimpleMode" v-model="editRates" :default-rate="editForm.rate_multiplier" />
+
         <div class="border-t border-gray-200 pt-4 mt-4 dark:border-dark-400">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="min-w-0 flex-1">
@@ -4192,6 +4196,8 @@
 </template>
 
 <script setup lang="ts">
+import GroupModelRates from "./GroupModelRates.vue";
+import { modelRateRows, serializeModelRates } from "./groupModelRates";
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useAppStore } from "@/stores/app";
@@ -4873,6 +4879,8 @@ const submitEditAllowlistCustomEntry = () => {
   }
 };
 
+const createRates = ref(modelRateRows());
+const editRates = ref(modelRateRows());
 const createForm = reactive({
   name: "",
   description: "",
@@ -5749,6 +5757,7 @@ const closeCreateModal = () => {
   createForm.force_openai_fast = false;
   createForm.force_openai_ultrafast = false;
   createForm.free_openai_fast = false;
+  createRates.value = [];
   createForm.model_pricing = [];
   createForm.web_search_price_per_call = null;
   createForm.search_price_per_1k = null;
@@ -5850,6 +5859,11 @@ const handleCreateGroup = async () => {
     return;
   }
   if (!validateGroupReasoningMultipliers(createForm.model_pricing)) return;
+  const modelRates = serializeModelRates(createRates.value);
+  if (!modelRates) {
+    appStore.showError(t("admin.groups.modelRates.invalid"));
+    return;
+  }
   // 模型白名单：开启且没有任何条目时阻止提交，与后端 400 对齐。
   if (
     createModelAllowlistState.enabled &&
@@ -5882,6 +5896,7 @@ const handleCreateGroup = async () => {
         createForm.platform,
         createForm.free_openai_fast,
       ),
+      model_rate_multipliers: modelRates,
       model_pricing: groupPricingToAPI(
         createForm.model_pricing,
         createForm.platform,
@@ -6029,6 +6044,7 @@ const handleEdit = async (group: AdminGroup) => {
   editForm.force_openai_fast = group.force_openai_fast ?? false;
   editForm.force_openai_ultrafast = group.force_openai_ultrafast ?? false;
   editForm.free_openai_fast = group.free_openai_fast ?? false;
+  editRates.value = modelRateRows(group.model_rate_multipliers);
   editForm.model_pricing = groupPricingFromAPI(group.model_pricing);
   editForm.allow_image_generation = group.allow_image_generation ?? false;
   editForm.allow_batch_image_generation =
@@ -6166,6 +6182,7 @@ const closeEditModal = () => {
   editForm.force_openai_fast = false;
   editForm.force_openai_ultrafast = false;
   editForm.free_openai_fast = false;
+  editRates.value = [];
   editForm.model_pricing = [];
   editForm.web_search_price_per_call = null;
   editForm.search_price_per_1k = null;
@@ -6197,6 +6214,11 @@ const handleUpdateGroup = async () => {
     return;
   }
   if (!validateGroupReasoningMultipliers(editForm.model_pricing)) return;
+  const modelRates = serializeModelRates(editRates.value);
+  if (!modelRates) {
+    appStore.showError(t("admin.groups.modelRates.invalid"));
+    return;
+  }
   // 模型白名单：开启且没有任何条目时阻止提交，与后端 400 对齐。
   if (
     editModelAllowlistState.enabled &&
@@ -6233,6 +6255,7 @@ const handleUpdateGroup = async () => {
         editForm.platform,
         editForm.free_openai_fast,
       ),
+      model_rate_multipliers: modelRates,
       model_pricing: groupPricingToAPI(
         editForm.model_pricing,
         editForm.platform,

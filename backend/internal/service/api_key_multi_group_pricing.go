@@ -68,7 +68,7 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(ctx context.Contex
 		id := group.ID
 		alternate.GroupID = &id
 		alternate.PricingGroups = nil
-		base := s.ResolveUserGroupRateMultiplier(ctx, key.UserID, id, group.RateMultiplier)
+		base := s.ResolveUserGroupRateMultiplier(ctx, key.UserID, id, group.rateForModel(rateModel(ctx, result.Model)))
 		if s.settingService != nil && s.settingService.incentives != nil {
 			base = s.settingService.incentives.ApplyRate(ctx, key.User, group, result.Model, base, at)
 		}

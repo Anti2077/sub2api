@@ -121,7 +121,7 @@ func (s *APIKeyService) ResolveAPIKeyGroup(ctx context.Context, key *APIKey, mod
 			}
 			continue
 		}
-		rate := group.RateMultiplier
+		rate := group.rateForModel(model)
 		if override, ok := rates[id]; ok {
 			rate = override
 		}
