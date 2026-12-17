@@ -42,7 +42,7 @@ func TestSub2APIBalanceFetcherFetchesPoolWalletBalance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FetchBalance() error = %v", err)
 	}
-	if balance != 12.34 {
+	if balance.Balance == nil || *balance.Balance != 12.34 {
 		t.Fatalf("balance = %v, want 12.34", balance)
 	}
 	if upstream.request.URL.Path != "/v1/usage" {
@@ -73,7 +73,7 @@ func TestSub2APIBalanceFetcherSupportsRemainingFallback(t *testing.T) {
 		if err != nil {
 			t.Fatalf("FetchBalance(%s) error = %v", test.responseBody, err)
 		}
-		if balance != test.want {
+		if balance.Balance == nil || *balance.Balance != test.want {
 			t.Fatalf("FetchBalance(%s) = %v, want %v", test.responseBody, balance, test.want)
 		}
 	}
@@ -103,7 +103,7 @@ func TestSub2APIBalanceFetcherKeepsStaticOverridesWithoutReportingUserIdentity(t
 				},
 			},
 		})
-		if err != nil || balance != 7.5 {
+		if err != nil || balance.Balance == nil || *balance.Balance != 7.5 {
 			t.Fatalf("FetchBalance() = %v, %v; want 7.5, nil", balance, err)
 		}
 		headers := make(http.Header)
@@ -133,8 +133,9 @@ func TestSub2APIBalanceFetcherRejectsNonPoolAccount(t *testing.T) {
 
 type sub2APIBalanceFetcherStub struct{}
 
-func (sub2APIBalanceFetcherStub) FetchBalance(context.Context, *Account) (float64, error) {
-	return 8.75, nil
+func (sub2APIBalanceFetcherStub) FetchBalance(context.Context, *Account) (PoolBalance, error) {
+	amount := 8.75
+	return PoolBalance{Balance: &amount, Source: poolSourceSub2API}, nil
 }
 
 func TestAccountUsageServicePoolModeUsesSub2APIBalance(t *testing.T) {

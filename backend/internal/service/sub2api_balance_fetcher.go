@@ -3,10 +3,12 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -20,8 +22,6 @@ const (
 	sub2apiBalanceMaxBodyBytes   = 256 * 1024
 )
 
-// Sub2APIBalanceFetcherService reads the wallet balance from an upstream
-// Sub2API instance. The account API key is never returned to the caller.
 type Sub2APIBalanceFetcherService struct {
 	httpUpstream HTTPUpstream
 	cfg          *config.Config
@@ -31,78 +31,274 @@ func NewSub2APIBalanceFetcherService(httpUpstream HTTPUpstream, cfg *config.Conf
 	return &Sub2APIBalanceFetcherService{httpUpstream: httpUpstream, cfg: cfg}
 }
 
-type sub2APIUsageResponse struct {
-	Mode      string          `json:"mode"`
-	Balance   json.RawMessage `json:"balance"`
-	Remaining json.RawMessage `json:"remaining"`
-	Quota     struct {
-		Remaining json.RawMessage `json:"remaining"`
-	} `json:"quota"`
+const (
+	poolSourceSub2API   = "sub2api"
+	poolSourceNewAPI    = "newapi"
+	poolSourceBilling   = "billing"
+	poolSourceBillingV1 = "billing_v1"
+)
+
+var errPoolUnsupported = errors.New("unsupported upstream balance protocol")
+
+type PoolBalance struct {
+	Balance   *float64 `json:"balance,omitempty"`
+	Source    string   `json:"balance_source,omitempty"`
+	Scope     string   `json:"balance_scope,omitempty"`
+	Unit      string   `json:"balance_unit,omitempty"`
+	Unlimited bool     `json:"balance_unlimited,omitempty"`
 }
 
-func (s *Sub2APIBalanceFetcherService) FetchBalance(ctx context.Context, account *Account) (float64, error) {
-	if account == nil || !account.IsPoolMode() {
-		return 0, fmt.Errorf("account is not in pool mode")
+func (usage *UsageInfo) IsKnownPoolBalance() bool {
+	switch usage.BalanceSource {
+	case poolSourceSub2API, poolSourceNewAPI, poolSourceBilling, poolSourceBillingV1:
+	default:
+		return false
 	}
-	if s == nil || s.httpUpstream == nil {
-		return 0, fmt.Errorf("sub2api balance transport is not configured")
+	switch usage.BalanceScope {
+	case "", "account", "key", "subscription", "estimate":
+	default:
+		return false
+	}
+	switch usage.BalanceUnit {
+	case "", "USD", "CNY", "quota", "site":
+		return true
+	default:
+		return false
+	}
+}
+
+type poolProbe struct {
+	transport HTTPUpstream
+	account   *Account
+	apiKey    string
+	root      url.URL
+	usageURL  string
+}
+
+func (s *Sub2APIBalanceFetcherService) FetchBalance(ctx context.Context, account *Account) (PoolBalance, error) {
+	if account == nil || !account.IsPoolMode() || s == nil || s.httpUpstream == nil {
+		return PoolBalance{}, errors.New("pool balance unavailable")
 	}
 	apiKey := strings.TrimSpace(account.GetCredential("api_key"))
-	if apiKey == "" {
-		return 0, fmt.Errorf("pool mode account api_key is empty")
+	base, err := validateSub2APIBalanceBaseURL(strings.TrimSpace(account.GetCredential("base_url")), s.cfg)
+	if err != nil || apiKey == "" {
+		return PoolBalance{}, errors.New("invalid pool balance configuration")
 	}
-	baseURL := strings.TrimSpace(account.GetCredential("base_url"))
-	if baseURL == "" {
-		return 0, fmt.Errorf("pool mode account base_url is empty")
+	root, err := url.Parse(base)
+	if err != nil || root.User != nil || root.Host == "" {
+		return PoolBalance{}, errors.New("invalid pool base URL")
 	}
-	normalizedBaseURL, err := validateSub2APIBalanceBaseURL(baseURL, s.cfg)
-	if err != nil {
-		return 0, fmt.Errorf("invalid pool mode base_url: %w", err)
-	}
-	endpoint := buildOpenAIEndpointURL(normalizedBaseURL, "/v1/usage")
-	// Pool balance is shared account state, rather than one user's inference request.
+	root.Path = strings.TrimSuffix(strings.TrimSuffix(strings.TrimRight(root.Path, "/"), "/v1/usage"), "/v1")
+	root.RawPath, root.Fragment, root.RawQuery, root.ForceQuery = "", "", "", false
+	probe := poolProbe{transport: s.httpUpstream, account: account, apiKey: apiKey, root: *root, usageURL: buildOpenAIEndpointURL(base, "/v1/usage")}
 	requestCtx, cancel := context.WithTimeout(withoutHeaderOverrideRequestScope(ctx), sub2apiBalanceRequestTimeout)
 	defer cancel()
 	requestCtx = WithHTTPUpstreamRedirectsDisabled(requestCtx)
-	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return 0, fmt.Errorf("build sub2api usage request: %w", err)
-	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Authorization", "Bearer "+apiKey)
-	account.ApplyHeaderOverrides(req.Context(), req.Header)
-	proxyURL := ""
-	if account.Proxy != nil {
-		proxyURL = account.Proxy.URL()
-	}
-	resp, err := s.httpUpstream.Do(req, proxyURL, account.ID, maxInt(account.Concurrency, 1))
-	if err != nil {
-		return 0, fmt.Errorf("request upstream sub2api usage: %w", err)
-	}
-	if resp == nil || resp.Body == nil {
-		return 0, fmt.Errorf("upstream sub2api usage returned an empty response")
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return 0, fmt.Errorf("upstream sub2api usage returned HTTP %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, sub2apiBalanceMaxBodyBytes+1))
-	if err != nil {
-		return 0, fmt.Errorf("read upstream sub2api usage: %w", err)
-	}
-	if len(body) > sub2apiBalanceMaxBodyBytes {
-		return 0, fmt.Errorf("upstream sub2api usage response is too large")
-	}
-	var payload sub2APIUsageResponse
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return 0, fmt.Errorf("decode upstream sub2api usage: %w", err)
-	}
-	for _, raw := range []json.RawMessage{payload.Balance, payload.Remaining, payload.Quota.Remaining} {
-		if balance, ok := parseSub2APIBalanceNumber(raw); ok {
-			return balance, nil
+	preferred := readPoolBalanceSnapshot(account).Source
+	sources := []string{poolSourceSub2API, poolSourceNewAPI, poolSourceBilling, poolSourceBillingV1}
+	for index, source := range sources {
+		if source == preferred {
+			copy(sources[1:index+1], sources[:index])
+			sources[0] = source
+			break
 		}
 	}
-	return 0, fmt.Errorf("upstream sub2api usage response does not include a numeric balance")
+	for _, source := range sources {
+		result, probeErr := probe.fetch(requestCtx, source)
+		if !errors.Is(probeErr, errPoolUnsupported) {
+			return result, probeErr
+		}
+	}
+	return PoolBalance{}, errPoolUnsupported
+}
+
+func (probe *poolProbe) endpoint(path string) string {
+	target := probe.root
+	target.Path += path
+	return target.String()
+}
+
+func (probe *poolProbe) get(ctx context.Context, endpoint string, authenticated bool, dest any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil || req.URL.Scheme != probe.root.Scheme || req.URL.Host != probe.root.Host {
+		return errors.New("invalid pool endpoint")
+	}
+	req.Header.Set("Accept", "application/json")
+	if authenticated {
+		req.Header.Set("Authorization", "Bearer "+probe.apiKey)
+		probe.account.ApplyHeaderOverrides(req.Context(), req.Header)
+	}
+	proxyURL := ""
+	if probe.account.Proxy != nil {
+		proxyURL = probe.account.Proxy.URL()
+	}
+	resp, err := probe.transport.Do(req, proxyURL, probe.account.ID, maxInt(probe.account.Concurrency, 1))
+	if err != nil || resp == nil || resp.Body == nil {
+		return errors.New("pool balance request failed")
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
+		return errPoolUnsupported
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("pool balance HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, sub2apiBalanceMaxBodyBytes+1))
+	if err != nil || len(body) > sub2apiBalanceMaxBodyBytes {
+		return errors.New("invalid pool response size")
+	}
+	if strings.HasPrefix(strings.TrimSpace(string(body)), "<") {
+		return errPoolUnsupported
+	}
+	var envelope struct {
+		Error   json.RawMessage `json:"error"`
+		Success *bool           `json:"success"`
+		Code    json.RawMessage `json:"code"`
+	}
+	if json.Unmarshal(body, &envelope) != nil || (envelope.Success != nil && !*envelope.Success) || (len(envelope.Error) > 0 && string(envelope.Error) != "null") {
+		return errors.New("pool endpoint returned an error")
+	}
+	switch string(envelope.Code) {
+	case "", "true", "0", "200":
+	default:
+		return errors.New("pool endpoint rejected request")
+	}
+	if json.Unmarshal(body, dest) != nil {
+		return errors.New("invalid pool balance response")
+	}
+	return nil
+}
+
+func (probe *poolProbe) fetch(ctx context.Context, source string) (PoolBalance, error) {
+	switch source {
+	case poolSourceNewAPI:
+		return probe.newAPI(ctx)
+	case poolSourceBilling, poolSourceBillingV1:
+		return probe.billing(ctx, source)
+	}
+	var payload struct {
+		Mode      string          `json:"mode"`
+		Balance   json.RawMessage `json:"balance"`
+		Remaining json.RawMessage `json:"remaining"`
+		Quota     struct {
+			Remaining json.RawMessage `json:"remaining"`
+		} `json:"quota"`
+		Subscription json.RawMessage `json:"subscription"`
+		Unit         string          `json:"unit"`
+	}
+	if err := probe.get(ctx, probe.usageURL, true, &payload); err != nil {
+		return PoolBalance{}, err
+	}
+	for index, raw := range []json.RawMessage{payload.Balance, payload.Remaining, payload.Quota.Remaining} {
+		if amount, ok := parseSub2APIBalanceNumber(raw); ok {
+			scope := "account"
+			if payload.Mode == "quota_limited" || index == 2 {
+				scope = "key"
+			} else if len(payload.Subscription) > 0 {
+				scope = "subscription"
+			}
+			unit := "USD"
+			if payload.Unit == "CNY" {
+				unit = "CNY"
+			} else if payload.Unit != "" && payload.Unit != "USD" {
+				unit = "quota"
+			}
+			return PoolBalance{Balance: &amount, Source: poolSourceSub2API, Scope: scope, Unit: unit}, nil
+		}
+	}
+	if payload.Mode != "" || len(payload.Balance) > 0 || len(payload.Remaining) > 0 {
+		return PoolBalance{}, errors.New("missing upstream balance")
+	}
+	return PoolBalance{}, errPoolUnsupported
+}
+
+func (probe *poolProbe) newAPI(ctx context.Context) (PoolBalance, error) {
+	type quota struct {
+		Available json.RawMessage `json:"total_available"`
+	}
+	var payload struct {
+		Data struct {
+			Object    string          `json:"object"`
+			User      *quota          `json:"user_quota"`
+			Unlimited *bool           `json:"unlimited_quota"`
+			Available json.RawMessage `json:"total_available"`
+		} `json:"data"`
+	}
+	if err := probe.get(ctx, probe.endpoint("/api/usage/token/"), true, &payload); err != nil {
+		return PoolBalance{}, err
+	}
+	data := payload.Data
+	if data.Object != "token_usage" && (data.Object != "" || data.Unlimited == nil) {
+		return PoolBalance{}, errPoolUnsupported
+	}
+	raw, scope := data.Available, "key"
+	if data.User != nil {
+		raw, scope = data.User.Available, "account"
+	} else if data.Unlimited != nil && *data.Unlimited {
+		return PoolBalance{Source: poolSourceNewAPI, Scope: "key", Unlimited: true}, nil
+	}
+	amount, ok := parseSub2APIBalanceNumber(raw)
+	if !ok {
+		return PoolBalance{}, errors.New("missing New API quota")
+	}
+	var status struct {
+		Data struct {
+			PerUnit  float64 `json:"quota_per_unit"`
+			Display  string  `json:"quota_display_type"`
+			Currency *bool   `json:"display_in_currency"`
+			Exchange float64 `json:"usd_exchange_rate"`
+		} `json:"data"`
+	}
+	unit := "quota"
+	if err := probe.get(ctx, probe.endpoint("/api/status"), false, &status); err == nil && status.Data.PerUnit > 0 {
+		meta := status.Data
+		switch {
+		case meta.Display == "CNY" && meta.Exchange > 0:
+			amount, unit = amount/meta.PerUnit*meta.Exchange, "CNY"
+		case meta.Display == "USD" || (meta.Display == "" && meta.Currency != nil && *meta.Currency):
+			amount, unit = amount/meta.PerUnit, "USD"
+		}
+	}
+	if ctx.Err() != nil || math.IsInf(amount, 0) || math.IsNaN(amount) {
+		return PoolBalance{}, errors.New("invalid New API quota conversion")
+	}
+	return PoolBalance{Balance: &amount, Source: poolSourceNewAPI, Scope: scope, Unit: unit}, nil
+}
+
+func (probe *poolProbe) billing(ctx context.Context, source string) (PoolBalance, error) {
+	prefix := "/dashboard/billing/"
+	if source == poolSourceBillingV1 {
+		prefix = "/v1" + prefix
+	}
+	var subscription struct {
+		Object string          `json:"object"`
+		Limit  json.RawMessage `json:"hard_limit_usd"`
+	}
+	if err := probe.get(ctx, probe.endpoint(prefix+"subscription"), true, &subscription); err != nil {
+		return PoolBalance{}, err
+	}
+	limit, ok := parseSub2APIBalanceNumber(subscription.Limit)
+	if !ok || (subscription.Object != "" && subscription.Object != "billing_subscription") {
+		return PoolBalance{}, errPoolUnsupported
+	}
+	if limit == 100000000 {
+		return PoolBalance{Source: source, Scope: "key", Unlimited: true}, nil
+	}
+	var usage struct {
+		Used json.RawMessage `json:"total_usage"`
+	}
+	if err := probe.get(ctx, probe.endpoint(prefix+"usage"), true, &usage); err != nil {
+		return PoolBalance{}, err
+	}
+	used, ok := parseSub2APIBalanceNumber(usage.Used)
+	if !ok || used < 0 {
+		return PoolBalance{}, errors.New("invalid dashboard usage")
+	}
+	remaining := limit - used/100
+	if math.IsInf(remaining, 0) {
+		return PoolBalance{}, errors.New("invalid dashboard amount")
+	}
+	return PoolBalance{Balance: &remaining, Source: source, Scope: "estimate", Unit: "site"}, nil
 }
 
 func validateSub2APIBalanceBaseURL(raw string, cfg *config.Config) (string, error) {

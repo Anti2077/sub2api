@@ -2,12 +2,12 @@
   <div ref="rootRef" v-if="showUsageWindows" :aria-busy="loading || activeQueryLoading">
     <!-- Pool balances are persisted and refreshed by the backend every 5 minutes. -->
     <template v-if="isPoolModeAccount">
-      <div v-if="loading && usageInfo?.balance == null" class="space-y-1.5">
+      <div v-if="loading && !poolBalanceText" class="space-y-1.5">
         <div class="h-3 w-24 animate-pulse rounded bg-gray-200 dark:bg-gray-700"></div>
       </div>
       <div v-else class="space-y-1">
-        <div v-if="usageInfo?.balance != null" class="text-xs font-medium text-emerald-600 dark:text-emerald-400">
-          {{ t('admin.accounts.usageWindow.upstreamBalance', { value: formatPoolBalance(usageInfo.balance) }) }}
+        <div v-if="poolBalanceText" class="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+          {{ poolBalanceText }}
         </div>
         <div v-else-if="!error && !usageInfo?.error" class="text-xs text-gray-400">
           {{ t('admin.accounts.usageWindow.poolBalancePending') }}
@@ -1753,10 +1753,24 @@ const poolBalanceAgeLabel = computed(() => {
     : t('admin.accounts.usageWindow.poolBalanceUpdatedMinutesAgo', { minutes })
 })
 
-const formatPoolBalance = (value: number) => {
-  if (!Number.isFinite(value)) return '-'
-  return value.toFixed(2)
-}
+const poolBalanceText = computed(() => {
+  const info = usageInfo.value
+  if (info?.balance_unlimited && info.balance_scope === 'key') {
+    return t('admin.accounts.usageWindow.poolKeyUnlimited')
+  }
+  if (info?.balance == null || !Number.isFinite(info.balance)) return ''
+  const amount = info.balance.toFixed(2)
+  let value = `$${amount}`
+  if (info.balance_unit === 'CNY') value = `¥${amount}`
+  if (info.balance_unit === 'quota') value = t('admin.accounts.usageWindow.poolRawQuota', { amount: info.balance })
+  if (info.balance_unit === 'site') value = t('admin.accounts.usageWindow.poolSiteUnits', { amount })
+  switch (info.balance_scope) {
+    case 'key': return t('admin.accounts.usageWindow.poolKeyRemaining', { value })
+    case 'subscription': return t('admin.accounts.usageWindow.poolSubscriptionRemaining', { value })
+    case 'estimate': return t('admin.accounts.usageWindow.poolEstimatedRemaining', { value })
+    default: return t('admin.accounts.usageWindow.upstreamBalance', { value })
+  }
+})
 
 // The probe persists upstream quota state; refresh this cell so its compact
 // bars and entitlement status reflect the newly observed snapshot.

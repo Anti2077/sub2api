@@ -88,8 +88,9 @@ func (r *poolBalanceRepo) UpdateExtra(_ context.Context, id int64, updates map[s
 
 type poolBalanceFetcherFunc func(context.Context, *Account) (float64, error)
 
-func (f poolBalanceFetcherFunc) FetchBalance(ctx context.Context, a *Account) (float64, error) {
-	return f(ctx, a)
+func (f poolBalanceFetcherFunc) FetchBalance(ctx context.Context, a *Account) (PoolBalance, error) {
+	amount, err := f(ctx, a)
+	return PoolBalance{Balance: &amount, Source: poolSourceSub2API}, err
 }
 
 func poolBalanceAccount(id int64) *Account {

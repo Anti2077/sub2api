@@ -220,10 +220,13 @@ type AICredit struct {
 
 // UsageInfo 账号使用量信息
 type UsageInfo struct {
-	Source             string         `json:"source,omitempty"`               // "passive" or "active"
-	UpdatedAt          *time.Time     `json:"updated_at,omitempty"`           // 更新时间
-	Balance            *float64       `json:"balance,omitempty"`              // 上游 Sub2API 钱包余额
-	BalanceSource      string         `json:"balance_source,omitempty"`       // "sub2api"
+	Source             string         `json:"source,omitempty"`     // "passive" or "active"
+	UpdatedAt          *time.Time     `json:"updated_at,omitempty"` // 更新时间
+	Balance            *float64       `json:"balance,omitempty"`
+	BalanceSource      string         `json:"balance_source,omitempty"`
+	BalanceScope       string         `json:"balance_scope,omitempty"`
+	BalanceUnit        string         `json:"balance_unit,omitempty"`
+	BalanceUnlimited   bool           `json:"balance_unlimited,omitempty"`
 	FiveHour           *UsageProgress `json:"five_hour"`                      // 5小时窗口
 	SevenDay           *UsageProgress `json:"seven_day,omitempty"`            // 7天窗口
 	SevenDaySonnet     *UsageProgress `json:"seven_day_sonnet,omitempty"`     // 7天Sonnet窗口
@@ -290,10 +293,8 @@ type UsageInfo struct {
 	Error string `json:"error,omitempty"`
 }
 
-// Sub2APIBalanceFetcher retrieves the wallet balance exposed by an upstream
-// Sub2API instance through GET /v1/usage.
 type Sub2APIBalanceFetcher interface {
-	FetchBalance(ctx context.Context, account *Account) (float64, error)
+	FetchBalance(ctx context.Context, account *Account) (PoolBalance, error)
 }
 
 // ClaudeUsageWindow Anthropic /api/oauth/usage 返回的单个用量窗口

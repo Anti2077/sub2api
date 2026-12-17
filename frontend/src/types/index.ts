@@ -1544,7 +1544,10 @@ export interface AccountUsageInfo {
   source?: 'passive' | 'active' | 'cache'
   updated_at: string | null
   balance?: number
-  balance_source?: 'sub2api' | string
+  balance_source?: string
+  balance_scope?: 'account' | 'key' | 'subscription' | 'estimate'
+  balance_unit?: 'USD' | 'CNY' | 'quota' | 'site'
+  balance_unlimited?: boolean
   five_hour: UsageProgress | null
   seven_day: UsageProgress | null
   seven_day_sonnet: UsageProgress | null

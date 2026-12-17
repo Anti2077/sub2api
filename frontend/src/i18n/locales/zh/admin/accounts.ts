@@ -595,7 +595,13 @@ export default {
         }
       },
       usageWindow: {
-        upstreamBalance: '上游余额 ${value}',
+        upstreamBalance: '上游余额 {value}',
+        poolKeyRemaining: '密钥剩余 {value}',
+        poolKeyUnlimited: '密钥不限额，账户余额未知',
+        poolSubscriptionRemaining: '订阅剩余 {value}',
+        poolEstimatedRemaining: '预估剩余 {value}',
+        poolRawQuota: '{amount} 额度点',
+        poolSiteUnits: '{amount} 上游单位',
         poolBalanceJustUpdated: '刚刚更新',
         poolBalanceUpdatedMinutesAgo: '{minutes} 分钟前更新',
         poolBalancePending: '等待自动获取余额',

@@ -196,9 +196,12 @@ func scopedUsageDTO(u *service.UsageInfo, p adminaccess.Policy, a *service.Accou
 		"is_banned":                 u.IsBanned,
 		"is_forbidden":              u.IsForbidden,
 	}
-	if a.IsPoolMode() && u.BalanceSource == "sub2api" {
+	if a.IsPoolMode() && u.IsKnownPoolBalance() {
 		out["balance"] = u.Balance
 		out["balance_source"] = u.BalanceSource
+		out["balance_unit"] = u.BalanceUnit
+		out["balance_scope"] = u.BalanceScope
+		out["balance_unlimited"] = u.BalanceUnlimited
 		if u.Error != "" {
 			out["error"] = "Upstream balance refresh failed"
 		}

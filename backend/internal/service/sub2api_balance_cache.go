@@ -22,8 +22,8 @@ const (
 // A persisted snapshot survives restarts. The fingerprint prevents displaying
 // another upstream's balance after credentials, routing or proxy settings change.
 type sub2apiBalanceSnapshot struct {
-	Fingerprint string     `json:"fingerprint"`
-	Balance     *float64   `json:"balance,omitempty"`
+	Fingerprint string `json:"fingerprint"`
+	PoolBalance
 	UpdatedAt   *time.Time `json:"updated_at,omitempty"`
 	AttemptedAt time.Time  `json:"attempted_at"`
 	Failed      bool       `json:"failed"`
@@ -62,9 +62,13 @@ func readPoolBalanceSnapshot(account *Account) sub2apiBalanceSnapshot {
 }
 
 func poolBalanceUsage(snapshot sub2apiBalanceSnapshot) *UsageInfo {
+	if snapshot.Source == "" {
+		snapshot.Source = poolSourceSub2API
+	}
 	info := &UsageInfo{
-		Source: "cache", BalanceSource: "sub2api",
+		Source: "cache", BalanceSource: snapshot.Source,
 		Balance: snapshot.Balance, UpdatedAt: snapshot.UpdatedAt,
+		BalanceScope: snapshot.Scope, BalanceUnit: snapshot.Unit, BalanceUnlimited: snapshot.Unlimited,
 	}
 	if snapshot.Failed {
 		// Never persist or return transport errors that may contain credentials.
@@ -99,7 +103,7 @@ func (s *sub2apiBalanceCache) refresh(ctx context.Context, account *Account) (*U
 		snapshot.AttemptedAt = now
 		snapshot.Failed = fetchErr != nil
 		if fetchErr == nil {
-			snapshot.Balance = &balance
+			snapshot.PoolBalance = balance
 			snapshot.UpdatedAt = &now
 		}
 		// A concurrent credential edit must not publish the old upstream's result.

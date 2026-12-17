@@ -1829,7 +1829,13 @@ export default {
         noData: 'No usage data available for this account'
       },
       usageWindow: {
-        upstreamBalance: 'Upstream balance ${value}',
+        upstreamBalance: 'Upstream balance {value}',
+        poolKeyRemaining: 'Key remaining: {value}',
+        poolKeyUnlimited: 'Unlimited key, account balance unknown',
+        poolSubscriptionRemaining: 'Subscription remaining: {value}',
+        poolEstimatedRemaining: 'Estimated remaining: {value}',
+        poolRawQuota: '{amount} quota points',
+        poolSiteUnits: '{amount} upstream units',
         poolBalanceJustUpdated: 'Updated just now',
         poolBalanceUpdatedMinutesAgo: 'Updated {minutes} minutes ago',
         poolBalancePending: 'Waiting for automatic balance refresh',

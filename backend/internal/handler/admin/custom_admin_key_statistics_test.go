@@ -257,6 +257,15 @@ func TestScopedAdminPoolBalanceProjectionAndMetadata(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, string(raw), "SECRET")
 	require.NotContains(t, string(raw), "fingerprint")
+	u.BalanceSource, u.BalanceScope, u.BalanceUnit = "newapi", "key", "CNY"
+	out = scopedUsageDTO(u, p, a)
+	require.Equal(t, "newapi", out["balance_source"])
+	require.Equal(t, "key", out["balance_scope"])
+	require.Equal(t, "CNY", out["balance_unit"])
+	u.Balance, u.BalanceUnlimited = nil, true
+	require.Equal(t, true, scopedUsageDTO(u, p, a)["balance_unlimited"])
+	u.BalanceScope = "SCOPE_SECRET"
+	require.NotContains(t, scopedUsageDTO(u, p, a), "balance_scope")
 
 	p.Rules[0].Permissions = []string{"accounts.read"}
 	account = scopedAdminAccountDTO(a, p)

@@ -20,7 +20,10 @@ vi.mock('vue-i18n', async () => {
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string, params?: { minutes?: number }) => params?.minutes != null ? key + ':' + params.minutes : key
+      t: (key: string, params?: { minutes?: number; amount?: number | string; value?: string }) => {
+        const suffix = params?.minutes ?? params?.amount ?? params?.value
+        return suffix != null ? `${key}:${suffix}` : key
+      }
     })
   }
 })
@@ -2579,6 +2582,25 @@ describe('AccountUsageCell', () => {
 })
 
 describe('pool balance cache age', () => {
+  it.each([
+    [{ balance: 0, balance_unit: 'CNY', balance_scope: 'account' }, 'upstreamBalance:¥0.00'],
+    [{ balance: 7.5, balance_unit: 'USD', balance_scope: 'key' }, 'poolKeyRemaining:$7.50'],
+    [{ balance: 90, balance_unit: 'quota', balance_scope: 'key' }, 'poolRawQuota:90'],
+    [{ balance: 3.75, balance_unit: 'site', balance_scope: 'estimate' }, 'poolSiteUnits:3.75'],
+    [{ balance_unlimited: true, balance_scope: 'key' }, 'poolKeyUnlimited'],
+    [{ balance: 9.5 }, 'upstreamBalance:$9.50']
+  ] as const)('displays the upstream scope and units for %o', async (snapshot, expected) => {
+    getUsage.mockResolvedValueOnce({ source: 'cache', ...snapshot })
+    const wrapper = mount(AccountUsageCell, {
+      props: { account: makeAccount({ id: 99403, platform: 'openai', type: 'apikey', credentials: { pool_mode: true } }) },
+      global: { stubs: { UsageProgressBar: true, AccountQuotaInfo: true } }
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain(expected)
+    expect(wrapper.text()).not.toContain('poolBalancePending')
+    wrapper.unmount()
+  })
+
   it('shows the successful snapshot age, advances it, and retains it on a failed refresh', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     vi.setSystemTime(new Date('2026-12-02T10:00:00Z'))
