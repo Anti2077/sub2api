@@ -563,10 +563,8 @@ func (s *OpenAIGatewayService) handleErrorResponse(
 	return s.handleResponsesError(ctx, resp, c, account, requestBody, "", firstRequestedModel(requestedModel))
 }
 
-const (
-	ImageDriverUnavailableReason  GatewayFailureReason = "image_generation_driver_unavailable"
-	ImageDriverUnavailableMessage                      = "The upstream does not offer the Responses image driver. Use a single-group key with /v1/images/generations or /v1/images/edits, or contact the administrator."
-)
+const ImageDriverUnavailableReason GatewayFailureReason = "image_generation_driver_unavailable"
+const ImageDriverUnavailableMessage = "The selected upstream group does not support the configured Responses image driver. Use a single-group key with /v1/images/generations or /v1/images/edits, or contact the administrator."
 
 func (s *OpenAIGatewayService) handleResponsesError(
 	ctx context.Context, resp *http.Response, c *gin.Context, account *Account,
