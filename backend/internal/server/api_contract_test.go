@@ -337,6 +337,10 @@ func TestAPIContracts(t *testing.T) {
 						ModelRouting: map[string][]int64{
 							"claude-3-*": []int64{101, 102},
 						},
+						ModelRateMultipliers: map[string]float64{
+							"model-a": 0.13,
+							"model-b": 1,
+						},
 						AccountCount: 2,
 						CreatedAt:    deps.now,
 						UpdatedAt:    deps.now,
@@ -357,6 +361,7 @@ func TestAPIContracts(t *testing.T) {
 						"description": "desc",
 						"platform": "anthropic",
 						"rate_multiplier": 1.5,
+						"model_rate_multiplier_count": 2,
 						"peak_rate_enabled": false,
 						"peak_start": "",
 						"peak_end": "",
