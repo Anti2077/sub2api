@@ -16,6 +16,22 @@ var profitControlJSONFields = []string{
 	"profit_safety_buffer",
 }
 
+func TestAvailableGroupExposesOnlyModelRateCount(t *testing.T) {
+	for _, rates := range []map[string]float64{nil, {}, {"model-a": 1, "model-b": 0.13}} {
+		group := profitControlServiceGroup()
+		group.ModelRateMultipliers = rates
+		fields := marshalToMap(t, AvailableGroupFromService(group, "zh"))
+		if fields["model_rate_multiplier_count"] != float64(len(rates)) || fields["name"] != group.Name {
+			t.Fatalf("unexpected available group: %v", fields)
+		}
+		for _, field := range []string{"model_rate_multipliers", "model_pricing", "profit_control_enabled", "profit_min_margin", "profit_safety_buffer", "i18n"} {
+			if _, present := fields[field]; present {
+				t.Errorf("unexpected internal field: %s", field)
+			}
+		}
+	}
+}
+
 func profitControlServiceGroup() *service.Group {
 	return &service.Group{
 		ID:                   7,

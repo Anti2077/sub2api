@@ -103,7 +103,7 @@ vi.mock('vue-i18n', async () => {
   return {
     ...actual,
     useI18n: () => ({
-      t: (key: string) => messages[key] ?? key,
+      t: (key: string, params?: { count: number }) => key === 'keys.modelRateSummary' ? `Rates: ${params?.count}` : messages[key] ?? key,
     }),
   }
 })
@@ -819,6 +819,23 @@ describe('user KeysView column settings', () => {
 
     beforeEach(() => {
       getAvailableGroups.mockResolvedValue(availableGroups)
+    })
+
+    it('shows only configured rate counts for single and aggregate choices', async () => {
+      getAvailableGroups.mockResolvedValue([
+        { ...availableGroups[0], description: 'Original', model_rate_multiplier_count: 2 },
+        { ...availableGroups[1], model_rate_multiplier_count: 0 },
+        availableGroups[2],
+      ])
+      const wrapper = await openCreate()
+      expect(groupSelect(wrapper).props('options')[0].description).toBe('Rates: 2\nOriginal')
+      await groupSelect(wrapper).vm.$emit('update:modelValue', 1)
+      expect(wrapper.text()).toContain('Rates: 2')
+      await chooseProvider(wrapper, 'openai')
+      expect(wrapper.text()).not.toContain('Rates:')
+      await wrapper.get('[data-testid="key-aggregate-toggle"]').setValue(true)
+      const rows = wrapper.findAll('[data-testid="key-aggregate-groups"] label')
+      expect(rows.map((row) => row.text())).toEqual(['Rates: 2', '', ''])
     })
 
     it('classifies all configured platforms and retains the complete table filter', async () => {

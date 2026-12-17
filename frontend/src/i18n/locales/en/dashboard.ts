@@ -158,6 +158,7 @@ export default {
       other: 'Includes Gemini, Grok, Antigravity, OpenCode and mixed groups'
     },
     selectGroup: 'Select a group',
+    modelRateSummary: 'Custom model rates: {count}',
     statusLabel: 'Status',
     selectStatus: 'Select status',
     saving: 'Saving...',

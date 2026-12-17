@@ -336,9 +336,9 @@ func (h *APIKeyHandler) GetAvailableGroups(c *gin.Context) {
 		return
 	}
 
-	out := make([]dto.Group, 0, len(groups))
+	out := make([]dto.AvailableGroup, 0, len(groups))
 	for i := range groups {
-		out = append(out, *dto.GroupFromService(&groups[i]).Localized(c.GetHeader("Accept-Language")))
+		out = append(out, dto.AvailableGroupFromService(&groups[i], c.GetHeader("Accept-Language")))
 	}
 	response.Success(c, out)
 }

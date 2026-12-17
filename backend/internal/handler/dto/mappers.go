@@ -128,6 +128,18 @@ func APIKeyFromService(k *service.APIKey) *APIKey {
 	return out
 }
 
+type AvailableGroup struct {
+	Group
+	ModelRateMultiplierCount int `json:"model_rate_multiplier_count"`
+}
+
+func AvailableGroupFromService(group *service.Group, language string) AvailableGroup {
+	return AvailableGroup{
+		Group:                    *GroupFromService(group).Localized(language),
+		ModelRateMultiplierCount: len(group.ModelRateMultipliers),
+	}
+}
+
 func GroupFromServiceShallow(g *service.Group) *Group {
 	if g == nil {
 		return nil

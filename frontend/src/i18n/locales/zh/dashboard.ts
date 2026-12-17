@@ -158,6 +158,7 @@ export default {
       other: '包含 Gemini、Grok、Antigravity、OpenCode 和混合分组'
     },
     selectGroup: '选择分组',
+    modelRateSummary: '{count} 个模型使用独立倍率',
     statusLabel: '状态',
     selectStatus: '选择状态',
     saving: '保存中...',

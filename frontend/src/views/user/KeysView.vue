@@ -569,7 +569,10 @@
           <div v-if="formData.aggregate" class="max-h-64 space-y-2 overflow-auto rounded-lg border border-gray-200 p-3 dark:border-dark-600" data-testid="key-aggregate-groups">
             <label v-for="option in groupOptions.filter(group => group.platform !== 'typesafe')" :key="option.value" class="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-100">
               <input v-model="formData.group_ids" type="checkbox" :value="option.value" :disabled="formData.group_ids.length >= 8 && !formData.group_ids.includes(option.value)" />
-              <GroupBadge :name="option.label" :platform="option.platform" :rate-multiplier="option.rate" :user-rate-multiplier="option.userRate" :subscription-type="option.subscriptionType" />
+              <span class="flex min-w-0 flex-col items-start gap-1">
+                <GroupBadge :name="option.label" :platform="option.platform" :rate-multiplier="option.rate" :user-rate-multiplier="option.userRate" :subscription-type="option.subscriptionType" />
+                <span v-if="option.rateSummary" class="text-xs text-gray-700 dark:text-gray-200">{{ option.rateSummary }}</span>
+              </span>
             </label>
           </div>
           <label v-else class="input-label" for="key-form-group">{{ t('keys.groupLabel') }}</label>
@@ -617,6 +620,9 @@
               />
             </template>
           </Select>
+          <p v-if="!formData.aggregate && selectedRateSummary" class="mt-1 text-xs text-gray-700 dark:text-gray-200" aria-live="polite">
+            {{ selectedRateSummary }}
+          </p>
         </div>
 
         <!-- Custom Key Section (only for create) -->
@@ -1615,19 +1621,28 @@ const onStatusFilterChange = (value: string | number | boolean | null) => {
 
 // Convert groups to Select options format with rate multiplier and subscription type
 const groupOptions = computed(() =>
-  groups.value.map((group) => ({
-    value: group.id,
-    label: group.name,
-    description: group.description,
-    rate: group.rate_multiplier,
-    userRate: userGroupRates.value[group.id] ?? null,
-    peakRateEnabled: group.peak_rate_enabled,
-    peakStart: group.peak_start,
-    peakEnd: group.peak_end,
-    peakRateMultiplier: group.peak_rate_multiplier,
-    subscriptionType: group.subscription_type,
-    platform: group.platform
-  }))
+  groups.value.map((group) => {
+    const count = group.model_rate_multiplier_count ?? 0
+    const rateSummary = count > 0 ? t('keys.modelRateSummary', { count }) : ''
+    return {
+      value: group.id,
+      label: group.name,
+      rateSummary,
+      description: rateSummary ? [rateSummary, group.description].filter(Boolean).join('\n') : group.description,
+      rate: group.rate_multiplier,
+      userRate: userGroupRates.value[group.id] ?? null,
+      peakRateEnabled: group.peak_rate_enabled,
+      peakStart: group.peak_start,
+      peakEnd: group.peak_end,
+      peakRateMultiplier: group.peak_rate_multiplier,
+      subscriptionType: group.subscription_type,
+      platform: group.platform
+    }
+  })
+)
+
+const selectedRateSummary = computed(() =>
+  groupOptions.value.find((option) => option.value === formData.value.group_id)?.rateSummary
 )
 
 const createProvider = ref<KeyGroupProvider>('anthropic')
