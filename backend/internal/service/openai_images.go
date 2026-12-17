@@ -392,16 +392,11 @@ func parseOpenAIImagesJSONRequest(body []byte, req *OpenAIImagesRequest) error {
 		if !markup.IsObject() {
 			return fmt.Errorf("invalid markup field type")
 		}
-		if markup.Get("file_id").Exists() {
-			return fmt.Errorf("markup.file_id is not supported (use markup.image_url instead)")
+		imageURL, err := extractOpenAIImagesJSONInputURL(markup, "markup")
+		if err != nil {
+			return err
 		}
-		req.MarkupImageURL = strings.TrimSpace(markup.Get("image_url").String())
-		if req.MarkupImageURL == "" {
-			req.MarkupImageURL = strings.TrimSpace(markup.Get("url").String())
-		}
-		if req.MarkupImageURL == "" {
-			return fmt.Errorf("markup.image_url is required")
-		}
+		req.MarkupImageURL = imageURL
 	}
 	if (req.IsEdits() || hasExplicitImagesField || req.MaskImageURL != "" || req.MarkupImageURL != "") && len(req.InputImageURLs) == 0 {
 		return fmt.Errorf("images[].image_url is required")
@@ -430,11 +425,17 @@ func extractOpenAIImagesJSONInputURL(value gjson.Result, field string) (string, 
 	if value.Get("file_id").Exists() {
 		return "", fmt.Errorf("%s.file_id is not supported (use %s.image_url instead)", field, field)
 	}
-	if imageURL := strings.TrimSpace(value.Get("image_url").String()); imageURL != "" {
-		return imageURL, nil
-	}
-	if imageURL := strings.TrimSpace(value.Get("url").String()); imageURL != "" {
-		return imageURL, nil
+	for _, key := range []string{"image_url", "url"} {
+		candidate := value.Get(key)
+		if !candidate.Exists() || candidate.Type == gjson.Null {
+			continue
+		}
+		if candidate.Type != gjson.String {
+			return "", fmt.Errorf("%s.%s must be a URL or base64 string", field, key)
+		}
+		if imageURL := strings.TrimSpace(candidate.Str); imageURL != "" {
+			return imageURL, nil
+		}
 	}
 	return "", fmt.Errorf("%s.image_url is required", field)
 }

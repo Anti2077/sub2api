@@ -30,6 +30,7 @@ const (
 	opsStreamKey                 = "ops_stream"
 	opsAccountIDKey              = "ops_account_id"
 	opsRoutingCapacityLimitedKey = "ops_routing_capacity_limited"
+	opsImageSelectionSummaryKey  = "ops_image_selection_summary"
 	opsDedicatedErrorRecordedKey = "ops_dedicated_error_recorded"
 
 	opsUpstreamModelKey  = service.OpsUpstreamModelKey
@@ -1442,6 +1443,9 @@ func OpsErrorLoggerMiddleware(ops *service.OpsService) gin.HandlerFunc {
 			ErrorOwner:  errorOwner,
 
 			CreatedAt: time.Now(),
+		}
+		if summary := c.GetString(opsImageSelectionSummaryKey); phase == "routing" && summary != "" {
+			entry.ErrorMessage += " (" + summary + ")"
 		}
 		applyOpsLatencyFieldsFromContext(c, entry)
 		applyOpsUpstreamFieldsFromContext(c, entry)

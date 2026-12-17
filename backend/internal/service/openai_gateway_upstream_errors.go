@@ -560,6 +560,18 @@ func (s *OpenAIGatewayService) handleErrorResponse(
 	requestBody []byte,
 	requestedModel ...string,
 ) (*OpenAIForwardResult, error) {
+	return s.handleResponsesError(ctx, resp, c, account, requestBody, "", firstRequestedModel(requestedModel))
+}
+
+const (
+	ImageDriverUnavailableReason  GatewayFailureReason = "image_generation_driver_unavailable"
+	ImageDriverUnavailableMessage                      = "The upstream does not offer the Responses image driver. Use a single-group key with /v1/images/generations or /v1/images/edits, or contact the administrator."
+)
+
+func (s *OpenAIGatewayService) handleResponsesError(
+	ctx context.Context, resp *http.Response, c *gin.Context, account *Account,
+	requestBody []byte, imageDriver, reqModel string,
+) (*OpenAIForwardResult, error) {
 	body := s.readUpstreamErrorBody(resp)
 	body = s.redactAgentIdentitySensitiveBody(ctx, account, body)
 
@@ -636,7 +648,7 @@ func (s *OpenAIGatewayService) handleErrorResponse(
 			Message:            upstreamMsg,
 			Detail:             upstreamDetail,
 		})
-		s.handleOpenAIAccountUpstreamError(ctx, account, resp.StatusCode, resp.Header, body, requestedModel...)
+		s.handleOpenAIAccountUpstreamError(ctx, account, resp.StatusCode, resp.Header, body, reqModel)
 		return nil, newOpenAIUpstreamFailoverError(
 			resp.StatusCode,
 			resp.Header,
@@ -699,10 +711,6 @@ func (s *OpenAIGatewayService) handleErrorResponse(
 	}
 
 	// Handle upstream error (mark account status)
-	var reqModel string
-	if len(requestedModel) > 0 {
-		reqModel = strings.TrimSpace(requestedModel[0])
-	}
 	if reqModel == "" {
 		reqModel, _, _ = extractOpenAIRequestMetaFromBody(requestBody)
 		reqModel = canonicalOpenAIAccountSchedulingModel(account, reqModel)
@@ -724,16 +732,29 @@ func (s *OpenAIGatewayService) handleErrorResponse(
 		Message:            upstreamMsg,
 		Detail:             upstreamDetail,
 	})
+	driverRejected := imageDriver != "" && imageDriver == reqModel && resp.StatusCode == http.StatusNotFound &&
+		upstreamMsg == fmt.Sprintf("Model %q is not supported by any configured account in this group", imageDriver)
 	if shouldDisable {
-		return nil, &UpstreamFailoverError{
+		failure := &UpstreamFailoverError{
 			StatusCode:             resp.StatusCode,
 			ResponseBody:           body,
 			ResponseHeaders:        resp.Header.Clone(),
 			RetryableOnSameAccount: false,
 		}
+		if driverRejected {
+			failure.Reason = ImageDriverUnavailableReason
+		}
+		return nil, failure
 	}
 
 	MarkResponseCommitted(c)
+
+	if driverRejected {
+		c.JSON(http.StatusBadGateway, gin.H{"error": gin.H{
+			"type": "upstream_error", "code": ImageDriverUnavailableReason, "message": ImageDriverUnavailableMessage,
+		}})
+		return nil, fmt.Errorf("upstream image driver unavailable: %d", resp.StatusCode)
+	}
 
 	// 上游 400 是确定性的请求错误：同一份请求体换账号、重试多少次都会失败。归一成
 	// 502 upstream_error 会让下游网关把它当成可重试的上游故障反复重放（#5479 实测

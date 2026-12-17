@@ -903,6 +903,26 @@ func TestClassifyOpsLocalModelConfigurationRequiresMarkerAndReason(t *testing.T)
 	require.Equal(t, "upstream_http", source)
 }
 
+func TestImageGatewayRoutingDiagnostics(t *testing.T) {
+	setupOpsErrorLogTestQueue(t, 1)
+	ops := service.NewOpsService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	router := gin.New()
+	router.Use(OpsErrorLoggerMiddleware(ops))
+	router.POST("/v1/images/edits", func(ctx *gin.Context) {
+		markOpsRoutingCapacityLimited(ctx)
+		ctx.Set(opsImageSelectionSummaryKey, "pool=1, filtered: model_rate_limited=1")
+		ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": gin.H{"type": "api_error", "message": "No available compatible accounts"}})
+	})
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/v1/images/edits", nil))
+	require.Equal(t, 503, recorder.Code)
+	require.NotContains(t, recorder.Body.String(), "pool=")
+	job := <-opsErrorLogQueue
+	require.Equal(t, "routing", job.entry.ErrorPhase)
+	require.Contains(t, job.entry.ErrorMessage, "pool=1, filtered: model_rate_limited=1")
+	require.Nil(t, job.entry.UpstreamStatusCode)
+}
+
 func TestOpsErrorLoggerMiddleware_LocalModelConfigurationFields(t *testing.T) {
 	setupOpsErrorLogTestQueue(t, 1)
 	gin.SetMode(gin.TestMode)

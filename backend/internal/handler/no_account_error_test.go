@@ -111,6 +111,29 @@ func TestClassifyNoAccountError_EmptyModel_Falls503(t *testing.T) {
 	require.Empty(t, fd.calls)
 }
 
+func TestImageGatewayDriverFailure(t *testing.T) {
+	diag := &fakeDiagnoser{resp: service.ModelAvailabilityDiagnosis{HasAccountsInPool: true}}
+	cls := classifyNoAccountError(context.Background(), diag, &service.APIKey{GroupID: ptrInt64(42)}, "gpt-5.6-luna", "gpt-5.6-luna", service.PlatformOpenAI)
+	require.Equal(t, http.StatusNotFound, cls.Status)
+	require.Equal(t, "model_not_found", cls.ErrType)
+	require.Equal(t, `Model "gpt-5.6-luna" is not supported by any configured account in this group`, cls.Message)
+	for _, stream := range []bool{false, true} {
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		ctx.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+		failure := &service.UpstreamFailoverError{Reason: service.ImageDriverUnavailableReason, StatusCode: cls.Status, ResponseBody: []byte(fmt.Sprintf(`{"error":{"type":%q,"message":%q}}`, cls.ErrType, cls.Message))}
+		handler := &OpenAIGatewayHandler{}
+		handler.handleFailoverExhausted(ctx, failure, stream)
+		require.Contains(t, recorder.Body.String(), string(service.ImageDriverUnavailableReason))
+		require.NotContains(t, recorder.Body.String(), "gpt-5.6-luna")
+		if stream {
+			require.Contains(t, recorder.Body.String(), "event: response.failed")
+		} else {
+			require.Equal(t, 502, recorder.Code)
+		}
+	}
+}
+
 func TestClassifyNoAccountError_ModelNotSupported_Returns404(t *testing.T) {
 	c := newTestGinContextWithRequest()
 	fd := &fakeDiagnoser{resp: service.ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: false}}

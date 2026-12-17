@@ -6,6 +6,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -406,11 +407,20 @@ func noAvailableOpenAISelectionError(requestedModel string, compactBlocked bool,
 	if details != "" {
 		message += " (" + details + ")"
 	}
-	return openAINoAvailableSelectionError{message: message}
+	return openAINoAvailableSelectionError{message: message, summary: details}
 }
 
 type openAINoAvailableSelectionError struct {
 	message string
+	summary string
+}
+
+func OpenAISelectionSummary(err error) string {
+	var failure openAINoAvailableSelectionError
+	if errors.As(err, &failure) {
+		return failure.summary
+	}
+	return ""
 }
 
 func (e openAINoAvailableSelectionError) Error() string {
