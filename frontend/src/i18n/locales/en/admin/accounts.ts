@@ -1847,6 +1847,8 @@ export default {
         poolSubscriptionRemaining: 'Subscription remaining: {value}',
         poolEstimatedRemaining: 'Estimated remaining: {value}',
         poolRawQuota: '{amount} quota points',
+        poolWalletEstimate: 'Estimated upstream balance ≈ {amount}',
+        poolQuotaBasis: '{amount} points · default estimate: 500,000 points per unit',
         poolSiteUnits: '{amount} upstream units',
         poolBalanceJustUpdated: 'Updated just now',
         poolBalanceUpdatedMinutesAgo: 'Updated {minutes} minutes ago',

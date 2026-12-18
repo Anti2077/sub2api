@@ -601,6 +601,8 @@ export default {
         poolSubscriptionRemaining: '订阅剩余 {value}',
         poolEstimatedRemaining: '预估剩余 {value}',
         poolRawQuota: '{amount} 额度点',
+        poolWalletEstimate: '上游余额（估算）≈ {amount}',
+        poolQuotaBasis: '原始 {amount} 点 · 按默认 50 万点/单位估算',
         poolSiteUnits: '{amount} 上游单位',
         poolBalanceJustUpdated: '刚刚更新',
         poolBalanceUpdatedMinutesAgo: '{minutes} 分钟前更新',

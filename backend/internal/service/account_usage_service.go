@@ -226,6 +226,7 @@ type UsageInfo struct {
 	BalanceSource      string         `json:"balance_source,omitempty"`
 	BalanceScope       string         `json:"balance_scope,omitempty"`
 	BalanceUnit        string         `json:"balance_unit,omitempty"`
+	BalanceEstimate    *float64       `json:"balance_estimated_units,omitempty"`
 	BalanceUnlimited   bool           `json:"balance_unlimited,omitempty"`
 	FiveHour           *UsageProgress `json:"five_hour"`                      // 5小时窗口
 	SevenDay           *UsageProgress `json:"seven_day,omitempty"`            // 7天窗口

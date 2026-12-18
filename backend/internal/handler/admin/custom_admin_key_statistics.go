@@ -202,6 +202,9 @@ func scopedUsageDTO(u *service.UsageInfo, p adminaccess.Policy, a *service.Accou
 		out["balance_unit"] = u.BalanceUnit
 		out["balance_scope"] = u.BalanceScope
 		out["balance_unlimited"] = u.BalanceUnlimited
+		if u.BalanceEstimate != nil {
+			out["balance_estimated_units"] = u.BalanceEstimate
+		}
 		if u.Error != "" {
 			out["error"] = "Upstream balance refresh failed"
 		}

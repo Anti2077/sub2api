@@ -6,11 +6,14 @@
         <div class="h-3 w-24 animate-pulse rounded bg-gray-200 dark:bg-gray-700"></div>
       </div>
       <div v-else class="space-y-1">
-        <div v-if="poolBalanceText" class="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+        <div v-if="poolBalanceText" class="text-xs font-medium" :class="error || usageInfo?.error || poolQuotaEstimate ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'">
           {{ poolBalanceText }}
         </div>
         <div v-else-if="!error && !usageInfo?.error" class="text-xs text-gray-400">
           {{ t('admin.accounts.usageWindow.poolBalancePending') }}
+        </div>
+        <div v-if="poolQuotaEstimate" class="text-[10px] text-gray-500 dark:text-gray-400">
+          {{ t('admin.accounts.usageWindow.poolQuotaBasis', { amount: usageInfo?.balance }) }}
         </div>
         <time
           v-if="usageInfo?.updated_at"
@@ -1753,8 +1756,18 @@ const poolBalanceAgeLabel = computed(() => {
     : t('admin.accounts.usageWindow.poolBalanceUpdatedMinutesAgo', { minutes })
 })
 
+const poolQuotaEstimate = computed(() => {
+  const info = usageInfo.value
+  if (info?.balance_source !== 'newapi' || info.balance_scope !== 'account' || info.balance_unit !== 'quota' ||
+      info.balance_unlimited || !Number.isFinite(info.balance) || !Number.isFinite(info.balance_estimated_units)) return ''
+  return info.balance_estimated_units?.toFixed(2) ?? ''
+})
+
 const poolBalanceText = computed(() => {
   const info = usageInfo.value
+  if (poolQuotaEstimate.value) {
+    return t('admin.accounts.usageWindow.poolWalletEstimate', { amount: poolQuotaEstimate.value })
+  }
   if (info?.balance_unlimited && info.balance_scope === 'key') {
     return t('admin.accounts.usageWindow.poolKeyUnlimited')
   }

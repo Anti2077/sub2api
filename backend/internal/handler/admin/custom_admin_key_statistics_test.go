@@ -262,6 +262,11 @@ func TestScopedAdminPoolBalanceProjectionAndMetadata(t *testing.T) {
 	require.Equal(t, "newapi", out["balance_source"])
 	require.Equal(t, "key", out["balance_scope"])
 	require.Equal(t, "CNY", out["balance_unit"])
+	require.NotContains(t, out, "balance_estimated_units")
+	estimate := 1.942984
+	u.BalanceScope, u.BalanceUnit, u.BalanceEstimate = "account", "quota", &estimate
+	require.Equal(t, &estimate, scopedUsageDTO(u, p, a)["balance_estimated_units"])
+	u.BalanceScope, u.BalanceEstimate = "key", nil
 	u.Balance, u.BalanceUnlimited = nil, true
 	require.Equal(t, true, scopedUsageDTO(u, p, a)["balance_unlimited"])
 	u.BalanceScope = "SCOPE_SECRET"

@@ -6,16 +6,19 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
 
 type poolProtocolHTTP struct {
 	sub2APIBalanceHTTPStub
-	test    *testing.T
-	replies map[string]string
-	paths   []string
-	failure int
+	test        *testing.T
+	replies     map[string]string
+	paths       []string
+	failure     int
+	stallStatus bool
 }
 
 func (stub *poolProtocolHTTP) Do(req *http.Request, _ string, accountID int64, _ int) (*http.Response, error) {
@@ -30,6 +33,10 @@ func (stub *poolProtocolHTTP) Do(req *http.Request, _ string, accountID int64, _
 	if strings.HasSuffix(path, "/api/status") {
 		require.Empty(stub.test, req.Header.Get("Authorization"))
 		require.Empty(stub.test, req.Header.Get("X-Pool-Route"))
+		if stub.stallStatus {
+			<-req.Context().Done()
+			return nil, req.Context().Err()
+		}
 	} else {
 		require.Equal(stub.test, "Bearer test-key", req.Header.Get("Authorization"))
 	}
@@ -131,6 +138,63 @@ func TestPoolBalanceProtocols(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPoolBalanceNewAPIWalletDisplay(t *testing.T) {
+	const token = `/api/usage/token/`
+	const status = `/api/status`
+	const wallet = `{"data":{"object":"token_usage","total_available":42,"user_quota":{"total_available":971492}}}`
+	for _, tc := range []struct {
+		name, fields, unit string
+		amount             float64
+		estimate           bool
+	}{
+		{"missing", `{}`, "quota", 971492, true},
+		{"tokens", `{"quota_display_type":"TOKENS","quota_per_unit":500000}`, "quota", 971492, false},
+		{"legacy-raw", `{"display_in_currency":false}`, "quota", 971492, false},
+		{"bad-scale", `{"quota_display_type":"USD","quota_per_unit":0}`, "quota", 971492, false},
+		{"no-rate", `{"quota_display_type":"CUSTOM","quota_per_unit":500000}`, "quota", 971492, false},
+		{"custom", `{"quota_display_type":"CUSTOM","quota_per_unit":"250000","custom_currency_exchange_rate":"2.5"}`, "site", 9.71492, false},
+		{"wallet", `{"quota_display_type":"CUSTOM","quota_per_unit":500000,"custom_currency_exchange_rate":1}`, "site", 1.942984, false},
+		{"usd", `{"quota_display_type":"usd","quota_per_unit":500000}`, "USD", 1.942984, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := &poolProtocolHTTP{test: t, replies: map[string]string{token: wallet, status: `{"data":` + tc.fields + `}`}}
+			result, err := NewSub2APIBalanceFetcherService(upstream, nil).FetchBalance(context.Background(), poolBalanceAccount(42))
+			require.NoError(t, err)
+			info := poolBalanceUsage(sub2apiBalanceSnapshot{PoolBalance: result})
+			require.Equal(t, "account", info.BalanceScope)
+			require.Equal(t, tc.unit, info.BalanceUnit)
+			require.InDelta(t, tc.amount, *info.Balance, 1e-10)
+			require.Equal(t, tc.estimate, info.BalanceEstimate != nil)
+		})
+	}
+}
+
+func TestPoolBalanceNewAPIStatusTimeoutAndStaleWallet(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		upstream := &poolProtocolHTTP{test: t, stallStatus: true, replies: map[string]string{
+			"/api/usage/token/": `{"data":{"object":"token_usage","user_quota":{"total_available":971492}}}`,
+		}}
+		account := poolBalanceAccount(42)
+		svc := &AccountUsageService{accountRepo: newPoolBalanceRepo(account)}
+		svc.SetSub2APIBalanceFetcher(NewSub2APIBalanceFetcherService(upstream, nil))
+		start := time.Now()
+		first, err := svc.GetUsage(context.Background(), account.ID, true)
+		require.NoError(t, err)
+		require.Empty(t, first.Error)
+		require.Equal(t, newAPIStatusTimeout, time.Since(start))
+		require.Equal(t, 971492.0, *first.Balance)
+		require.Equal(t, "quota", first.BalanceUnit)
+		require.Equal(t, 1.942984, *first.BalanceEstimate)
+		upstream.failure = http.StatusServiceUnavailable
+		time.Sleep(time.Minute)
+		stale, err := svc.GetUsage(context.Background(), account.ID, true)
+		require.NoError(t, err)
+		require.NotEmpty(t, stale.Error)
+		require.Equal(t, first.UpdatedAt, stale.UpdatedAt)
+		require.Equal(t, first.BalanceEstimate, stale.BalanceEstimate)
+	})
 }
 
 func TestPoolBalanceRejectsErrors(t *testing.T) {

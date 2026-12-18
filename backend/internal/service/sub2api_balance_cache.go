@@ -70,6 +70,10 @@ func poolBalanceUsage(snapshot sub2apiBalanceSnapshot) *UsageInfo {
 		Balance: snapshot.Balance, UpdatedAt: snapshot.UpdatedAt,
 		BalanceScope: snapshot.Scope, BalanceUnit: snapshot.Unit, BalanceUnlimited: snapshot.Unlimited,
 	}
+	if snapshot.Source == poolSourceNewAPI && snapshot.Scope == "account" && snapshot.Unit == "quota" && snapshot.Balance != nil && !snapshot.RawQuotaOnly && !snapshot.Unlimited {
+		estimate := *snapshot.Balance / newAPIDefaultQuotaPerUnit
+		info.BalanceEstimate = &estimate
+	}
 	if snapshot.Failed {
 		// Never persist or return transport errors that may contain credentials.
 		info.Error = "Upstream balance refresh failed"

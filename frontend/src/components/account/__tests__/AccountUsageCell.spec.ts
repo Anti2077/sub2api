@@ -2601,6 +2601,28 @@ describe('pool balance cache age', () => {
     wrapper.unmount()
   })
 
+  it.each([
+    [{ balance: 971492, balance_estimated_units: 1.942984 }, '1.94'],
+    [{ balance: 0, balance_estimated_units: 0 }, '0.00']
+  ] as const)('labels a cached New API wallet estimate and preserves points and refresh errors: %o', async (snapshot, expected) => {
+    getUsage.mockResolvedValueOnce({
+      source: 'cache', balance_source: 'newapi', balance_scope: 'account', balance_unit: 'quota',
+      updated_at: '2026-12-18T02:20:04Z', error: 'Upstream balance refresh failed', ...snapshot
+    })
+    const wrapper = mount(AccountUsageCell, {
+      props: { account: makeAccount({ id: 99405, platform: 'minimax', type: 'apikey', credentials: { pool_mode: true } }) },
+      global: { stubs: { UsageProgressBar: true, AccountQuotaInfo: true } }
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain(`poolWalletEstimate:${expected}`)
+    expect(wrapper.text()).toContain(`poolQuotaBasis:${snapshot.balance}`)
+    expect(wrapper.text()).toContain('poolBalanceRefreshFailed')
+    expect(wrapper.get('time').attributes('datetime')).toBe('2026-12-18T02:20:04Z')
+    expect(wrapper.text()).not.toContain('$')
+    expect(wrapper.text()).not.toContain('¥')
+    wrapper.unmount()
+  })
+
   it('shows the successful snapshot age, advances it, and retains it on a failed refresh', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
     vi.setSystemTime(new Date('2026-12-02T10:00:00Z'))

@@ -20,6 +20,8 @@ import (
 const (
 	sub2apiBalanceRequestTimeout = 15 * time.Second
 	sub2apiBalanceMaxBodyBytes   = 256 * 1024
+	newAPIStatusTimeout          = 3 * time.Second
+	newAPIDefaultQuotaPerUnit    = 500_000
 )
 
 type Sub2APIBalanceFetcherService struct {
@@ -41,11 +43,12 @@ const (
 var errPoolUnsupported = errors.New("unsupported upstream balance protocol")
 
 type PoolBalance struct {
-	Balance   *float64 `json:"balance,omitempty"`
-	Source    string   `json:"balance_source,omitempty"`
-	Scope     string   `json:"balance_scope,omitempty"`
-	Unit      string   `json:"balance_unit,omitempty"`
-	Unlimited bool     `json:"balance_unlimited,omitempty"`
+	Balance      *float64 `json:"balance,omitempty"`
+	Source       string   `json:"balance_source,omitempty"`
+	Scope        string   `json:"balance_scope,omitempty"`
+	Unit         string   `json:"balance_unit,omitempty"`
+	Unlimited    bool     `json:"balance_unlimited,omitempty"`
+	RawQuotaOnly bool     `json:"raw_quota_only,omitempty"`
 }
 
 func (usage *UsageInfo) IsKnownPoolBalance() bool {
@@ -243,26 +246,46 @@ func (probe *poolProbe) newAPI(ctx context.Context) (PoolBalance, error) {
 	}
 	var status struct {
 		Data struct {
-			PerUnit  float64 `json:"quota_per_unit"`
-			Display  string  `json:"quota_display_type"`
-			Currency *bool   `json:"display_in_currency"`
-			Exchange float64 `json:"usd_exchange_rate"`
+			PerUnit        json.RawMessage `json:"quota_per_unit"`
+			Display        string          `json:"quota_display_type"`
+			Currency       *bool           `json:"display_in_currency"`
+			Exchange       json.RawMessage `json:"usd_exchange_rate"`
+			CustomExchange json.RawMessage `json:"custom_currency_exchange_rate"`
 		} `json:"data"`
 	}
+	budget := newAPIStatusTimeout
+	if deadline, ok := ctx.Deadline(); ok {
+		budget = min(budget, time.Until(deadline)/2)
+	}
+	statusCtx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
 	unit := "quota"
-	if err := probe.get(ctx, probe.endpoint("/api/status"), false, &status); err == nil && status.Data.PerUnit > 0 {
+	previous := readPoolBalanceSnapshot(probe.account)
+	rawOnly := previous.Source == poolSourceNewAPI && (previous.RawQuotaOnly || (previous.Unit != "" && previous.Unit != "quota"))
+	if err := probe.get(statusCtx, probe.endpoint("/api/status"), false, &status); err == nil {
 		meta := status.Data
-		switch {
-		case meta.Display == "CNY" && meta.Exchange > 0:
-			amount, unit = amount/meta.PerUnit*meta.Exchange, "CNY"
-		case meta.Display == "USD" || (meta.Display == "" && meta.Currency != nil && *meta.Currency):
-			amount, unit = amount/meta.PerUnit, "USD"
+		display := strings.ToUpper(strings.TrimSpace(meta.Display))
+		perUnit, valid := parseSub2APIBalanceNumber(meta.PerUnit)
+		if valid && perUnit > 0 {
+			switch {
+			case display == "CNY":
+				if rate, ok := parseSub2APIBalanceNumber(meta.Exchange); ok && rate > 0 {
+					amount, unit = amount/perUnit*rate, "CNY"
+				}
+			case display == "CUSTOM":
+				if rate, ok := parseSub2APIBalanceNumber(meta.CustomExchange); ok && rate > 0 {
+					amount, unit = amount/perUnit*rate, "site"
+				}
+			case display == "USD" || (display == "" && meta.Currency != nil && *meta.Currency):
+				amount, unit = amount/perUnit, "USD"
+			}
 		}
+		rawOnly = unit == "quota" && (rawOnly || display != "" || meta.Currency != nil || len(meta.PerUnit) > 0)
 	}
 	if ctx.Err() != nil || math.IsInf(amount, 0) || math.IsNaN(amount) {
 		return PoolBalance{}, errors.New("invalid New API quota conversion")
 	}
-	return PoolBalance{Balance: &amount, Source: poolSourceNewAPI, Scope: scope, Unit: unit}, nil
+	return PoolBalance{Balance: &amount, Source: poolSourceNewAPI, Scope: scope, Unit: unit, RawQuotaOnly: rawOnly}, nil
 }
 
 func (probe *poolProbe) billing(ctx context.Context, source string) (PoolBalance, error) {

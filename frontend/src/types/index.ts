@@ -1547,6 +1547,7 @@ export interface AccountUsageInfo {
   balance_source?: string
   balance_scope?: 'account' | 'key' | 'subscription' | 'estimate'
   balance_unit?: 'USD' | 'CNY' | 'quota' | 'site'
+  balance_estimated_units?: number
   balance_unlimited?: boolean
   five_hour: UsageProgress | null
   seven_day: UsageProgress | null
