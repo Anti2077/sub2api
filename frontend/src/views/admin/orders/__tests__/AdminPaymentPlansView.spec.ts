@@ -3,6 +3,7 @@ import { createPinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import AdminPaymentPlansView from '../AdminPaymentPlansView.vue'
+import { adminPaymentAPI } from '@/api/admin/payment'
 
 const { getPlans, getConfig, getGroups } = vi.hoisted(() => ({
   getPlans: vi.fn(),
@@ -12,6 +13,8 @@ const { getPlans, getConfig, getGroups } = vi.hoisted(() => ({
 
 vi.mock('@/api/admin/payment', () => ({
   adminPaymentAPI: {
+    updatePlan: vi.fn(),
+    deletePlan: vi.fn(),
     getPlans,
     getConfig,
   },
@@ -41,6 +44,7 @@ const DataTableStub = {
     <div>
       <div v-for="row in data" :key="row.id">
         <slot name="cell-price" :value="row.price" :row="row" />
+        <slot name="cell-actions" :row="row" />
       </div>
     </div>
   `,
@@ -75,11 +79,38 @@ describe('AdminPaymentPlansView', () => {
           validity_days: 30,
           validity_unit: 'day',
           sort_order: 0,
-          for_sale: true,
+          for_sale: false,
           features: [],
         },
       ],
     })
+  })
+
+  it('keeps a failed listing change open, supports retry and never deletes on cancel', async () => {
+    const update = vi.mocked(adminPaymentAPI.updatePlan)
+    update.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mount(AdminPaymentPlansView, { global: { plugins: [createPinia()], stubs: {
+      AppLayout: { template: '<slot />' }, DataTable: DataTableStub, Icon: true, PlanEditDialog: true,
+      RowActions: { template: '<div data-options><slot /></div>' },
+      ConfirmDialog: { props: ['show', 'busy'], template: `<section v-if="show" data-dialog><slot /><button data-yes :disabled="busy" @click="$emit('confirm')" /><button data-no @click="$emit('cancel')" /></section>` }
+    } } })
+    await flushPromises()
+    await wrapper.get('select').setValue('off')
+    expect(wrapper.findAll('[data-options]')).toHaveLength(1)
+    await wrapper.get('[data-options] button').trigger('click')
+    expect(wrapper.get('[data-dialog]').text()).toContain('Legacy plan')
+    expect(update).not.toHaveBeenCalled()
+    await wrapper.get('[data-yes]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    await wrapper.get('[data-yes]').trigger('click')
+    await flushPromises()
+    expect(update).toHaveBeenLastCalledWith(2, { for_sale: true })
+    expect(wrapper.find('[data-dialog]').exists()).toBe(false)
+    await wrapper.findAll('[data-options] button')[1].trigger('click')
+    await wrapper.get('[data-no]').trigger('click')
+    expect(adminPaymentAPI.deletePlan).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('uses the configured currency symbol and keeps legacy prices in USD', async () => {

@@ -1,12 +1,13 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
-      <div v-if="loading" class="flex items-center justify-center py-16">
+      <div v-if="loading" role="status" :aria-label="t('common.loading')" class="flex items-center justify-center py-16">
         <div class="h-8 w-8 animate-spin rounded-full border-b-2 border-primary-600"></div>
       </div>
 
+      <RecoveryNotice v-else-if="loadFailed" :message="t('admin.riskControl.loadFailed')" retryable @retry="loadAll" />
       <template v-else>
-        <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div class="risk-command tide-enter flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h1 class="text-2xl font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.title') }}</h1>
             <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.description') }}</p>
@@ -23,9 +24,14 @@
           </div>
         </div>
 
-        <p class="text-sm text-gray-600 dark:text-gray-300" data-test="active-audit-engine">
-          {{ t('admin.riskControl.activeEngine', { engine: engineLabel(status?.engine ?? savedEngine) }) }}
-        </p>
+        <div class="risk-feed" data-test="active-audit-engine">
+          <strong>{{ t('admin.riskControl.activeEngine', { engine: engineLabel(status?.engine ?? savedEngine) }) }}</strong>
+          <span>{{ t('admin.workbench.riskInterval') }}</span>
+          <span v-if="updatedAt" :key="updatedAt" class="stamp tide-number" :class="{ stale: statusFailed }">
+            {{ t('admin.workbench.synced', { time: updatedAt }) }}
+          </span>
+        </div>
+        <RecoveryNotice v-if="statusFailed" :message="t('admin.workbench.lastSnapshot')" retryable :busy="statusLoading" @retry="loadStatus(false)" />
         <p v-if="status?.enabled && status.risk_control_enabled && status.mode !== 'off' && status.pre_block_api_key_available_count === 0" class="text-sm text-amber-700 dark:text-amber-300" role="status">
           {{ t('admin.riskControl.engineUnavailable') }}
         </p>
@@ -244,10 +250,13 @@
                 <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('admin.riskControl.records') }}</h2>
                 <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.recordsHint') }}</p>
               </div>
-              <button type="button" class="btn btn-secondary inline-flex items-center gap-2" :disabled="logsLoading" @click="loadLogs">
+              <div class="flex flex-wrap gap-2">
+              <button v-if="hasFilters" type="button" class="btn btn-secondary" @click="resetLogFilters">{{ t('admin.workbench.reset') }}</button>
+              <button type="button" class="btn btn-secondary inline-flex items-center gap-2" :disabled="logsLoading" @click="reloadLogsFromFirstPage">
                 <Icon name="refresh" size="sm" :class="logsLoading ? 'animate-spin' : ''" />
                 {{ t('admin.riskControl.refresh') }}
               </button>
+              </div>
             </div>
 
             <div class="flex flex-col gap-2 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2 dark:border-dark-700 dark:bg-dark-900/30 sm:flex-row sm:items-center sm:justify-between">
@@ -302,7 +311,7 @@
               <Select v-model="filters.result" :options="resultOptions" @change="reloadLogsFromFirstPage" />
               <Select v-model="filters.group_id" :options="groupFilterOptions" @change="reloadLogsFromFirstPage" />
               <Select v-model="filters.endpoint" :options="endpointOptions" @change="reloadLogsFromFirstPage" />
-              <input v-model.trim="filters.search" type="search" class="input" :placeholder="t('admin.riskControl.filters.search')" @keyup.enter="reloadLogsFromFirstPage" />
+              <input v-model.trim="filters.search" type="search" class="input" :aria-label="t('admin.riskControl.filters.search')" :placeholder="t('admin.riskControl.filters.search')" @keyup.enter="reloadLogsFromFirstPage" @search="reloadLogsFromFirstPage" />
               <input v-model="filters.from" type="datetime-local" class="input" :title="t('admin.riskControl.filters.from')" @change="reloadLogsFromFirstPage" />
               <input v-model="filters.to" type="datetime-local" class="input" :title="t('admin.riskControl.filters.to')" @change="reloadLogsFromFirstPage" />
             </div>
@@ -327,6 +336,9 @@
               <tbody class="divide-y divide-gray-100 bg-white dark:divide-dark-800 dark:bg-dark-800">
                 <tr v-if="logsLoading">
                   <td colspan="10" class="px-5 py-12 text-center text-sm text-gray-500 dark:text-gray-400">{{ t('common.loading') }}</td>
+                </tr>
+                <tr v-else-if="logsFailed || invalidRange">
+                  <td colspan="10" class="p-4"><RecoveryNotice :message="t(invalidRange ? 'admin.workbench.invalidWindow' : 'admin.riskControl.logsFailed')" :retryable="!invalidRange" @retry="loadLogs" /></td>
                 </tr>
                 <tr v-else-if="logs.length === 0">
                   <td colspan="10" class="px-5 py-12 text-center text-sm text-gray-500 dark:text-gray-400">{{ t('admin.riskControl.emptyLogs') }}</td>
@@ -367,7 +379,7 @@
                         type="button"
                         class="mt-2 inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-emerald-900/60 dark:bg-emerald-900/20 dark:text-emerald-300 dark:hover:bg-emerald-900/30"
                         :disabled="unbanningUserID === row.user_id"
-                        @click="unbanUser(row)"
+                        @click="unbanTarget = row"
                       >
                         <Icon name="checkCircle" size="xs" :class="unbanningUserID === row.user_id ? 'animate-spin' : ''" />
                         {{ unbanningUserID === row.user_id ? t('common.processing') : t('admin.riskControl.unbanUser') }}
@@ -397,7 +409,7 @@
           </div>
 
           <Pagination
-            v-if="pagination.total > 0"
+            v-if="!logsFailed && !invalidRange && pagination.total > 0"
             :page="pagination.page"
             :total="pagination.total"
             :page-size="pagination.page_size"
@@ -407,12 +419,16 @@
         </div>
       </template>
 
-      <BaseDialog :show="settingsOpen" :title="t('admin.riskControl.settingsTitle')" width="extra-wide" @close="settingsOpen = false">
+      <ConfirmDialog :show="!!unbanTarget" :title="t('admin.riskControl.unbanUser')" :busy="unbanningUserID !== null"
+        :message="t('admin.workbench.unbanTarget', { id: unbanTarget?.user_id })" :confirm-text="t('admin.riskControl.unbanUser')"
+        @cancel="unbanTarget = null" @confirm="unbanTarget && unbanUser(unbanTarget)" />
+      <BaseDialog :show="settingsOpen" :title="t('admin.riskControl.settingsTitle')" width="extra-wide" @close="!saving && (settingsOpen = false)">
         <div class="space-y-6">
           <div class="flex gap-2 overflow-x-auto border-b border-gray-100 pb-3 dark:border-dark-700">
             <button
               v-for="tab in settingsTabs"
               :key="tab.id"
+              :aria-pressed="activeSettingsTab === tab.id"
               type="button"
               class="inline-flex whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium transition-colors"
               :class="activeSettingsTab === tab.id ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' : 'text-gray-500 hover:bg-gray-50 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-dark-700 dark:hover:text-white'"
@@ -1101,8 +1117,9 @@
         </div>
 
         <template #footer>
-          <div class="flex justify-end gap-2">
-            <button type="button" class="btn btn-secondary" @click="settingsOpen = false">{{ t('common.cancel') }}</button>
+          <div class="flex flex-wrap items-center justify-end gap-2">
+            <RecoveryNotice v-if="saveFailed" :message="t('admin.workbench.savedDraft')" />
+            <button type="button" class="btn btn-secondary" :disabled="saving" @click="settingsOpen = false">{{ t('common.cancel') }}</button>
             <button type="button" class="btn btn-primary inline-flex items-center gap-2" :disabled="saving" @click="saveConfig">
               <Icon v-if="saving" name="refresh" size="sm" class="animate-spin" />
               <Icon v-else name="check" size="sm" />
@@ -1184,6 +1201,8 @@
 import { computed, onMounted, onUnmounted, reactive, ref, toRaw } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import RecoveryNotice from '@/components/admin/RecoveryNotice.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
 import Select from '@/components/common/Select.vue'
@@ -1266,6 +1285,14 @@ const appStore = useAppStore()
 const defaultBlockMessage = () => t('admin.riskControl.defaultBlockMessage')
 
 const loading = ref(true)
+const loadFailed = ref(false)
+const saveFailed = ref(false)
+const statusFailed = ref(false)
+const updatedAt = ref('')
+const logsFailed = ref(false)
+const unbanTarget = ref<ContentModerationLog | null>(null)
+let logsRevision = 0
+let statusRevision = 0
 const saving = ref(false)
 const logsLoading = ref(false)
 const statusLoading = ref(false)
@@ -1387,14 +1414,21 @@ const pagination = reactive({
   pages: 1,
 })
 
-const filters = reactive({
+const emptyFilters = {
   result: '',
   group_id: 0,
   endpoint: '',
   search: '',
   from: '',
   to: '',
-})
+}
+const filters = reactive({ ...emptyFilters })
+const hasFilters = computed(() => Object.values(filters).some(Boolean))
+const invalidRange = computed(() => Boolean(filters.from && filters.to && filters.from >= filters.to))
+function resetLogFilters() {
+  Object.assign(filters, emptyFilters)
+  reloadLogsFromFirstPage()
+}
 
 const settingsTabs = computed<Array<{ id: SettingsTab; label: string }>>(() => [
   { id: 'basic', label: t('admin.riskControl.tabs.basic') },
@@ -1885,6 +1919,7 @@ function applyConfig(config: ContentModerationConfig) {
 
 async function loadAll() {
   loading.value = true
+  loadFailed.value = false
   try {
     const [config, groupItems, runtimeStatus, proxyItems] = await Promise.all([
       adminAPI.riskControl.getConfig(),
@@ -1896,6 +1931,8 @@ async function loadAll() {
     applyConfig(config)
     groups.value = groupItems
     status.value = runtimeStatus
+    updatedAt.value = new Date().toLocaleTimeString()
+    statusFailed.value = false
     proxies.value = proxyItems
     if ((runtimeStatus.engine ?? 'openai') === configForm.engine && Array.isArray(runtimeStatus.api_key_statuses)) {
       configForm.api_key_statuses = [...runtimeStatus.api_key_statuses]
@@ -1903,6 +1940,7 @@ async function loadAll() {
     }
     await loadLogs()
   } catch (err: unknown) {
+    loadFailed.value = true
     appStore.showError(extractApiErrorMessage(err, t('admin.riskControl.loadFailed')))
   } finally {
     loading.value = false
@@ -1910,24 +1948,32 @@ async function loadAll() {
 }
 
 async function loadStatus(silent = true) {
+  const revision = ++statusRevision
   statusLoading.value = true
   try {
     const runtimeStatus = await adminAPI.riskControl.getStatus()
+    if (revision !== statusRevision) return
+    statusFailed.value = false
+    updatedAt.value = new Date().toLocaleTimeString()
     status.value = runtimeStatus
     if ((runtimeStatus.engine ?? 'openai') === configForm.engine && Array.isArray(runtimeStatus.api_key_statuses)) {
       configForm.api_key_statuses = [...runtimeStatus.api_key_statuses]
       prunePendingDeleteAPIKeyHashes()
     }
   } catch (err: unknown) {
+    if (revision !== statusRevision) return
+    statusFailed.value = true
     if (!silent) {
       appStore.showError(extractApiErrorMessage(err, t('admin.riskControl.statusFailed')))
     }
   } finally {
-    statusLoading.value = false
+    if (revision === statusRevision) statusLoading.value = false
   }
 }
 
 async function saveConfig() {
+  if (saving.value || loading.value || loadFailed.value) return
+  saveFailed.value = false
   saving.value = true
   try {
     const modelFilterPayload = buildModelFilterPayload()
@@ -1990,6 +2036,7 @@ async function saveConfig() {
     appStore.showSuccess(t('admin.riskControl.saved'))
     await Promise.all([loadStatus(true), loadLogs()])
   } catch (err: unknown) {
+    saveFailed.value = true
     appStore.showError(extractApiErrorMessage(err, t('admin.riskControl.saveFailed')))
   } finally {
     saving.value = false
@@ -1997,6 +2044,12 @@ async function saveConfig() {
 }
 
 async function loadLogs() {
+  const revision = ++logsRevision
+  logsFailed.value = false
+  if (invalidRange.value) {
+    logsLoading.value = false
+    return
+  }
   logsLoading.value = true
   try {
     const params = {
@@ -2010,15 +2063,18 @@ async function loadLogs() {
       to: normalizeDateTimeLocal(filters.to),
     }
     const result = await adminAPI.riskControl.listLogs(params)
+    if (revision !== logsRevision) return
     logs.value = result.items
     pagination.total = result.total
     pagination.page = result.page
     pagination.page_size = result.page_size
     pagination.pages = result.pages
   } catch (err: unknown) {
+    if (revision !== logsRevision) return
+    logsFailed.value = true
     appStore.showError(extractApiErrorMessage(err, t('admin.riskControl.logsFailed')))
   } finally {
-    logsLoading.value = false
+    if (revision === logsRevision) logsLoading.value = false
   }
 }
 
@@ -2043,6 +2099,7 @@ async function unbanUser(row: ContentModerationLog) {
   unbanningUserID.value = row.user_id
   try {
     const result = await adminAPI.riskControl.unbanUser(row.user_id)
+    unbanTarget.value = null
     logs.value = logs.value.map((item) => {
       if (item.user_id !== row.user_id) return item
       return { ...item, user_status: result.status }
@@ -2515,14 +2572,29 @@ function formatNumber(value: number): string {
 onMounted(() => {
   void loadAll()
   statusTimer = window.setInterval(() => {
-    void loadStatus(true)
+    if (!document.hidden && !loading.value && !loadFailed.value && !saving.value && !statusLoading.value) void loadStatus(true)
   }, 15000)
 })
 
 onUnmounted(() => {
+  logsRevision++
+  statusRevision++
   if (statusTimer !== null) {
     window.clearInterval(statusTimer)
     statusTimer = null
   }
 })
 </script>
+
+<style scoped>
+.risk-command { padding: var(--panel-space); border-radius: var(--panel-radius); background: var(--panel); border: 1px solid var(--line); box-shadow: var(--panel-shadow); }
+.risk-feed { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; color: var(--muted); font-size: .82rem; }
+.risk-feed strong { color: var(--ink); }
+.stamp { margin-inline-start: auto; display: inline-flex; gap: .5rem; align-items: center; }
+.stamp::before { content: ''; width: .5rem; height: .5rem; background: var(--link); border-radius: 50%; }
+.stamp.stale::before { background: #d69a48; }
+@media (prefers-reduced-motion: no-preference) {
+  .stamp:not(.stale)::before { animation: sample-ring 1.4s ease-out; }
+  @keyframes sample-ring { from { box-shadow: 0 0 0 0 #68afd5a0; } to { box-shadow: 0 0 0 .6rem #68afd500; } }
+}
+</style>

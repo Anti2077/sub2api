@@ -20,7 +20,6 @@ const cards = ['unused', 'active', 'expired'].map((status, i) => ({
 const render = () => mount(CardsView, { global: { stubs: {
   AppLayout: { template: '<slot />' },
   RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
-  RedeemView: { emits: ['redeemed'], template: '<button data-testid="redeem-done" @click="$emit(\'redeemed\')">Redeem</button>' },
   ConfirmDialog: { props: ['show'], emits: ['confirm', 'cancel'], template: '<div v-if="show" role="dialog"><slot /><button data-testid="confirm" @click="$emit(\'confirm\')">Confirm</button></div>' }
 } } })
 
@@ -33,6 +32,43 @@ beforeEach(() => {
 })
 
 describe('CardsView', () => {
+  it('only counts active token cards and loads the ledger on demand', async () => {
+    const page = render()
+    await flushPromises()
+    expect(page.get('.token-balance strong').text()).toBe('2,500')
+    expect(page.findAll('.reward-switch a').map(link => link.attributes('href'))).toEqual([
+      '/cards?tab=bag', '/incentives',
+    ])
+    expect(api.records).not.toHaveBeenCalled()
+    route.query.tab = 'records'
+    await flushPromises()
+    expect(api.records).toHaveBeenCalledTimes(1)
+    expect(api.cards).toHaveBeenCalledTimes(1)
+    page.unmount()
+  })
+
+  it('does not show an empty bag on failure and retries only the bag', async () => {
+    api.cards.mockRejectedValueOnce(new Error('offline'))
+    const page = render()
+    await flushPromises()
+    expect(page.text()).not.toContain('rewards.bagWaiting')
+    await page.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(page.findAll('.reward-ticket')).toHaveLength(3)
+    expect(api.records).not.toHaveBeenCalled()
+    page.unmount()
+  })
+
+  it('keeps the empty bag focused on claiming benefits', async () => {
+    api.cards.mockResolvedValueOnce([])
+    const page = render()
+    await flushPromises()
+    expect(page.get('.rw-empty a').attributes('href')).toBe('/incentives')
+    expect(page.text()).not.toContain('rewards.redeemAction')
+    expect(api.records).not.toHaveBeenCalled()
+    page.unmount()
+  })
+
   it('shows group, rate and duration before activating a group-rate card', async () => {
     api.cards.mockResolvedValue([{ ...cards[0], template: { ...cards[0].template, kind: 'group_rate', model: '', group_ids: [12, 34], rate: 0.25 } }])
     const page = render()
@@ -74,17 +110,15 @@ describe('CardsView', () => {
     page.unmount()
   })
 
-  it('follows query navigation and refreshes the bag after redemption', async () => {
+  it('loads fresh cards on return from the ledger', async () => {
     const page = render()
     await flushPromises()
-    route.query.tab = 'redeem'
-    await flushPromises()
-    await page.get('[data-testid="redeem-done"]').trigger('click')
-    await flushPromises()
-    expect(api.cards).toHaveBeenCalledTimes(2)
     route.query.tab = 'records'
     await flushPromises()
     expect(page.find('.cards-records').exists()).toBe(true)
+    route.query.tab = 'bag'
+    await flushPromises()
+    expect(api.cards).toHaveBeenCalledTimes(2)
     page.unmount()
   })
 })

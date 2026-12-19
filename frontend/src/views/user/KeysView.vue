@@ -1,35 +1,88 @@
 <template>
   <AppLayout>
-    <TablePageLayout>
+    <TablePageLayout v-tide-results="loading || listFailed ? null : apiKeys" class="key-page">
       <template #filters>
-        <div class="flex flex-col gap-3">
-          <div class="flex flex-wrap items-center gap-3">
-            <SearchInput
-              v-model="filterSearch"
-              :placeholder="t('keys.searchPlaceholder')"
-              class="w-full sm:w-64"
-              @search="onFilterChange"
-            />
+        <AccessDeck :title="t('keys.title')" :count="loading || listFailed ? '—' : pagination.total" :busy="loading">
+          <template #actions>
+            <button @click="showCreateModal = true" class="btn btn-primary mr-auto" data-tour="keys-create-btn">
+              <Icon name="plus" size="md" class="mr-2" />
+              {{ t('keys.createKey') }}
+            </button>
+            <button
+              @click="loadApiKeys"
+              :disabled="loading"
+              class="btn btn-secondary"
+              :aria-label="t('common.refresh')"
+              :title="t('common.refresh')"
+            >
+              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
+            </button>
+            <div class="relative" ref="columnDropdownRef" @keydown.esc.stop="closeColumns">
+              <button
+                ref="columnTrigger"
+                :aria-label="t('keys.columnSettings')"
+                :aria-expanded="showColumnDropdown"
+                @click="showColumnDropdown = !showColumnDropdown"
+                class="btn btn-secondary px-2 md:px-3"
+                :title="t('keys.columnSettings')"
+              >
+                <svg class="h-4 w-4 md:mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 4.5v15m6-15v15m-10.875 0h15.75c.621 0 1.125-.504 1.125-1.125V5.625c0-.621-.504-1.125-1.125-1.125H4.125C3.504 4.5 3 5.004 3 5.625v12.75c0 .621.504 1.125 1.125 1.125z" />
+                </svg>
+                <span class="hidden md:inline">{{ t('keys.columnSettings') }}</span>
+              </button>
+              <div
+                v-if="showColumnDropdown"
+                class="column-list absolute right-0 top-full z-50 mt-2 w-48 overflow-y-auto py-1"
+              >
+                <button
+                  v-for="col in toggleableColumns"
+                  :key="col.key"
+                  :aria-pressed="isColumnVisible(col.key)"
+                  @click="toggleColumn(col.key)"
+                  class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
+                >
+                  <span>{{ col.label }}</span>
+                  <Icon
+                    v-if="isColumnVisible(col.key)"
+                    name="check"
+                    size="sm"
+                    class="text-primary-500"
+                    :stroke-width="2"
+                  />
+                </button>
+              </div>
+            </div>
+          </template>
+          <div class="key-filters">
+            <label class="col-span-2 min-w-0 sm:col-span-1">
+              <span class="sr-only">{{ t('keys.searchPlaceholder') }}</span>
+              <SearchInput v-model="filterSearch" :placeholder="t('keys.searchPlaceholder')" @search="onFilterChange" />
+            </label>
             <Select
               :model-value="filterGroupId"
-              class="w-40"
+              :aria-label="t('keys.groupLabel')"
               :options="groupFilterOptions"
               @update:model-value="onGroupFilterChange"
             />
             <Select
               :model-value="filterStatus"
-              class="w-40"
+              :aria-label="t('common.status')"
               :options="statusFilterOptions"
               @update:model-value="onStatusFilterChange"
             />
+            <button v-if="hasFilters" type="button" class="btn btn-secondary col-span-2 sm:col-span-1" @click="clearFilters">
+              {{ t('common.reset') }}
+            </button>
           </div>
           <EndpointPopover
             v-if="publicSettings?.api_base_url || (publicSettings?.custom_endpoints?.length ?? 0) > 0"
             :api-base-url="publicSettings?.api_base_url || ''"
             :custom-endpoints="publicSettings?.custom_endpoints || []"
           />
-          <div v-if="selectedIds.length" class="flex flex-wrap items-center gap-3 text-sm">
-            <span class="text-gray-600 dark:text-gray-300">
+          <p v-if="listFailed" class="text-sm text-red-700 dark:text-red-300" role="alert">{{ t('keys.failedToLoad') }}</p>
+          <div v-if="selectedIds.length" class="selection-strip flex flex-wrap items-center gap-2 text-sm">
+            <span role="status" class="tide-number mr-auto">
               {{ t('keys.bulkEdit.selectedCount', { count: selectedIds.length }) }}
             </span>
             <button
@@ -44,56 +97,7 @@
               {{ t('keys.bulkEdit.clearSelection') }}
             </button>
           </div>
-        </div>
-      </template>
-
-      <template #actions>
-        <div class="flex justify-end gap-3">
-          <button
-            @click="loadApiKeys"
-            :disabled="loading"
-            class="btn btn-secondary"
-            :title="t('common.refresh')"
-          >
-            <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-          </button>
-          <div class="relative" ref="columnDropdownRef">
-            <button
-              @click="showColumnDropdown = !showColumnDropdown"
-              class="btn btn-secondary px-2 md:px-3"
-              :title="t('keys.columnSettings')"
-            >
-              <svg class="h-4 w-4 md:mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M9 4.5v15m6-15v15m-10.875 0h15.75c.621 0 1.125-.504 1.125-1.125V5.625c0-.621-.504-1.125-1.125-1.125H4.125C3.504 4.5 3 5.004 3 5.625v12.75c0 .621.504 1.125 1.125 1.125z" />
-              </svg>
-              <span class="hidden md:inline">{{ t('keys.columnSettings') }}</span>
-            </button>
-            <div
-              v-if="showColumnDropdown"
-              class="absolute right-0 top-full z-50 mt-1 max-h-80 w-48 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800"
-            >
-              <button
-                v-for="col in toggleableColumns"
-                :key="col.key"
-                @click="toggleColumn(col.key)"
-                class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
-              >
-                <span>{{ col.label }}</span>
-                <Icon
-                  v-if="isColumnVisible(col.key)"
-                  name="check"
-                  size="sm"
-                  class="text-primary-500"
-                  :stroke-width="2"
-                />
-              </button>
-            </div>
-          </div>
-          <button @click="showCreateModal = true" class="btn btn-primary" data-tour="keys-create-btn">
-            <Icon name="plus" size="md" class="mr-2" />
-            {{ t('keys.createKey') }}
-          </button>
-        </div>
+        </AccessDeck>
       </template>
 
       <template #table>
@@ -117,17 +121,16 @@
 
           <template #cell-key="{ value, row }">
             <div class="flex items-center gap-2">
-              <code class="code text-xs">
+              <code class="key-mask tide-number text-xs">
                 {{ maskApiKey(value) }}
               </code>
+              <span v-if="failedKeyId === row.id" role="status" class="whitespace-normal break-words text-xs text-red-700 dark:text-red-300">{{ t('common.copyFailed') }}</span>
               <button
-                @click="copyToClipboard(value, row.id)"
-                class="rounded-lg p-1 transition-colors hover:bg-gray-100 dark:hover:bg-dark-700"
-                :class="
-                  copiedKeyId === row.id
-                    ? 'text-green-500'
-                    : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'
-                "
+                type="button"
+                @click="copy(value, row.id, t('keys.copied'))"
+                class="tide-copy rounded-lg p-2 text-gray-500 transition-colors hover:bg-gray-100 dark:text-dark-300 dark:hover:bg-dark-700"
+                :class="{ 'is-copied': copiedKeyId === row.id }"
+                :aria-label="copiedKeyId === row.id ? t('keys.copied') : t('keys.copyToClipboard')"
                 :title="copiedKeyId === row.id ? t('keys.copied') : t('keys.copyToClipboard')"
               >
                 <Icon
@@ -158,6 +161,7 @@
             <div class="group/dropdown relative">
               <button
                 :ref="(el) => setGroupButtonRef(row.id, el)"
+                :aria-expanded="(row.group_ids?.length ?? 0) > 1 ? undefined : groupSelectorKeyId === row.id"
                 @click="openGroupSelector(row)"
                 class="-mx-2 -my-1 flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 transition-all duration-200 hover:bg-gray-100 dark:hover:bg-dark-700"
                 :title="t('keys.clickToChangeGroup')"
@@ -223,7 +227,13 @@
           </template>
 
           <template #cell-usage="{ row }">
-            <div class="text-sm">
+            <div class="tide-number text-sm">
+              <RouterLink
+                v-if="!authStore.isSimpleMode"
+                :to="{ name: 'Usage', query: { api_key_id: row.id } }"
+                class="tide-drill"
+                :aria-label="`${t('usage.tabs.usage')} · ${row.name} #${row.id}`"
+              >{{ t('usage.tabs.usage') }} <Icon name="arrowRight" size="sm" aria-hidden="true" /></RouterLink>
               <div class="flex items-center gap-1.5">
                 <span class="text-gray-500 dark:text-gray-400">{{ t('keys.today') }}:</span>
                 <span
@@ -231,7 +241,7 @@
                   data-test="usage-pending"
                   class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
                 />
-                <span v-else-if="usageStats[row.id]" class="font-medium text-gray-900 dark:text-white">
+                <span v-else-if="Number.isFinite(usageStats[row.id]?.today_actual_cost)" class="font-medium text-gray-900 dark:text-white">
                   ${{ usageStats[row.id].today_actual_cost.toFixed(4) }}
                 </span>
                 <span v-else :title="t('usage.statsUnavailable')">—</span>
@@ -242,7 +252,7 @@
                   v-if="usageLoading"
                   class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
                 />
-                <span v-else-if="usageStats[row.id]" class="font-medium text-gray-900 dark:text-white">
+                <span v-else-if="Number.isFinite(usageStats[row.id]?.total_actual_cost)" class="font-medium text-gray-900 dark:text-white">
                   ${{ usageStats[row.id].total_actual_cost.toFixed(4) }}
                 </span>
                 <span v-else :title="t('usage.statsUnavailable')">—</span>
@@ -416,11 +426,11 @@
           </template>
 
           <template #cell-actions="{ row }">
-            <div class="flex items-center gap-1">
+            <div class="key-tools">
               <!-- Use Key Button -->
               <button
                 @click="openUseKeyModal(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-green-50 hover:text-green-600 dark:hover:bg-green-900/20 dark:hover:text-green-400"
+                class="key-use"
               >
                 <Icon name="terminal" size="sm" />
                 <span class="text-xs">{{ t('keys.useKey') }}</span>
@@ -429,7 +439,7 @@
               <button
                 v-if="!publicSettings?.hide_ccs_import_button"
                 @click="importToCcswitch(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
+                class="key-import"
               >
                 <Icon name="upload" size="sm" />
                 <span class="text-xs">{{ t('keys.importToCcSwitch') }}</span>
@@ -437,12 +447,7 @@
               <!-- Toggle Status Button -->
               <button
                 @click="toggleKeyStatus(row)"
-                :class="[
-                  'flex flex-col items-center gap-0.5 rounded-lg p-1.5 transition-colors',
-                  row.status === 'active'
-                    ? 'text-gray-500 hover:bg-yellow-50 hover:text-yellow-600 dark:hover:bg-yellow-900/20 dark:hover:text-yellow-400'
-                    : 'text-gray-500 hover:bg-green-50 hover:text-green-600 dark:hover:bg-green-900/20 dark:hover:text-green-400'
-                ]"
+                class="key-toggle"
               >
                 <Icon v-if="row.status === 'active'" name="ban" size="sm" />
                 <Icon v-else name="checkCircle" size="sm" />
@@ -451,7 +456,7 @@
               <!-- Edit Button -->
               <button
                 @click="editKey(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
+                class="key-edit"
               >
                 <Icon name="edit" size="sm" />
                 <span class="text-xs">{{ t('common.edit') }}</span>
@@ -459,7 +464,8 @@
               <!-- Delete Button -->
               <button
                 @click="confirmDelete(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
+                :aria-label="`${t('keys.deleteKey')} · ${row.name} #${row.id}`"
+                class="key-delete"
               >
                 <Icon name="trash" size="sm" />
                 <span class="text-xs">{{ t('common.delete') }}</span>
@@ -468,7 +474,10 @@
           </template>
 
           <template #empty>
+            <EmptyState v-if="listFailed" :title="t('common.error')" :action-text="t('common.refresh')" @action="loadApiKeys" />
+            <EmptyState v-else-if="hasFilters" :title="t('common.noData')" :action-text="t('common.reset')" @action="clearFilters" />
             <EmptyState
+              v-else
               :title="t('keys.noKeysYet')"
               :description="t('keys.createFirstKey')"
               :action-text="t('keys.createKey')"
@@ -495,12 +504,15 @@
       :show="showCreateModal || showEditModal"
       :title="showEditModal ? t('keys.editKey') : t('keys.createKey')"
       width="normal"
-      @close="closeModals"
+      :close-on-escape="!submitting"
+      :show-close-button="!submitting"
+      @close="!submitting && closeModals()"
     >
       <form id="key-form" @submit.prevent="handleSubmit" class="space-y-5">
         <div>
-          <label class="input-label">{{ t('keys.nameLabel') }}</label>
+          <label for="key-form-name" class="input-label">{{ t('keys.nameLabel') }}</label>
           <input
+            id="key-form-name"
             v-model="formData.name"
             type="text"
             required
@@ -553,7 +565,11 @@
               </span>
             </label>
           </div>
-          <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400" aria-live="polite">
+          <p v-if="groupsFailed" role="alert" class="mt-2 text-sm">
+            {{ t('keys.groupLabel') }} · {{ t('common.error') }}
+            <button type="button" class="btn btn-secondary btn-sm" @click="loadGroups">{{ t('common.refresh') }}</button>
+          </p>
+          <p v-else class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400" aria-live="polite">
             {{ groups.length === 0 ? t('common.noGroupsAvailable') : t(`keys.providerHints.${createProvider}`) }}
           </p>
         </fieldset>
@@ -631,6 +647,9 @@
             <label class="input-label mb-0">{{ t('keys.customKeyLabel') }}</label>
             <button
               type="button"
+              role="switch"
+              :aria-checked="formData.use_custom_key"
+              :aria-label="t('keys.customKeyLabel')"
               @click="formData.use_custom_key = !formData.use_custom_key"
               :class="[
                 'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
@@ -648,7 +667,10 @@
           <div v-if="formData.use_custom_key">
             <input
               v-model="formData.custom_key"
-              type="text"
+              :aria-label="t('keys.customKeyLabel')"
+              type="password"
+              autocomplete="new-password"
+              spellcheck="false"
               class="input font-mono"
               :placeholder="t('keys.customKeyPlaceholder')"
               :class="{ 'border-red-500 dark:border-red-500': customKeyError }"
@@ -662,6 +684,7 @@
           <label class="input-label">{{ t('keys.statusLabel') }}</label>
           <Select
             v-model="formData.status"
+            :aria-label="t('keys.statusLabel')"
             :options="statusOptions"
             :placeholder="t('keys.selectStatus')"
           />
@@ -673,6 +696,9 @@
             <label class="input-label mb-0">{{ t('keys.ipRestriction') }}</label>
             <button
               type="button"
+              role="switch"
+              :aria-checked="formData.enable_ip_restriction"
+              :aria-label="t('keys.ipRestriction')"
               @click="formData.enable_ip_restriction = !formData.enable_ip_restriction"
               :class="[
                 'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
@@ -693,6 +719,7 @@
               <label class="input-label">{{ t('keys.ipWhitelist') }}</label>
               <textarea
                 v-model="formData.ip_whitelist"
+                :aria-label="t('keys.ipWhitelist')"
                 rows="3"
                 class="input font-mono text-sm"
                 :placeholder="t('keys.ipWhitelistPlaceholder')"
@@ -704,6 +731,7 @@
               <label class="input-label">{{ t('keys.ipBlacklist') }}</label>
               <textarea
                 v-model="formData.ip_blacklist"
+                :aria-label="t('keys.ipBlacklist')"
                 rows="3"
                 class="input font-mono text-sm"
                 :placeholder="t('keys.ipBlacklistPlaceholder')"
@@ -743,6 +771,7 @@
                 <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
                 <input
                   v-model.number="formData.quota"
+                  :aria-label="t('keys.quotaLimit')"
                   type="number"
                   step="0.01"
                   min="0"
@@ -785,6 +814,9 @@
             <label class="input-label mb-0">{{ t('keys.rateLimitSection') }}</label>
             <button
               type="button"
+              role="switch"
+              :aria-checked="formData.enable_rate_limit"
+              :aria-label="t('keys.rateLimitSection')"
               @click="formData.enable_rate_limit = !formData.enable_rate_limit"
               :class="[
                 'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
@@ -809,6 +841,7 @@
                 <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
                 <input
                   v-model.number="formData.rate_limit_5h"
+                  :aria-label="t('keys.rateLimit5h')"
                   type="number"
                   step="0.01"
                   min="0"
@@ -855,6 +888,7 @@
                 <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
                 <input
                   v-model.number="formData.rate_limit_1d"
+                  :aria-label="t('keys.rateLimit1d')"
                   type="number"
                   step="0.01"
                   min="0"
@@ -901,6 +935,7 @@
                 <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
                 <input
                   v-model.number="formData.rate_limit_7d"
+                  :aria-label="t('keys.rateLimit7d')"
                   type="number"
                   step="0.01"
                   min="0"
@@ -959,6 +994,9 @@
             <label class="input-label mb-0">{{ t('keys.expiration') }}</label>
             <button
               type="button"
+              role="switch"
+              :aria-checked="formData.enable_expiration"
+              :aria-label="t('keys.expiration')"
               @click="formData.enable_expiration = !formData.enable_expiration"
               :class="[
                 'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none',
@@ -1010,6 +1048,7 @@
               <label class="input-label">{{ t('keys.expirationDate') }}</label>
               <input
                 v-model="formData.expiration_date"
+                :aria-label="t('keys.expirationDate')"
                 type="datetime-local"
                 class="input"
               />
@@ -1028,7 +1067,7 @@
       </form>
       <template #footer>
         <div class="flex justify-end gap-3">
-          <button @click="closeModals" type="button" class="btn btn-secondary">
+          <button @click="closeModals" type="button" :disabled="submitting" class="btn btn-secondary">
             {{ t('common.cancel') }}
           </button>
           <button
@@ -1078,17 +1117,46 @@
       @updated="handleBulkUpdated"
     />
 
-    <!-- Delete Confirmation Dialog -->
-    <ConfirmDialog
+    <BaseDialog :show="!!createdKey" :title="t('keys.keyCreatedSuccess')" width="narrow" @close="createdKey = null">
+      <div v-if="createdKey" class="space-y-3" data-testid="created-key">
+        <p class="break-all font-semibold">{{ createdKey.name }} <span class="tide-kicker">#{{ createdKey.id }}</span></p>
+        <div class="selection-strip flex flex-wrap items-center justify-between gap-2">
+          <code class="text-sm">{{ maskApiKey(createdKey.key) }}</code>
+          <button class="btn btn-primary tide-copy" type="button" :class="{ 'is-copied': copiedKeyId === createdKey.id }"
+            @click="copy(createdKey.key, createdKey.id, t('keys.copied'))">
+            <Icon :name="copiedKeyId === createdKey.id ? 'check' : 'clipboard'" size="sm" aria-hidden="true" />
+            <span aria-live="polite">{{ copiedKeyId === createdKey.id ? t('keys.copied') : t('keys.copyToClipboard') }}</span>
+          </button>
+        </div>
+        <button type="button" class="btn btn-secondary w-full" @click="useCreatedKey">
+          <Icon name="terminal" size="sm" class="mr-2" />{{ t('keys.useKey') }}
+        </button>
+      </div>
+      <template #footer>
+        <button type="button" class="btn btn-secondary" @click="createdKey = null">{{ t('common.close') }}</button>
+      </template>
+    </BaseDialog>
+
+    <BaseDialog
       :show="showDeleteDialog"
       :title="t('keys.deleteKey')"
-      :message="t('keys.deleteConfirmMessage', { name: selectedKey?.name })"
-      :confirm-text="t('common.delete')"
-      :cancel-text="t('common.cancel')"
-      :danger="true"
-      @confirm="handleDelete"
-      @cancel="showDeleteDialog = false"
-    />
+      width="narrow"
+      :close-on-escape="!deleting"
+      :show-close-button="!deleting"
+      @close="cancelDelete"
+    >
+      <p class="break-all text-sm">{{ t('keys.deleteConfirmMessage', { name: selectedKey?.name }) }}</p>
+      <p v-if="selectedKey" class="key-mask mt-3 font-mono text-sm">#{{ selectedKey.id }} · {{ maskApiKey(selectedKey.key) }}</p>
+      <p v-if="deleteFailed" role="alert" class="mt-3 text-sm text-red-700 dark:text-red-300">{{ t('keys.failedToDelete') }}</p>
+      <template #footer>
+        <div class="flex flex-wrap justify-end gap-3">
+          <button type="button" class="btn btn-secondary" :disabled="deleting" @click="cancelDelete">{{ t('common.cancel') }}</button>
+          <button type="button" class="btn bg-red-700 text-white hover:bg-red-800" :disabled="deleting" data-testid="delete-confirm" @click="handleDelete">
+            {{ deleting ? t('common.submitting') : t('common.delete') }}
+          </button>
+        </div>
+      </template>
+    </BaseDialog>
 
     <!-- Reset Quota Confirmation Dialog -->
     <ConfirmDialog
@@ -1136,13 +1204,13 @@
         <p v-if="!selectingCodexTransport" class="text-sm text-gray-600 dark:text-gray-400">
           {{ t('keys.ccsClientSelect.description') }}
         </p>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="ccs-choices grid gap-3 sm:grid-cols-2">
           <button
             v-for="option in ccsClientOptions"
             :key="option.clientType"
             type="button"
             @click="handleCcsClientSelect(option.clientType)"
-            class="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-gray-200 dark:border-dark-600 hover:border-primary-500 dark:hover:border-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-all"
+            class="flex min-w-0 flex-col items-start gap-2 p-4 text-left"
           >
             <Icon :name="option.icon" size="xl" class="text-gray-600 dark:text-gray-400" />
             <span class="font-medium text-gray-900 dark:text-white">{{
@@ -1202,6 +1270,8 @@
       <div
         v-if="groupSelectorKeyId !== null && dropdownPosition"
         ref="dropdownRef"
+        @keydown.esc.stop="dismissGroup"
+        @focusout="onGroupFocusOut"
         class="animate-in fade-in slide-in-from-top-2 fixed z-[100000020] w-max max-w-[calc(100vw-16px)] overflow-hidden rounded-xl bg-white shadow-lg ring-1 ring-black/5 duration-200 sm:min-w-[380px] dark:bg-dark-800 dark:ring-white/10"
         style="pointer-events: auto !important;"
         :style="{
@@ -1218,6 +1288,7 @@
             </svg>
             <input
               v-model="groupSearchQuery"
+              :aria-label="t('keys.searchGroup')"
               type="text"
               class="w-full rounded-lg border border-gray-200 bg-gray-50 py-1.5 pl-8 pr-3 text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-primary-300 focus:ring-1 focus:ring-primary-300 dark:border-dark-600 dark:bg-dark-700 dark:text-white dark:placeholder-gray-500 dark:focus:border-primary-600 dark:focus:ring-primary-600"
               :placeholder="t('keys.searchGroup')"
@@ -1269,11 +1340,12 @@
 </template>
 
 <script setup lang="ts">
-	import { ref, reactive, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
+	import { ref, reactive, computed, nextTick, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
 	import { useI18n } from 'vue-i18n'
 	import { useAppStore } from '@/stores/app'
 	import { useOnboardingStore } from '@/stores/onboarding'
-	import { useClipboard } from '@/composables/useClipboard'
+import { useCopyFeedback } from '@/composables/useCopyFeedback'
+import { vTideResults } from '@/components/common/tideResults'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 
 const { t } = useI18n()
@@ -1298,6 +1370,8 @@ import type { Column } from '@/components/common/types'
 import type { BatchApiKeyUsageStats } from '@/api/usage'
 import { formatDateTime } from '@/utils/format'
 import { buildGatewayUrl } from '@/api/client'
+import AccessDeck from '@/components/keys/AccessDeck.vue'
+import { useAuthStore } from '@/stores/auth'
 import { maskApiKey } from '@/utils/maskApiKey'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformBadgeLightClass } from '@/utils/platformColors'
@@ -1332,7 +1406,8 @@ interface GroupOption {
 
 const appStore = useAppStore()
 const onboardingStore = useOnboardingStore()
-const { copyToClipboard: clipboardCopy } = useClipboard()
+const authStore = useAuthStore()
+const { copiedId: copiedKeyId, failedId: failedKeyId, copy } = useCopyFeedback()
 
 const allColumns = computed<Column[]>(() => [
   { key: 'name', label: t('common.name'), sortable: true },
@@ -1429,6 +1504,7 @@ const columns = computed<Column[]>(() =>
 )
 
 const apiKeys = ref<ApiKey[]>([])
+const listFailed = ref(false)
 const selectedIds = ref<number[]>([])
 const showBulkEditModal = ref(false)
 const selectedApiKeys = computed(() => apiKeys.value.filter((key) => selectedIds.value.includes(key.id)))
@@ -1477,6 +1553,10 @@ const filterGroupId = ref<string | number>('')
 const showCreateModal = ref(false)
 const showEditModal = ref(false)
 const showDeleteDialog = ref(false)
+const createdKey = ref<ApiKey | null>(null)
+const deleting = ref(false)
+const deleteFailed = ref(false)
+const groupsFailed = ref(false)
 const showResetQuotaDialog = ref(false)
 const showResetRateLimitDialog = ref(false)
 const showUseKeyModal = ref(false)
@@ -1513,10 +1593,14 @@ const ccsClientOptions = computed(() => {
   ] as const
 })
 const selectedKey = ref<ApiKey | null>(null)
-const copiedKeyId = ref<number | null>(null)
 const groupSelectorKeyId = ref<number | null>(null)
 const publicSettings = ref<PublicSettings | null>(null)
 const dropdownRef = ref<HTMLElement | null>(null)
+const columnTrigger = ref<HTMLButtonElement | null>(null)
+const closeColumns = () => {
+  showColumnDropdown.value = false
+  columnTrigger.value?.focus()
+}
 const columnDropdownRef = ref<HTMLElement | null>(null)
 const dropdownPosition = ref<{ top?: number; bottom?: number; left: number } | null>(null)
 const groupButtonRefs = ref<Map<number, HTMLElement>>(new Map())
@@ -1609,6 +1693,15 @@ const onFilterChange = () => {
   loadApiKeys()
 }
 
+const hasFilters = computed(() => !!filterSearch.value || !!filterStatus.value || filterGroupId.value !== '')
+
+const clearFilters = () => {
+  filterSearch.value = ''
+  filterStatus.value = ''
+  filterGroupId.value = ''
+  onFilterChange()
+}
+
 const onGroupFilterChange = (value: string | number | boolean | null) => {
   filterGroupId.value = value as string | number
   onFilterChange()
@@ -1685,16 +1778,6 @@ const filteredGroupOptions = computed(() => {
   })
 })
 
-const copyToClipboard = async (text: string, keyId: number) => {
-  const success = await clipboardCopy(text, t('keys.copied'))
-  if (success) {
-    copiedKeyId.value = keyId
-    setTimeout(() => {
-      copiedKeyId.value = null
-    }, 800)
-  }
-}
-
 const isAbortError = (error: unknown) => {
   if (!error || typeof error !== 'object') return false
   const { name, code } = error as { name?: string; code?: string }
@@ -1728,6 +1811,7 @@ const loadApiKeys = async () => {
       signal
     })
     if (signal.aborted) return
+    listFailed.value = false
     apiKeys.value = response.items
     handleSelectionChange(selectedIds.value)
     pagination.value.total = response.total
@@ -1742,6 +1826,8 @@ const loadApiKeys = async () => {
     if (isAbortError(error)) {
       return
     }
+    if (signal.aborted) return
+    listFailed.value = true
     appStore.showError(t('keys.failedToLoad'))
   } finally {
     if (abortController === controller) {
@@ -1754,9 +1840,10 @@ const loadUsageStats = async (keyIds: number[], signal: AbortSignal) => {
   try {
     const usageResponse = await usageAPI.getDashboardApiKeysUsage(keyIds, { signal })
     if (signal.aborted) return
-    usageStats.value = usageResponse.stats
+    usageStats.value = usageResponse?.stats ?? {}
   } catch (e) {
-    if (!isAbortError(e)) {
+    if (!signal.aborted && !isAbortError(e)) {
+      usageStats.value = {}
       console.error('Failed to load usage stats:', e)
     }
   } finally {
@@ -1767,9 +1854,11 @@ const loadUsageStats = async (keyIds: number[], signal: AbortSignal) => {
 }
 
 const loadGroups = async () => {
+  groupsFailed.value = false
   try {
     groups.value = await userGroupsAPI.getAvailable()
   } catch (error) {
+    groupsFailed.value = true
     console.error('Failed to load groups:', error)
   }
 }
@@ -1791,8 +1880,16 @@ const loadPublicSettings = async () => {
 }
 
 const openUseKeyModal = (key: ApiKey) => {
-  selectedKey.value = key
+  const group = key.group ?? groups.value.find((item) => item.id === key.group_id)
+  selectedKey.value = { ...key, group }
   showUseKeyModal.value = true
+}
+
+const useCreatedKey = () => {
+  const key = createdKey.value
+  if (!key) return
+  createdKey.value = null
+  void nextTick(() => openUseKeyModal(key))
 }
 
 const closeUseKeyModal = () => {
@@ -1894,12 +1991,27 @@ const openGroupSelector = (key: ApiKey) => {
     }
     groupSelectorKeyId.value = key.id
     groupSearchQuery.value = ''
+    void nextTick(() => dropdownRef.value?.querySelector('input')?.focus({ preventScroll: true }))
+  }
+}
+
+const dismissGroup = () => {
+  const keyId = groupSelectorKeyId.value
+  groupSelectorKeyId.value = null
+  dropdownPosition.value = null
+  if (keyId !== null) groupButtonRefs.value.get(keyId)?.focus()
+}
+
+const onGroupFocusOut = (event: FocusEvent) => {
+  if (event.relatedTarget instanceof Node && !dropdownRef.value?.contains(event.relatedTarget)) {
+    if (groupSelectorKeyId.value !== null && groupButtonRefs.value.get(groupSelectorKeyId.value) === event.relatedTarget) return
+    groupSelectorKeyId.value = null
+    dropdownPosition.value = null
   }
 }
 
 const changeGroup = async (key: ApiKey, newGroupId: number | null) => {
-  groupSelectorKeyId.value = null
-  dropdownPosition.value = null
+  dismissGroup()
   if (key.group_id === newGroupId) return
 
   try {
@@ -1924,11 +2036,19 @@ const closeGroupSelector = (event: MouseEvent) => {
 }
 
 const confirmDelete = (key: ApiKey) => {
+  deleteFailed.value = false
   selectedKey.value = key
   showDeleteDialog.value = true
 }
 
+const cancelDelete = () => {
+  if (deleting.value) return
+  showDeleteDialog.value = false
+  selectedKey.value = null
+}
+
 const handleSubmit = async () => {
+  if (submitting.value) return
   // Validate group_id is required
   if (formData.value.aggregate ? formData.value.group_ids.length < 2 : formData.value.group_id === null) {
     appStore.showError(t(formData.value.aggregate ? 'keys.aggregate.required' : 'keys.groupRequired'))
@@ -2005,7 +2125,7 @@ const handleSubmit = async () => {
       appStore.showSuccess(t('keys.keyUpdatedSuccess'))
     } else {
       const customKey = formData.value.use_custom_key ? formData.value.custom_key : undefined
-      await keysAPI.create(
+      const result = await keysAPI.create(
         formData.value.name,
         formData.value.aggregate ? formData.value.group_ids[0] : formData.value.group_id,
         customKey,
@@ -2019,6 +2139,8 @@ const handleSubmit = async () => {
       // Only advance tour if active, on submit step, and creation succeeded
       if (onboardingStore.isCurrentStep('[data-tour="key-form-submit"]')) {
         onboardingStore.nextStep(500)
+      } else if (result?.key) {
+        createdKey.value = result
       }
     }
     closeModals()
@@ -2038,17 +2160,24 @@ const handleSubmit = async () => {
  * 若后端未返回消息则显示默认的国际化文本
  */
 const handleDelete = async () => {
-  if (!selectedKey.value) return
+  if (!showDeleteDialog.value || !selectedKey.value || deleting.value) return
+  deleting.value = true
+  deleteFailed.value = false
 
   try {
     await keysAPI.delete(selectedKey.value.id)
     appStore.showSuccess(t('keys.keyDeletedSuccess'))
     showDeleteDialog.value = false
+    selectedKey.value = null
+    if (apiKeys.value.length === 1 && pagination.value.page > 1) pagination.value.page--
     loadApiKeys()
   } catch (error: any) {
+    deleteFailed.value = true
     // 优先使用后端返回的错误消息，提供更具体的错误信息给用户
     const errorMsg = error?.message || t('keys.failedToDelete')
     appStore.showError(errorMsg)
+  } finally {
+    deleting.value = false
   }
 }
 
@@ -2275,8 +2404,66 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  abortController?.abort()
   ccsModelsController?.abort()
   document.removeEventListener('click', closeGroupSelector)
   if (resetTimer) clearInterval(resetTimer)
 })
 </script>
+
+<style scoped>
+.key-page { gap: 1rem; }
+@media (pointer: coarse) {
+  .key-page .tide-copy { min-width: 44px; min-height: 44px; }
+}
+.key-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .625rem;
+}
+.key-filters > * { min-width: 0; }
+.selection-strip, .key-mask, #key-form > .space-y-3, .ccs-choices button {
+  border-radius: var(--control-radius);
+  background: var(--well);
+  color: var(--ink);
+}
+.selection-strip { padding: .5rem .75rem; border-inline-start: 3px solid var(--swell); }
+.key-mask { padding: .35rem .5rem; white-space: nowrap; }
+.column-list {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  box-shadow: 0 10px 28px rgb(14 44 64 / 15%);
+  max-height: min(20rem, 55dvh);
+}
+.key-tools { display: flex; align-items: stretch; gap: .125rem; }
+.key-tools button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .25rem;
+  min-width: 2.75rem;
+  padding: .4rem;
+  color: var(--muted);
+  border-radius: var(--control-radius);
+  transition: background-color .18s var(--ease-tide);
+}
+.key-tools .key-use, .key-tools button:hover { color: var(--link); background: var(--well); }
+.key-tools .key-use { font-weight: 650; padding-inline: .75rem; }
+.key-tools .key-delete:hover { @apply bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300; }
+#key-form > .space-y-3 { padding: .875rem; }
+#key-form [role="switch"]:focus-visible, .key-tools button:focus-visible, .column-list button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.ccs-choices button { border: 1px solid var(--line); overflow-wrap: anywhere; }
+.ccs-choices button:hover { border-color: var(--link); }
+@media (min-width: 40rem) {
+  .key-filters { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) auto; }
+}
+@media (max-width: 639px) {
+  .key-tools { flex-wrap: wrap; }
+  .key-tools button { flex-grow: 1; }
+}
+</style>

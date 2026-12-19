@@ -42,7 +42,8 @@ vi.mock('vue-i18n', async () => {
 
 vi.mock('vue-chartjs', () => ({
   Doughnut: {
-    props: ['data'],
+    name: 'Doughnut',
+    props: ['data', 'options'],
     template: '<div class="chart-data">{{ JSON.stringify(data) }}</div>',
   },
 }))
@@ -93,7 +94,7 @@ describe('ModelDistributionChart', () => {
     expect(rows[0].text()).toContain('model-a')
     expect(rows[1].text()).toContain('model-b')
 
-    const options = (wrapper.vm as any).$?.setupState.doughnutOptions
+    const options = wrapper.getComponent({ name: 'Doughnut' }).props('options')
     const label = options.plugins.tooltip.callbacks.label({
       label: 'model-a',
       raw: 1000,
@@ -123,7 +124,7 @@ describe('ModelDistributionChart', () => {
     expect(rows[0].text()).toContain('model-b')
     expect(rows[1].text()).toContain('model-a')
 
-    const options = (wrapper.vm as any).$?.setupState.doughnutOptions
+    const options = wrapper.getComponent({ name: 'Doughnut' }).props('options')
     const label = options.plugins.tooltip.callbacks.label({
       label: 'model-b',
       raw: 1.4,

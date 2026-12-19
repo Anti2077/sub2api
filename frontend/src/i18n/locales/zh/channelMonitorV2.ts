@@ -2,6 +2,13 @@
 export default {
   channelMonitorV2: {
     title: '渠道监控',
+    attention: '关注异常',
+    allRows: '所有分组',
+    issuesOnly: '仅看异常',
+    noIssues: '矩阵中暂无异常',
+    dimensionsLabel: '监控维度',
+    viewOptions: '视图设置',
+    noSamples: '暂无样本',
     updating: '正在更新数据',
     updatedTo: '更新至 {time}',
     partialCoverage: '部分历史覆盖',

@@ -219,6 +219,22 @@ describe('RedeemView refresh after redemption', () => {
     wrapper.unmount()
   })
 
+  it('retries the failed history read without redeeming a successful voucher again', async () => {
+    getHistory.mockResolvedValueOnce({ items: [], total: 0 }).mockRejectedValueOnce(new Error('offline'))
+    const wrapper = await submitCode()
+    expect(wrapper.text()).toContain('Code applied')
+    expect(wrapper.text()).not.toContain('redeem.historyWillAppear')
+    expect(wrapper.get('[role="alert"]').text()).toContain('redeem.historyLoadFailed')
+    await wrapper.get('[data-testid="history-retry"]').trigger('click')
+    await flushPromises()
+    expect(getHistory).toHaveBeenCalledTimes(3)
+    expect(getHistory).toHaveBeenLastCalledWith(1, 20)
+    expect(redeem).toHaveBeenCalledOnce()
+    expect(wrapper.find('[data-testid="history-retry"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Code applied')
+    wrapper.unmount()
+  })
+
   it('disables both paging buttons for empty history', async () => {
     const wrapper = await submitCode()
     for (const button of wrapper.findAll('button').filter(b => b.text().startsWith('pagination.'))) {

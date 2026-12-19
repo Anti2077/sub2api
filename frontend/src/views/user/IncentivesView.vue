@@ -1,24 +1,7 @@
 <template>
   <AppLayout>
-    <div class="reward-page">
+    <div class="reward-page tide-enter">
       <RewardsNav current="benefits" />
-      <header class="rw-header">
-        <div>
-          <p class="rw-eyebrow">
-            WEEKLY PERKS / 01
-          </p><h1>
-            {{ t('incentives.title') }}<span class="rw-title-mark">
-              .
-            </span>
-          </h1><p>
-            {{ t('incentives.description') }}
-          </p>
-        </div><div class="benefit-stamp">
-          <RewardIcon name="gift" /><span>
-            {{ t('rewards.intoPocket') }}
-          </span>
-        </div>
-      </header>
       <p v-if="error"
          role="alert"
          class="rw-alert">
@@ -37,43 +20,9 @@
            aria-hidden="true">
         <div/><div/>
       </div>
-      <div class="benefit-flow">
-        <div :class="['benefit-step', {'is-done':lottery?.checked_in_today,'is-current':!lottery?.checked_in_today}]">
-          <span>
-            01
-          </span><RewardIcon name="check" /><div>
-            <strong>
-              {{ t('rewards.checkInStep') }}
-            </strong><small>
-              {{ t('rewards.checkInStepNote') }}
-            </small>
-          </div>
-        </div><i>
-          →
-        </i><div :class="['benefit-step', {'is-current':lottery?.checked_in_today}]">
-          <span>
-            02
-          </span><RewardIcon name="gift" /><div>
-            <strong>
-              {{ t('rewards.drawStep') }}
-            </strong><small>
-              {{ t('rewards.drawStepNote') }}
-            </small>
-          </div>
-        </div><i>
-          →
-        </i><div class="benefit-step">
-          <span>
-            03
-          </span><RewardIcon name="ticket" /><div>
-            <strong>
-              {{ t('rewards.cardStep') }}
-            </strong><small>
-              {{ t('rewards.cardStepNote') }}
-            </small>
-          </div>
-        </div>
-      </div>
+      <p v-if="!loading && !error && !items.length" class="rw-panel rw-empty" role="status">
+        {{ t('rewards.noCampaign') }}
+      </p>
       <div v-if="items.length"
            class="benefit-grid">
         <section v-for="item in items"
@@ -86,7 +35,7 @@
               <RewardIcon :name="item.kind==='global_rate'?'spark':'gift'" />
             </div><div>
               <p class="rw-eyebrow">
-                {{ item.kind==='global_rate' ? 'SITEWIDE RATE' : 'DAILY DRAW' }}
+                {{ t('rewards.claimBenefits') }}
               </p><h2>
                 {{ t(`incentives.${item.kind}`) }}
               </h2>

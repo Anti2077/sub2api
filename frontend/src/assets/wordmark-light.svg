@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 112" role="img">
+  <title>Anti2077 API · 航道 · 横标</title>
+  <g transform="translate(7.045 6)">
+    <g id="initial" transform="translate(-14.70588 -20.58824) scale(0.29411765)">
+      <g id="channel">
+        <path fill="#3468A1" id="sail" d="M64 360 195.4 141Q238 70 305 70L355.45 201.02C216.27 211.23 186.47 326.28 64 360Z"/>
+        <path fill="#173755" id="fold" d="M305 70L355.45 201.02C314.94 203.99 283.69 215.85 256.73 231.99Z"/>
+        <path fill="#66A3BF" id="wake" d="M50 410C189.43 388.12 212.93 257.83 372.14 244.39L435.9 410H337.9L307 332C247 349 222 410 158 410Z"/>
+      </g>
+    </g>
+    <g transform="translate(10 0)">
+      <g id="wordmark" fill="#173755" fill-rule="evenodd">
+        <path id="n" transform="translate(111 0)" d="M0 26H21.5V36.5C26.5 29 34 24 45.5 24 64.5 24 75 36.5 75 55V100H53V60C53 49.5 48.5 43.5 38.5 43.5 28 43.5 22 51.5 22 61V100H0Z"/>
+        <path id="t" transform="translate(195.5 0)" d="M0 24C0 10 7.5 2 22 0V26H43.5V44.5H22V72C22 79 25.5 81.5 33 81.5H44.5V100H27.5C8.5 100 0 91.5 0 74Z"/>
+        <g id="i" transform="translate(249 0)">
+          <path id="stem" d="M0 26H22V100H0Z"/>
+          <path id="tittle" d="M-2.5 18 0.44 11C3.8 3 8 -2 18.5 -2H24.5L21.56 5C18.2 13 14 18 3.5 18Z" fill="#66A3BF"/>
+        </g>
+        <path id="two" transform="translate(282.5 0)" d="M0 82 37 52C49.5 41.86 54 37 54 30 54 22 48 17.5 39 17.5 29 17.5 23 24 23 34H0.5C0.5 13 16 -2 39.5 -2 61 -2 76.5 9 76.5 28.5 76.5 44 69.5 51.73 52.5 65L32 81H81L79.32 85C75.12 95 69 100 57 100H0Z"/>
+        <path id="zero" transform="translate(367.5 0)" d="M0 50C0 17 17 -2 43 -2 69 -2 86 17 86 50S69 102 43 102 0 83 0 50ZM23 50C23 72 30 82 43 82S63 72 63 50 56 18 43 18 23 28 23 50Z"/>
+        <path id="first-seven" transform="translate(452 0)" d="M0 0H76L44.08 76C36.94 93 29 100 14 100H9L42.6 20H0Z"/>
+        <path id="last-seven" transform="translate(527.5 0)" d="M8.4 0H64L32.08 76C24.94 93 17 100 2 100H-3L30.6 20H0Z"/>
+      </g>
+    </g>
+    <g id="api" fill="#3468A1" transform="translate(606.5 23) scale(.77)" fill-rule="evenodd">
+      <path id="api-a" d="M0 100 31.92 24C39.06 7 47 0 62 0H64L106 100H81L72.833 79H41L42.68 75C47 64.7 53.4 60 65.444 60L53 28 25 100Z"/>
+      <path id="api-p" transform="translate(117 0)" d="M0 100V0H42C68 0 81.5 14.5 81.5 35 81.5 55 68 70 42 70H23V100ZM23 50.5H41C52.5 50.5 58.5 45.5 58.5 35 58.5 25.5 52.5 19.5 41 19.5H23Z"/>
+      <path id="api-i" transform="translate(210 0)" d="M0 0H23V100H0Z"/>
+    </g>
+  </g>
+</svg>

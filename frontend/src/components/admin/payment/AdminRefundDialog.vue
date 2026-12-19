@@ -3,9 +3,10 @@
     :show="show"
     :title="t('payment.admin.refundOrder')"
     width="normal"
-    @close="emit('cancel')"
+    :show-close-button="!submitting" :close-on-escape="!submitting"
+    @close="!submitting && emit('cancel')"
   >
-    <form id="refund-form" @submit.prevent="handleSubmit" class="space-y-4">
+    <form id="refund-form" :inert="submitting" :aria-busy="submitting" @submit.prevent="handleSubmit" class="space-y-4">
       <!-- Refund Request Info -->
       <div
         v-if="order?.refund_requested_at || order?.refund_request_reason"
@@ -34,12 +35,12 @@
           <span class="font-mono text-gray-900 dark:text-white">#{{ order?.id }}</span>
         </div>
         <div class="mt-1 flex justify-between text-sm">
-          <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.creditedAmount') }}</span>
+          <span class="text-gray-500 dark:text-gray-400">{{ t(order?.order_type === 'subscription' ? 'checkoutUX.plan' : 'checkoutUX.credit') }}</span>
           <span class="font-medium text-gray-900 dark:text-white">{{ creditedAmountSymbol }}{{ order?.amount?.toFixed(2) }}</span>
         </div>
         <div class="mt-1 flex justify-between text-sm">
           <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.payAmount') }}</span>
-          <span class="font-medium text-gray-900 dark:text-white">{{ paymentAmountSymbol }}{{ order?.pay_amount?.toFixed(2) }}</span>
+          <span class="font-medium text-gray-900 dark:text-white">{{ order ? formatPaymentAmount(order.pay_amount, order.currency) + ' ' + normalizePaymentCurrency(order.currency) : '—' }}</span>
         </div>
         <div v-if="actuallyRefunded > 0" class="mt-1 flex justify-between text-sm">
           <span class="text-gray-500 dark:text-gray-400">{{ t('payment.admin.alreadyRefunded') }}</span>
@@ -147,13 +148,13 @@
 
     <template #footer>
       <div class="flex justify-end gap-3">
-        <button type="button" @click="emit('cancel')" class="btn btn-secondary">
+        <button type="button" :disabled="submitting" @click="emit('cancel')" class="btn btn-secondary">
           {{ t('common.cancel') }}
         </button>
         <button
           type="submit"
           form="refund-form"
-          :disabled="submitting || form.amount <= 0 || (requireForce && !form.force)"
+          :disabled="submitting || !validAmount || (requireForce && !form.force)"
           class="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 disabled:opacity-50 dark:focus:ring-offset-dark-800"
         >
           {{ submitting ? t('common.processing') : t('payment.admin.confirmRefund') }}
@@ -169,7 +170,7 @@ import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import type { PaymentOrder } from '@/types/payment'
 import { formatOrderDateTime } from '@/components/payment/orderUtils'
-import { currencySymbol } from '@/components/payment/currency'
+import { currencySymbol, formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
 
 const { t } = useI18n()
 
@@ -188,8 +189,6 @@ const emit = defineEmits<{
 }>()
 
 const creditedAmountSymbol = currencySymbol('USD')
-
-const paymentAmountSymbol = computed(() => currencySymbol(props.order?.currency))
 
 const form = reactive({
   amount: 0,
@@ -211,6 +210,8 @@ const maxRefundable = computed(() => {
   if (!props.order) return 0
   return props.order.amount - actuallyRefunded.value
 })
+
+const validAmount = computed(() => Number.isFinite(form.amount) && form.amount > 0 && form.amount <= maxRefundable.value)
 
 const balanceInsufficient = computed(() => {
   if (props.userBalance == null || !props.order) return false
@@ -236,7 +237,7 @@ function formatDateTime(dateStr: string): string {
 }
 
 function handleSubmit() {
-  if (form.amount <= 0 || form.amount > maxRefundable.value) return
+  if (!props.show || props.submitting || !validAmount.value) return
   if (props.requireForce && !form.force) return
   emit('confirm', { ...form })
 }

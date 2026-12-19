@@ -1,4 +1,8 @@
 export default {
+  allGrants: '全部',
+  activeGrants: '有效授权',
+  pastGrants: '历史授权',
+  noMatches: '当前筛选下没有授权。',
   title: 'MCP 接入',
   description: '通过 OAuth 连接 AI 助手，并管理它对你账户的访问权限。',
   connectionTitle: '连接你的 AI 助手',

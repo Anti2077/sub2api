@@ -1,8 +1,8 @@
 <template>
   <AuthLayout>
     <div class="space-y-6">
-      <!-- Title -->
-      <div class="text-center">
+      <AccessStatus v-if="!publicSettingsLoaded" :failed="settingsFailed" @retry="loadSettings" />
+      <div class="access-heading">
         <h2 class="text-2xl font-bold text-gray-900 dark:text-white">
           {{ t('auth.welcomeBack') }}
         </h2>
@@ -11,7 +11,7 @@
         </p>
       </div>
       <!-- Login Form -->
-      <form @submit.prevent="handleLogin" class="space-y-5">
+      <form ref="accessForm" novalidate :aria-busy="isLoading" @input="errorMessage = ''" @submit.prevent="handleLogin" class="space-y-5">
         <!-- Email Input -->
         <div>
           <label for="email" class="input-label">
@@ -23,6 +23,9 @@
             </div>
             <input
               id="email"
+              :aria-invalid="!!(errors.email)"
+              :aria-describedby="(errors.email) ? 'access-email-error' : undefined"
+              @input="errors.email = ''"
               v-model="formData.email"
               type="email"
               required
@@ -34,6 +37,7 @@
               :placeholder="t('auth.emailPlaceholder')"
             />
           </div>
+          <p v-if="errors.email" id="access-email-error" class="input-error-text">{{ errors.email }}</p>
         </div>
 
         <!-- Password Input -->
@@ -47,6 +51,9 @@
             </div>
             <input
               id="password"
+              :aria-invalid="!!(errors.password)"
+              :aria-describedby="(errors.password) ? 'access-password-error' : undefined"
+              @input="errors.password = ''"
               v-model="formData.password"
               :type="showPassword ? 'text' : 'password'"
               required
@@ -59,6 +66,9 @@
             <button
               type="button"
               @click="showPassword = !showPassword"
+              :aria-label="t('accessPanel.password')"
+              :aria-pressed="showPassword"
+              aria-controls="password"
               :disabled="authActionDisabled"
               class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-dark-300"
             >
@@ -66,6 +76,7 @@
               <Icon v-else name="eye" size="md" />
             </button>
           </div>
+          <p v-if="errors.password" id="access-password-error" class="input-error-text">{{ errors.password }}</p>
           <div class="mt-1 flex items-center justify-between">
             <span></span>
             <router-link
@@ -97,11 +108,14 @@
           />
         </div>
 
+        <p v-if="errorMessage" role="alert" class="access-error">{{ errorMessage }}</p>
+
         <!-- Submit Button -->
         <button
           type="submit"
           :disabled="authActionDisabled || (turnstileEnabled && !turnstileToken)"
-          class="btn btn-primary w-full"
+          :aria-busy="isLoading"
+          class="btn btn-primary orbit-action w-full"
         >
           <svg
             v-if="isLoading"
@@ -222,7 +236,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, reactive, onMounted, watch } from 'vue'
+import AccessStatus from './AccessStatus.vue'
+import { useAccessSettings } from './useAccessSettings'
+import { computed, ref, reactive, onMounted, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { AuthLayout } from '@/components/layout'
@@ -238,7 +254,6 @@ import TurnstileWidget from '@/components/CaptchaChallenge.vue'
 import { useAuthStore, useAppStore } from '@/stores'
 import {
   buildOAuthLoginStartURL,
-  getPublicSettings,
   isTotp2FARequired,
   isWeChatWebOAuthEnabled,
   startOAuthLogin,
@@ -265,9 +280,9 @@ const appStore = useAppStore()
 
 const isLoading = ref<boolean>(false)
 const passkeyLoading = ref<boolean>(false)
+const accessForm = ref<HTMLFormElement | null>(null)
 const errorMessage = ref<string>('')
 const showPassword = ref<boolean>(false)
-const publicSettingsLoaded = ref<boolean>(false)
 
 // Public settings
 const registrationEnabled = ref<boolean>(false)
@@ -371,7 +386,7 @@ watch(validationToastMessage, (value, previousValue) => {
 
 // ==================== Lifecycle ====================
 
-onMounted(async () => {
+onMounted(() => {
   const expiredFlag = sessionStorage.getItem('auth_expired')
   if (expiredFlag) {
     sessionStorage.removeItem('auth_expired')
@@ -379,38 +394,30 @@ onMounted(async () => {
     errorMessage.value = message
     appStore.showWarning(message)
   }
+})
 
-  try {
-    const settings = await getPublicSettings()
-    registrationEnabled.value = settings.registration_enabled === true
-    turnstileEnabled.value = settings.turnstile_enabled
-    turnstileSiteKey.value = settings.turnstile_site_key || ''
-    tencentCaptchaEnabled.value = settings.tencent_captcha_enabled === true
-    tencentCaptchaAppId.value = settings.tencent_captcha_app_id || ''
-    tencentCaptchaRegion.value = settings.tencent_captcha_region || 'cn'
-    aliyunCaptchaEnabled.value = settings.aliyun_captcha_enabled === true
-    aliyunCaptchaSceneId.value = settings.aliyun_captcha_scene_id || ''
-    aliyunCaptchaPrefix.value = settings.aliyun_captcha_prefix || ''
-    aliyunCaptchaRegion.value = settings.aliyun_captcha_region || 'cn'
-    linuxdoOAuthEnabled.value = settings.linuxdo_oauth_enabled
-    dingtalkOAuthEnabled.value = settings.dingtalk_oauth_enabled ?? false
-    wechatOAuthEnabled.value = isWeChatWebOAuthEnabled(settings)
-    backendModeEnabled.value = settings.backend_mode_enabled
-    oidcOAuthEnabled.value = settings.oidc_oauth_enabled
-    oidcOAuthProviderName.value = settings.oidc_oauth_provider_name || 'OIDC'
-    githubOAuthEnabled.value = settings.github_oauth_enabled
-    googleOAuthEnabled.value = settings.google_oauth_enabled
-    backendModeEnabled.value = settings.backend_mode_enabled
-    passwordResetEnabled.value = settings.password_reset_enabled
-    passkeyEnabled.value = settings.passkey_enabled === true
-    applyLoginAgreementSettings(settings)
-  } catch (error) {
-    console.error('Failed to load public settings:', error)
-    loginAgreementEnabled.value = false
-    agreementAccepted.value = true
-  } finally {
-    publicSettingsLoaded.value = true
-  }
+const { settingsLoaded: publicSettingsLoaded, settingsFailed, loadSettings } = useAccessSettings((settings) => {
+  registrationEnabled.value = settings.registration_enabled === true
+  turnstileEnabled.value = settings.turnstile_enabled
+  turnstileSiteKey.value = settings.turnstile_site_key || ''
+  tencentCaptchaEnabled.value = settings.tencent_captcha_enabled === true
+  tencentCaptchaAppId.value = settings.tencent_captcha_app_id || ''
+  tencentCaptchaRegion.value = settings.tencent_captcha_region || 'cn'
+  aliyunCaptchaEnabled.value = settings.aliyun_captcha_enabled === true
+  aliyunCaptchaSceneId.value = settings.aliyun_captcha_scene_id || ''
+  aliyunCaptchaPrefix.value = settings.aliyun_captcha_prefix || ''
+  aliyunCaptchaRegion.value = settings.aliyun_captcha_region || 'cn'
+  linuxdoOAuthEnabled.value = settings.linuxdo_oauth_enabled
+  dingtalkOAuthEnabled.value = settings.dingtalk_oauth_enabled ?? false
+  wechatOAuthEnabled.value = isWeChatWebOAuthEnabled(settings)
+  oidcOAuthEnabled.value = settings.oidc_oauth_enabled
+  oidcOAuthProviderName.value = settings.oidc_oauth_provider_name || 'OIDC'
+  githubOAuthEnabled.value = settings.github_oauth_enabled
+  googleOAuthEnabled.value = settings.google_oauth_enabled
+  backendModeEnabled.value = settings.backend_mode_enabled
+  passwordResetEnabled.value = settings.password_reset_enabled
+  passkeyEnabled.value = settings.passkey_enabled === true
+  applyLoginAgreementSettings(settings)
 })
 
 // ==================== Login Agreement ====================
@@ -561,11 +568,13 @@ function validateForm(): boolean {
 // ==================== Form Handlers ====================
 
 async function handleLogin(): Promise<void> {
-  // Clear previous error
+  if (authActionDisabled.value) return
   errorMessage.value = ''
 
   // Validate form
   if (!validateForm()) {
+    await nextTick()
+    accessForm.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
     return
   }
 

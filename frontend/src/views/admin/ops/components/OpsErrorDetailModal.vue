@@ -2,11 +2,15 @@
   <BaseDialog :show="show" :title="title" width="full" :close-on-click-outside="true" @close="close">
     <div v-if="loading" class="flex items-center justify-center py-16">
       <div class="flex flex-col items-center gap-3">
-        <div class="h-8 w-8 animate-spin rounded-full border-b-2 border-primary-600"></div>
+        <div class="h-8 w-8 motion-safe:animate-spin rounded-full border-b-2 border-primary-600"></div>
         <div class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ t('admin.ops.errorDetail.loading') }}</div>
       </div>
     </div>
 
+    <div v-else-if="detailFailed && errorId" role="alert" class="flex flex-wrap items-center justify-center gap-3 py-10 text-sm">
+      {{ t('admin.ops.failedToLoadErrorDetail') }} · #{{ errorId }}
+      <button type="button" class="btn btn-secondary" @click="fetchDetail(errorId)">{{ t('common.tryAgain') }}</button>
+    </div>
     <div v-else-if="!detail" class="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
       {{ emptyText }}
     </div>
@@ -196,7 +200,11 @@
           <div class="text-xs text-gray-500 dark:text-gray-400" v-if="correlatedUpstreamLoading">{{ t('common.loading') }}</div>
         </div>
 
-        <div v-if="!correlatedUpstreamLoading && !correlatedUpstreamErrors.length" class="mt-3 text-sm text-gray-500 dark:text-gray-400">
+        <div v-if="relatedFailed && errorId" role="alert" class="mt-3 flex flex-wrap items-center gap-3 text-sm">
+          {{ t('admin.workbench.relatedFailed') }}
+          <button type="button" class="btn btn-secondary" @click="fetchCorrelatedUpstreamErrors(errorId)">{{ t('common.tryAgain') }}</button>
+        </div>
+        <div v-else-if="!correlatedUpstreamLoading && !correlatedUpstreamErrors.length" class="mt-3 text-sm text-gray-500 dark:text-gray-400">
           {{ t('common.noData') }}
         </div>
 
@@ -302,6 +310,10 @@ const { t } = useI18n()
 const appStore = useAppStore()
 
 const loading = ref(false)
+const detailFailed = ref(false)
+const relatedFailed = ref(false)
+let detailVersion = 0
+let relatedVersion = 0
 const detail = ref<OpsErrorDetail | null>(null)
 
 const showUpstreamList = computed(() => props.errorType === 'request')
@@ -412,6 +424,8 @@ function toggleUpstreamDetail(id: number) {
 }
 
 async function fetchCorrelatedUpstreamErrors(requestErrorId: number) {
+  const version = ++relatedVersion
+  relatedFailed.value = false
   correlatedUpstreamLoading.value = true
   try {
     const res = await opsAPI.listRequestErrorUpstreamErrors(
@@ -419,12 +433,14 @@ async function fetchCorrelatedUpstreamErrors(requestErrorId: number) {
       { page: 1, page_size: 100, view: 'all' },
       { include_detail: true }
     )
-    correlatedUpstream.value = res.items || []
+    if (version === relatedVersion) correlatedUpstream.value = res.items || []
   } catch (err) {
+    if (version !== relatedVersion) return
+    relatedFailed.value = true
     console.error('[OpsErrorDetailModal] Failed to load correlated upstream errors', err)
     correlatedUpstream.value = []
   } finally {
-    correlatedUpstreamLoading.value = false
+    if (version === relatedVersion) correlatedUpstreamLoading.value = false
   }
 }
 
@@ -447,26 +463,35 @@ function prettyJSON(raw?: string): string {
 }
 
 async function fetchDetail(id: number) {
+  const version = ++detailVersion
+  detailFailed.value = false
   loading.value = true
   try {
     const kind = props.errorType || (detail.value?.phase === 'upstream' ? 'upstream' : 'request')
-    const d = kind === 'upstream' ? await opsAPI.getUpstreamErrorDetail(id) : await opsAPI.getRequestErrorDetail(id)
-    detail.value = d
-  } catch (err: any) {
+    const result = kind === 'upstream' ? await opsAPI.getUpstreamErrorDetail(id) : await opsAPI.getRequestErrorDetail(id)
+    if (version !== detailVersion) return
+    if (!result || result.id !== id) throw new Error(t('admin.ops.failedToLoadErrorDetail'))
+    detail.value = result
+  } catch (err) {
+    if (version !== detailVersion) return
+    detailFailed.value = true
     detail.value = null
-    appStore.showError(err?.message || t('admin.ops.failedToLoadErrorDetail'))
+    appStore.showError(err instanceof Error ? err.message : t('admin.ops.failedToLoadErrorDetail'))
   } finally {
-    loading.value = false
+    if (version === detailVersion) loading.value = false
   }
 }
 
 watch(
-  () => [props.show, props.errorId] as const,
+  () => [props.show, props.errorId, props.errorType] as const,
   ([show, id]) => {
-    if (!show) {
-      detail.value = null
-      return
-    }
+    detailVersion++
+    relatedVersion++
+    detail.value = null
+    correlatedUpstream.value = []
+    loading.value = correlatedUpstreamLoading.value = false
+    detailFailed.value = relatedFailed.value = false
+    if (!show) return
     if (typeof id === 'number' && id > 0) {
       expandedUpstreamDetailIds.value = new Set()
       fetchDetail(id)

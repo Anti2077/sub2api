@@ -207,6 +207,11 @@ describe('admin AccountsView bulk edit scope', () => {
     await flushPromises()
     await wrapper.get('[data-test="edit-filtered"]').trigger('click')
     await flushPromises()
+    expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-show')).toBe('false')
+    expect(showError).toHaveBeenCalledWith('admin.workbench.noMatches')
+    listAccounts.mockResolvedValueOnce({ total: 1, items: [{ id: 1, platform: 'openai', type: 'apikey' }] })
+    await wrapper.get('[data-test="edit-filtered"]').trigger('click')
+    await flushPromises()
 
     expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-show')).toBe('true')
     expect(wrapper.get('[data-test="bulk-edit-modal"]').attributes('data-target-mode')).toBe('filtered')
@@ -307,7 +312,7 @@ describe('admin AccountsView bulk edit scope', () => {
         stubs: {
           AccountFolderSidebar: true,
           AppLayout: { template: '<div><slot /></div>' },
-          TablePageLayout: { template: '<div><slot name="table" /></div>' },
+          TablePageLayout: { template: '<div><slot name="filters" /><slot name="table" /></div>' },
           DataTable: {
             props: ['data'],
             template: '<div><div v-for="row in data" :key="row.id"><slot name="cell-upstream_billing_rate" :row="row" /></div></div>'
@@ -371,7 +376,7 @@ describe('admin AccountsView bulk edit scope', () => {
         stubs: {
           AccountFolderSidebar: true,
           AppLayout: { template: '<div><slot /></div>' },
-          TablePageLayout: { template: '<div><slot name="table" /><slot name="pagination" /></div>' },
+          TablePageLayout: { template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>' },
           DataTable: DataTableStub,
           Pagination: PaginationStub,
           ConfirmDialog: true,
@@ -447,7 +452,7 @@ describe('admin AccountsView bulk edit scope', () => {
         stubs: {
           AccountFolderSidebar: true,
           AppLayout: { template: '<div><slot /></div>' },
-          TablePageLayout: { template: '<div><slot name="table" /><slot name="pagination" /></div>' },
+          TablePageLayout: { template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>' },
           DataTable: DataTableStub,
           AccountBulkActionsBar: AccountBulkActionsBarStub,
           AccountTableActions: true,
@@ -522,7 +527,7 @@ describe('admin AccountsView bulk edit scope', () => {
         stubs: {
           AccountFolderSidebar: true,
           AppLayout: { template: '<div><slot /></div>' },
-          TablePageLayout: { template: '<div><slot name="table" /></div>' },
+          TablePageLayout: { template: '<div><slot name="filters" /><slot name="table" /></div>' },
           DataTable: DataTableStub,
           AccountBulkActionsBar: AccountBulkActionsBarStub,
           AccountTableActions: true,
@@ -595,7 +600,7 @@ describe('admin AccountsView bulk edit scope', () => {
         stubs: {
           AccountFolderSidebar: true,
           AppLayout: { template: '<div><slot /></div>' },
-          TablePageLayout: { template: '<div><slot name="table" /></div>' },
+          TablePageLayout: { template: '<div><slot name="filters" /><slot name="table" /></div>' },
           DataTable: ProbeDataTableStub,
           AccountBulkActionsBar: true,
           AccountTableActions: true,

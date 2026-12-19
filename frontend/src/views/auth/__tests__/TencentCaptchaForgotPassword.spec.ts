@@ -74,6 +74,23 @@ describe('忘记密码腾讯验证码门禁', () => {
     forgotPasswordMock.mockResolvedValue({ message: 'ok' })
   })
 
+  it('保留邮箱并在验证设置恢复后允许修改，不重复提交', async () => {
+    getPublicSettingsMock.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mountForgotPassword()
+    await flushPromises()
+    await wrapper.get('#email').setValue('sample@example.invalid')
+    await wrapper.get('form').trigger('submit')
+    expect(forgotPasswordMock).not.toHaveBeenCalled()
+    await wrapper.get('[role=alert] button').trigger('click')
+    await flushPromises()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    await wrapper.get('[role=status] button').trigger('click')
+    expect((wrapper.get('#email').element as HTMLInputElement).value).toBe('sample@example.invalid')
+    expect(forgotPasswordMock).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
   it('把公开设置中的站点传给验证码组件', async () => {
     const wrapper = mountForgotPassword()
     await flushPromises()

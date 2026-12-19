@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import PlazaGroupSection from '../PlazaGroupSection.vue'
 import PlazaModelPricingTable from '../PlazaModelPricingTable.vue'
@@ -88,6 +88,63 @@ function mountSection(g: ModelPlazaGroup) {
     }
   })
 }
+
+describe('PlazaGroupSection perimeter', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('projects table and header motion onto all four edges on wide and tall groups', async () => {
+    const preferences = Object.assign(new EventTarget(), { matches: true })
+    vi.stubGlobal('matchMedia', () => preferences)
+    vi.stubGlobal('requestAnimationFrame', (paint: FrameRequestCallback) => { paint(0); return 1 })
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    const wrapper = mountSection(group())
+    const bounds = vi.spyOn(wrapper.element, 'getBoundingClientRect')
+    const rim = wrapper.get<HTMLElement>('.plaza-rim').element
+    expect(rim.getAttribute('aria-hidden')).toBe('true')
+    for (const [width, height] of [[960, 180], [320, 1040]]) {
+      bounds.mockReturnValue(new DOMRect(40, 80, width, height))
+      for (const [left, top, edgeX, edgeY] of [
+        [.5, 0, 50, 0], [.5, .75, 50, 100], [0, .75, 0, 75], [1, .25, 100, 25],
+        [0, 0, 0, 0], [1, 1, 100, 100], [.75, 1, 75, 100], [.25, 1, 25, 100],
+      ]) {
+        await wrapper.get(top === 0 ? 'header' : 'plaza-model-pricing-table-stub').trigger('pointermove', {
+          pointerType: 'mouse', clientX: 40 + left * width, clientY: 80 + top * height,
+        })
+        expect(rim.style.getPropertyValue('--beam-x')).toBe(`${edgeX}%`)
+        expect(rim.style.getPropertyValue('--beam-y')).toBe(`${edgeY}%`)
+        expect(rim.style.opacity).toBe('1')
+      }
+    }
+    preferences.matches = false
+    preferences.dispatchEvent(new Event('change'))
+    expect(rim.style.opacity).toBe('')
+    await wrapper.trigger('pointermove', { pointerType: 'mouse', clientX: 80, clientY: 100 })
+    expect(rim.style.opacity).toBe('')
+    wrapper.unmount()
+  })
+
+  it('ignores touch and cancels pending paint on exit or disposal', async () => {
+    const preferences = Object.assign(new EventTarget(), { matches: true })
+    vi.stubGlobal('matchMedia', () => preferences)
+    const request = vi.fn(() => 42)
+    const cancel = vi.fn()
+    vi.stubGlobal('requestAnimationFrame', request)
+    vi.stubGlobal('cancelAnimationFrame', cancel)
+    const wrapper = mountSection(group())
+    await wrapper.trigger('pointermove', { pointerType: 'touch' })
+    expect(request).not.toHaveBeenCalled()
+    for (const exit of ['pointercancel', 'pointerleave', 'unmount']) {
+      await wrapper.trigger('pointermove', { pointerType: 'mouse' })
+      cancel.mockClear()
+      if (exit === 'unmount') wrapper.unmount()
+      else await wrapper.trigger(exit)
+      expect(cancel).toHaveBeenCalledWith(42)
+    }
+  })
+})
 
 const NOTE = 'modelPlaza.detail.longContextDisabledNote'
 

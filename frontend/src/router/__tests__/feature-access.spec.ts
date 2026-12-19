@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { RouteRecordRaw } from 'vue-router'
 
 type NavigationGuard = (
   to: Record<string, any>,
@@ -8,6 +9,7 @@ type NavigationGuard = (
 
 const routerHarness = vi.hoisted(() => ({
   guard: null as NavigationGuard | null,
+  routes: [] as RouteRecordRaw[],
 }))
 
 const authStore = vi.hoisted(() => ({
@@ -34,9 +36,10 @@ const appStore = vi.hoisted(() => ({
 
 vi.mock('vue-router', () => ({
   createWebHistory: vi.fn(() => ({})),
-  createRouter: vi.fn(() => ({
+  createRouter: vi.fn(({ routes }: { routes: RouteRecordRaw[] }) => ({
     beforeEach: vi.fn((guard: NavigationGuard) => {
       routerHarness.guard = guard
+      routerHarness.routes = routes
     }),
     afterEach: vi.fn(),
     onError: vi.fn(),
@@ -87,7 +90,7 @@ function createDeferred<T>() {
   return { promise, resolve }
 }
 
-function runGuard(meta: Record<string, unknown>, path: string) {
+function runGuard(meta: Record<string, unknown>, path: string, query: Record<string, string> = {}) {
   if (!routerHarness.guard) {
     throw new Error('router guard was not registered')
   }
@@ -97,6 +100,7 @@ function runGuard(meta: Record<string, unknown>, path: string) {
     {
       path,
       fullPath: path,
+      query,
       name: 'FeatureRoute',
       params: {},
       meta: { requiresAuth: true, ...meta },
@@ -120,6 +124,44 @@ describe('feature route guard', () => {
     appStore.publicSettingsLoaded = false
     appStore.cachedPublicSettings = null
     appStore.fetchPublicSettings.mockReset()
+  })
+
+  it.each([
+    ['/farm', '/cards', false],
+    ['/admin/farm', '/admin/reward-cards', true],
+  ] as const)('sends retired %s bookmarks to the protected card page', (path, target, admin) => {
+    const source = routerHarness.routes.find(route => route.path === path)
+    const destination = routerHarness.routes.find(route => route.path === target)
+    expect(source?.redirect).toBe(target)
+    expect(source?.component).toBeUndefined()
+    expect(destination?.meta).toMatchObject({ requiresAuth: true, requiresAdmin: admin })
+    expect(destination?.component).toBeTypeOf('function')
+  })
+
+  it.each(['/cards', '/redeem'])('opens old %s links in billing without forwarding payment parameters', async path => {
+    appStore.publicSettingsLoaded = true
+    appStore.cachedPublicSettings = { payment_enabled: true }
+    const { navigation, next } = runGuard({}, path, { tab: 'redeem', group: '4' })
+    await navigation
+    expect(next).toHaveBeenCalledWith({ path: '/purchase', query: { tab: 'redeem' }, replace: true })
+  })
+
+  it('keeps redemption independent of disabled payments without redirect loops', async () => {
+    appStore.publicSettingsLoaded = true
+    appStore.cachedPublicSettings = { payment_enabled: false }
+    for (const path of ['/purchase', '/cards', '/redeem']) {
+      const { navigation, next } = runGuard({ requiresPayment: path === '/purchase' }, path, { tab: 'redeem' })
+      await navigation
+      if (path === '/redeem') expect(next).toHaveBeenCalledWith()
+      else expect(next).toHaveBeenCalledWith({ path: '/redeem', replace: true })
+    }
+  })
+
+  it.each(['/purchase', '/cards', '/redeem'])('keeps simple mode out of the redemption form at %s', async path => {
+    authStore.isSimpleMode = true
+    const { navigation, next } = runGuard({}, path, { tab: 'redeem' })
+    await navigation
+    expect(next).toHaveBeenCalledWith('/dashboard')
   })
 
   it('waits for the first public-settings request before deciding payment access', async () => {

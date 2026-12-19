@@ -1,6 +1,6 @@
 <template>
-  <BaseDialog :show="show" :title="t('admin.promptAudit.events.filterDeleteDialogTitle')" width="wide" @close="$emit('close')">
-    <div class="space-y-5 text-sm">
+  <BaseDialog :show="show" :title="t('admin.promptAudit.events.filterDeleteDialogTitle')" width="wide" :show-close-button="!deleting" :close-on-escape="!deleting" @close="!deleting && $emit('close')">
+    <div class="space-y-5 text-sm" :inert="deleting">
       <p class="text-gray-500 dark:text-dark-300">{{ t('admin.promptAudit.events.filterDeleteDialogDesc') }}</p>
 
       <fieldset>
@@ -97,7 +97,7 @@
         <p v-if="confirmDisabledReason" class="mr-auto text-xs text-gray-500 dark:text-dark-400" data-test="confirm-disabled-reason">
           {{ t(confirmDisabledReason) }}
         </p>
-        <button type="button" class="btn btn-secondary" @click="$emit('close')">{{ t('common.cancel') }}</button>
+        <button type="button" class="btn btn-secondary" :disabled="deleting" @click="$emit('close')">{{ t('common.cancel') }}</button>
         <button type="button" class="btn btn-secondary" :disabled="!canPreview || previewing || deleting" data-test="run-delete-preview" @click="requestPreview">
           {{ previewing ? t('admin.promptAudit.events.filterDeletePreviewing') : t('admin.promptAudit.events.filterDeletePreviewAction') }}
         </button>
@@ -163,17 +163,14 @@ watch(
 
 const canPreview = computed(() => preset.value !== 'custom' || hasExplicitDeleteRange(local))
 
-// One-click flow: a valid criteria selection is enough to confirm — the parent
-// mints the server-side confirmation token on the fly. The button stays
-// disabled only when the range is invalid, work is in flight, or a fresh
-// preview already proved there is nothing to delete.
 const confirmDisabled = computed(
-  () => !canPreview.value || props.previewing || props.deleting || (props.preview !== null && props.preview.matched_count === 0),
+  () => !canPreview.value || props.previewing || props.deleting || !props.preview?.matched_count,
 )
 const confirmDisabledReason = computed(() => {
   if (props.previewing || props.deleting) return ''
   if (!canPreview.value) return 'admin.promptAudit.events.filterDeleteConfirmInvalidRange'
-  if (props.preview && props.preview.matched_count === 0) return 'admin.promptAudit.events.filterDeleteConfirmNoMatches'
+  if (!props.preview) return 'admin.promptAudit.events.filterDeleteNeedPreview'
+  if (props.preview.matched_count === 0) return 'admin.promptAudit.events.filterDeleteConfirmNoMatches'
   return ''
 })
 

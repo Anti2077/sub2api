@@ -1,7 +1,5 @@
 <template>
-  <div class="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-    <!-- Left: Search + Filters -->
-    <div class="flex flex-1 flex-wrap items-center gap-3">
+  <div class="admin-fields">
       <div class="relative w-full sm:w-64">
         <Icon
           name="search"
@@ -10,7 +8,8 @@
         />
         <input
           v-model="search"
-          type="text"
+          type="search"
+          :aria-label="t('admin.channelMonitor.searchPlaceholder')"
           :placeholder="t('admin.channelMonitor.searchPlaceholder')"
           class="input pl-10"
           @input="$emit('search-input')"
@@ -19,6 +18,7 @@
 
       <Select
         v-model="provider"
+        :aria-label="t('admin.channelMonitor.allProviders')"
         :options="providerFilterOptions"
         :placeholder="t('admin.channelMonitor.allProviders')"
         class="w-44"
@@ -27,36 +27,12 @@
 
       <Select
         v-model="enabled"
+        :aria-label="t('admin.channelMonitor.enabledFilter')"
         :options="enabledFilterOptions"
         :placeholder="t('admin.channelMonitor.enabledFilter')"
         class="w-40"
         @change="$emit('reload')"
       />
-    </div>
-
-    <!-- Right: Actions -->
-    <div class="flex w-full flex-shrink-0 flex-wrap items-center justify-end gap-3 lg:w-auto">
-      <button
-        @click="$emit('reload')"
-        :disabled="loading"
-        class="btn btn-secondary"
-        :title="t('common.refresh')"
-      >
-        <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-      </button>
-      <button
-        @click="$emit('manage-templates')"
-        class="btn btn-secondary"
-        :title="t('admin.channelMonitor.template.manageButton')"
-      >
-        <Icon name="cog" size="md" class="mr-2" />
-        {{ t('admin.channelMonitor.template.manageButton') }}
-      </button>
-      <button @click="$emit('create')" class="btn btn-primary">
-        <Icon name="plus" size="md" class="mr-2" />
-        {{ t('admin.channelMonitor.createButton') }}
-      </button>
-    </div>
   </div>
 </template>
 
@@ -86,8 +62,6 @@ defineProps<{
 
 defineEmits<{
   (e: 'reload'): void
-  (e: 'create'): void
-  (e: 'manage-templates'): void
   (e: 'search-input'): void
 }>()
 

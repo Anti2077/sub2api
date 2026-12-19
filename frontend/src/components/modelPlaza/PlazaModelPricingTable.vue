@@ -69,14 +69,16 @@
                 <span class="min-w-0 break-words font-medium text-gray-900 dark:text-white">{{ m.name }}</span>
                 <button
                   type="button"
-                  class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-dark-300 dark:hover:bg-dark-700 dark:hover:text-primary-400"
+                  class="tide-copy inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-dark-300 dark:hover:bg-dark-700 dark:hover:text-primary-400"
+                  :class="{ 'is-copied': copiedId === key }"
                   :title="t('modelPlaza.table.copyModelId', { model: m.name })"
                   :aria-label="t('modelPlaza.table.copyModelId', { model: m.name })"
-                  @click="copyToClipboard(m.name)"
+                  @click="copy(m.name, key)"
                 >
-                  <Icon name="copy" size="sm" aria-hidden="true" />
+                  <Icon :name="copiedId === key ? 'check' : 'copy'" size="sm" aria-hidden="true" />
                 </button>
               </span>
+              <slot name="actions" :model="m.name" />
               <!-- 时段徽章紧跟模型名,其余徽章排在后面,空间不足时先换行的是它们 -->
               <span
                 v-if="period"
@@ -332,7 +334,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
-import { useClipboard } from '@/composables/useClipboard'
+import { useCopyFeedback } from '@/composables/useCopyFeedback'
 import { formatScaled, resolveIntervalPrices } from '@/utils/pricing'
 import { platformAccentColor, platformBadgeLightClass, platformLabel } from '@/utils/platformColors'
 import {
@@ -379,7 +381,7 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
-const { copyToClipboard } = useClipboard()
+const { copiedId, copy } = useCopyFeedback()
 
 /** 实付分区只从平台拿一个主色,浅底/标题/下划线全部由 scoped CSS 用 color-mix 派生。 */
 const accentStyle = computed(() => ({ '--plaza-accent': platformAccentColor(props.platform ?? '') }))
@@ -610,8 +612,16 @@ function trimZero(n: number): string {
   transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-tbody tr:hover .pz-cell {
+tbody tr:is(:hover, :focus-within) .pz-cell {
   background-color: var(--pz-bg-hover);
+}
+
+tbody tr:is(:hover, :focus-within) > td:first-child {
+  box-shadow: inset 3px 0 var(--solar);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--swell) 13%, transparent), transparent);
+}
+@media (pointer: coarse) {
+  .tide-copy { width: 44px; height: 44px; }
 }
 
 .pz-title {

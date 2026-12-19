@@ -73,8 +73,10 @@ describe('ProfileView', () => {
     })
   })
 
-  it('renders the simplified single-column profile shell without separate stat cards', async () => {
+  it('keeps forms mounted across sections and retries missing settings', async () => {
+    fetchPublicSettingsMock.mockResolvedValueOnce(null).mockResolvedValueOnce({ balance_low_notify_enabled: true })
     const wrapper = mount(ProfileView, {
+      attachTo: document.body,
       global: {
         stubs: {
           AppLayout: { template: '<div><slot /></div>' },
@@ -95,5 +97,17 @@ describe('ProfileView', () => {
     expect(wrapper.get('[data-testid="profile-shell"]').html()).toContain('profile-info-card')
     expect(wrapper.get('[data-testid="profile-shell"]').html()).toContain('profile-password-form')
     expect(wrapper.get('[data-testid="profile-shell"]').html()).toContain('profile-totp-card')
+    expect(wrapper.find('#profile-alerts').exists()).toBe(false)
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    const security = wrapper.get('#profile-security').element
+    await wrapper.get('[aria-controls="profile-security"]').trigger('click')
+    expect(wrapper.get('#profile-security').isVisible()).toBe(true)
+    await wrapper.get('[aria-controls="profile-alerts"]').trigger('click')
+    expect(wrapper.get('#profile-security').element).toBe(security)
+    expect(wrapper.get('#profile-security').isVisible()).toBe(false)
+    expect(wrapper.get('#profile-alerts').isVisible()).toBe(true)
+    wrapper.unmount()
   })
 })

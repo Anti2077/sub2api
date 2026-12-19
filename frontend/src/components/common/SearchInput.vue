@@ -6,7 +6,7 @@
     <input
       v-model="searchValue"
       type="text"
-      class="input pl-10"
+      class="input pl-10 tide-halo"
       :placeholder="placeholder"
     />
   </div>

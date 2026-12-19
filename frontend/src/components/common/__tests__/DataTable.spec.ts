@@ -83,6 +83,31 @@ describe('DataTable', () => {
     expect(nameHeader.findAll('svg')[1].classes()).toContain('text-primary-600')
   })
 
+  it('supports keyboard sorting and only opens a row when the row itself has focus', async () => {
+    const row = { id: 7, name: 'Example' }
+    const wrapper = mount(DataTable, {
+      props: {
+        data: [row],
+        columns: [{ key: 'name', label: 'Name', sortable: true }],
+        clickableRows: true,
+        selectable: true,
+        defaultSortKey: 'name',
+        defaultSortOrder: 'asc'
+      }
+    })
+    const header = wrapper.get('th[aria-sort]')
+    expect(header.attributes('tabindex')).toBe('0')
+    await header.trigger('keydown', { key: 'Enter' })
+    expect(header.attributes('aria-sort')).toBe('descending')
+    await header.trigger('keydown', { key: ' ' })
+    expect(header.attributes('aria-sort')).toBe('ascending')
+    await wrapper.get('[data-test="select-row"]').trigger('keydown', { key: 'Enter' })
+    expect(wrapper.emitted('rowClick')).toBeUndefined()
+    await wrapper.get('tr[data-row-id]').trigger('keydown', { key: 'Enter' })
+    expect(wrapper.emitted('rowClick')).toEqual([[row]])
+    wrapper.unmount()
+  })
+
   it('renders every row with no virtual padding spacer for small datasets (virtualization off)', async () => {
     const data = Array.from({ length: 8 }, (_, i) => ({ id: i + 1, name: `Row ${i + 1}` }))
     const wrapper = mount(DataTable, {

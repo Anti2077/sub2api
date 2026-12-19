@@ -1,12 +1,11 @@
 <template>
   <AppLayout>
-    <div class="space-y-6">
-      <UsageStatsCards :stats="usageStats" />
+    <div class="min-w-0 space-y-4 tide-enter">
       <!-- Charts Section -->
       <div class="space-y-4">
         <div class="card p-4">
-          <div class="flex flex-wrap items-center gap-4">
-            <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-3">
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
               <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.timeRange') }}:</span>
               <DateRangePicker
                 v-model:start-date="startDate"
@@ -14,15 +13,24 @@
                 @change="onDateRangeChange"
               />
             </div>
-            <div class="ml-auto flex items-center gap-2">
+            <button v-if="activeTab !== 'errors'" class="btn btn-secondary ms-auto gap-2" type="button" :aria-expanded="chartsOpen" aria-controls="usage-charts" @click="chartsOpen = !chartsOpen">
+              <Icon name="chart" size="sm" />{{ t('admin.workbench.chartToggle') }}<Icon :name="chartsOpen ? 'chevronUp' : 'chevronDown'" size="xs" />
+            </button>
+            <div v-show="showCharts" class="flex items-center gap-2">
               <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.granularity') }}:</span>
               <div class="w-28">
-                <Select v-model="granularity" :options="granularityOptions" @change="loadChartData" />
+                <Select v-model="granularity" :aria-label="t('admin.dashboard.granularity')" :options="granularityOptions" @change="loadChartData" />
               </div>
             </div>
           </div>
         </div>
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div v-if="activeTab !== 'errors' && (statsFailed || chartFailed || modelFailed)" role="alert" class="card flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+          {{ t('admin.workbench.chartError') }}
+          <button type="button" class="btn btn-secondary" :disabled="chartsLoading || modelStatsLoading || endpointStatsLoading" @click="refreshData">{{ t('common.tryAgain') }}</button>
+        </div>
+        <UsageStatsCards v-if="activeTab !== 'errors' && usageStats && !statsFailed" :stats="usageStats" />
+        <div v-show="showCharts" id="usage-charts" class="space-y-4">
+        <div class="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
           <ModelDistributionChart
             v-model:source="modelDistributionSource"
             v-model:metric="modelDistributionMetric"
@@ -46,7 +54,7 @@
             :filters="breakdownFilters"
           />
         </div>
-        <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div class="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
           <EndpointDistributionChart
             v-model:source="endpointDistributionSource"
             v-model:metric="endpointDistributionMetric"
@@ -63,6 +71,7 @@
           />
           <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" />
         </div>
+        </div>
       </div>
       <!-- 明细区：tab 栏 + 筛选 + 内容收进同一张卡片，消除割裂感 -->
       <div class="card">
@@ -72,6 +81,7 @@
             :key="tab.key"
             type="button"
             data-testid="usage-detail-tab"
+            :aria-pressed="activeTab === tab.key"
             class="-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-3 text-sm font-medium transition-colors sm:px-4"
             :class="activeTab === tab.key
               ? 'border-primary-500 text-primary-600 dark:text-primary-400'
@@ -83,6 +93,13 @@
           </button>
         </div>
 
+        <div v-if="activeTab === 'errors'" class="flex flex-wrap items-center gap-2 bg-[var(--well)] p-3 text-sm">
+          <strong role="status" class="tide-number me-1">{{ errLoading ? t('common.loading') : errorsFailed ? t('usage.errors.failedToLoad') : t('admin.workbench.failureCount', { count: errTotal }) }}</strong>
+          <button v-for="code in [429, 502, 503, 504]" :key="code" type="button" class="btn btn-sm tide-number" :data-status="code"
+            :aria-pressed="filters.status_code === code" :class="filters.status_code === code ? 'btn-primary' : 'btn-secondary'" @click="filterStatus(code)">{{ code }}</button>
+          <span v-if="filters.model" class="min-w-0 break-all text-[var(--link)]">{{ t('admin.workbench.modelScope', { model: filters.model }) }}</span>
+          <p class="w-full text-xs text-[var(--muted)]">{{ t('admin.workbench.errorScope') }}</p>
+        </div>
         <UsageFilters v-model="filters" ref="usageFiltersRef" flat :mode="activeTab" class="border-b border-gray-100 dark:border-dark-700/50" :start-date="startDate" :end-date="endDate" :exporting="exporting" :model-options="modelNameOptions" @change="applyFilters" @refresh="refreshData" @reset="resetFilters" @cleanup="openCleanupDialog" @export="exportToExcel">
           <template #after-reset>
             <ColumnSettingsDropdown
@@ -100,7 +117,11 @@
           </template>
         </UsageFilters>
 
-        <div v-show="activeTab === 'usage'" class="overflow-hidden rounded-b-2xl">
+        <div v-if="activeTab === 'usage' && logsFailed || activeTab === 'errors' && errorsFailed" role="alert" class="flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
+          {{ t('admin.workbench.loadFailed') }}
+          <button data-testid="retry-details" type="button" class="btn btn-secondary" @click="activeTab === 'errors' ? loadAdminErrors() : loadLogs()">{{ t('common.tryAgain') }}</button>
+        </div>
+        <div v-show="activeTab === 'usage' && !logsFailed" :inert="loading" class="overflow-hidden rounded-b-2xl">
           <UsageTable
             flat
             :data="usageLogs"
@@ -115,7 +136,7 @@
           />
           <Pagination v-if="pagination.total > 0" :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" />
         </div>
-        <div v-show="activeTab === 'errors'" class="overflow-hidden rounded-b-2xl">
+        <div v-show="activeTab === 'errors' && !errorsFailed" :inert="errLoading" class="overflow-hidden rounded-b-2xl">
           <OpsErrorLogTable
             flat
             :rows="errRows" :total="errTotal" :loading="errLoading"
@@ -192,6 +213,15 @@ type DistributionMetric = 'tokens' | 'actual_cost'
 type EndpointSource = 'inbound' | 'upstream' | 'path'
 type ModelDistributionSource = 'requested' | 'upstream' | 'mapping'
 const route = useRoute()
+const chartsOpen = ref(true)
+const showCharts = computed(() => chartsOpen.value && activeTab.value !== 'errors')
+const logsFailed = ref(false)
+const statsFailed = ref(false)
+const modelFailed = ref(false)
+const chartFailed = ref(false)
+const errorsFailed = ref(false)
+let errorVersion = 0
+let chartDelay: number
 const usageStats = ref<AdminUsageStatsResponse | null>(null); const usageLogs = ref<AdminUsageLog[]>([]); const loading = ref(false); const exporting = ref(false)
 const trendData = ref<TrendDataPoint[]>([]); const requestedModelStats = ref<ModelStat[]>([]); const upstreamModelStats = ref<ModelStat[]>([]); const mappingModelStats = ref<ModelStat[]>([]); const groupStats = ref<GroupStat[]>([]); const chartsLoading = ref(false); const modelStatsLoading = ref(false); const granularity = ref<'day' | 'hour'>('hour')
 const modelDistributionMetric = ref<DistributionMetric>('tokens')
@@ -231,7 +261,7 @@ const breakdownFilters = computed(() => {
 })
 
 const modelNameOptions = computed(() =>
-  Array.from(new Set(requestedModelStats.value.map((m) => m.model).filter(Boolean))).sort()
+  Array.from(new Set([filters.value.model || '', ...requestedModelStats.value.map(item => item.model)].filter(Boolean))).sort()
 )
 
 const handleUserClick = async (userId: number) => {
@@ -300,6 +330,7 @@ const applyRouteQueryFilters = () => {
   const queryStartDate = getSingleQueryValue(route.query.start_date)
   const queryEndDate = getSingleQueryValue(route.query.end_date)
   const queryUserId = getNumericQueryValue(route.query.user_id)
+  if (getSingleQueryValue(route.query.tab) === 'errors') activeTab.value = 'errors'
 
   if (queryStartDate) {
     startDate.value = queryStartDate
@@ -311,6 +342,7 @@ const applyRouteQueryFilters = () => {
   filters.value = {
     ...filters.value,
     user_id: queryUserId,
+    model: getSingleQueryValue(route.query.model)?.trim() || undefined,
     start_date: startDate.value,
     end_date: endDate.value
   }
@@ -349,6 +381,13 @@ const onDateRangeChange = (range: { startDate: string; endDate: string; preset: 
   applyFilters()
 }
 
+const usageScope = computed(() => {
+  const scope = { ...filters.value }
+  delete scope.status_code
+  delete scope.error_phase
+  delete scope.error_category
+  return scope
+})
 const buildUsageListParams = (
   page: number,
   pageSize: number,
@@ -360,7 +399,7 @@ const buildUsageListParams = (
     page,
     page_size: pageSize,
     exact_total: exactTotal,
-    ...filters.value,
+    ...usageScope.value,
     stream: legacyStream === null ? undefined : legacyStream,
     sort_by: sortState.sort_by,
     sort_order: sortState.sort_order
@@ -374,8 +413,13 @@ const loadLogs = async () => {
       buildUsageListParams(pagination.page, pagination.page_size, false),
       { signal: c.signal }
     )
-    if(!c.signal.aborted) { usageLogs.value = res.items; pagination.total = res.total }
-  } catch (error: any) { if(error?.name !== 'AbortError') console.error('Failed to load usage logs:', error) } finally { if(abortController === c) loading.value = false }
+    if (c.signal.aborted) return
+    logsFailed.value = false
+    usageLogs.value = res.items
+    pagination.total = res.total
+  } catch {
+    if (!c.signal.aborted) logsFailed.value = true
+  } finally { if (abortController === c) loading.value = false }
 }
 const loadStats = async (force = false) => {
   const seq = ++statsReqSeq
@@ -384,17 +428,19 @@ const loadStats = async (force = false) => {
     const requestType = filters.value.request_type
     const legacyStream = requestType ? requestTypeToLegacyStream(requestType) : filters.value.stream
     const s = await adminAPI.usage.getStats({
-      ...filters.value,
+      ...usageScope.value,
       stream: legacyStream === null ? undefined : legacyStream,
       ...(force ? { nocache: 1 } : {}),
     })
     if (seq !== statsReqSeq) return
+    statsFailed.value = false
     usageStats.value = s
     inboundEndpointStats.value = s.endpoints || []
     upstreamEndpointStats.value = s.upstream_endpoints || []
     endpointPathStats.value = s.endpoint_paths || []
   } catch (error) {
     if (seq !== statsReqSeq) return
+    statsFailed.value = true
     console.error('Failed to load usage stats:', error)
     inboundEndpointStats.value = []
     upstreamEndpointStats.value = []
@@ -448,9 +494,11 @@ const loadModelStats = async (source: ModelDistributionSource, force = false) =>
     } else {
       mappingModelStats.value = models
     }
+    modelFailed.value = false
     loadedModelSources[source] = true
   } catch (error) {
     if (seq !== modelStatsReqSeq) return
+    modelFailed.value = true
     console.error('Failed to load model stats:', error)
     if (source === 'requested') {
       requestedModelStats.value = []
@@ -492,9 +540,15 @@ const loadChartData = async () => {
       include_users_trend: false
     })
     if (seq !== chartReqSeq) return
+    chartFailed.value = false
     trendData.value = snapshot.trend || []
     groupStats.value = snapshot.groups || []
-  } catch (error) { console.error('Failed to load chart data:', error) } finally { if (seq === chartReqSeq) chartsLoading.value = false }
+  } catch {
+    if (seq !== chartReqSeq) return
+    chartFailed.value = true
+    trendData.value = []
+    groupStats.value = []
+  } finally { if (seq === chartReqSeq) chartsLoading.value = false }
 }
 const applyFilters = () => {
   pagination.page = 1
@@ -507,7 +561,10 @@ const applyFilters = () => {
   if (activeTab.value === 'errors') {
     loadAdminErrors()
   } else {
+    errorVersion++
+    errLoading.value = false
     errRows.value = []
+    errTotal.value = 0
   }
 }
 const refreshData = () => {
@@ -816,8 +873,9 @@ const rankingMounted = ref(false)
 const rankingRef = ref<InstanceType<typeof UserTokenRanking> | null>(null)
 
 const switchTab = (tab: DetailTab) => {
+  if (tab === activeTab.value) return
   activeTab.value = tab
-  if (tab === 'errors' && errRows.value.length === 0) loadAdminErrors()
+  if (tab === 'errors') void loadAdminErrors()
   if (tab === 'ranking') rankingMounted.value = true
 }
 
@@ -836,7 +894,14 @@ const selectedErrorId = ref<number | null>(null)
 const toRFC3339 = (d: string | undefined, endOfDay = false): string | undefined =>
   d ? new Date(d + (endOfDay ? 'T23:59:59.999' : 'T00:00:00')).toISOString() : undefined
 
+function filterStatus(code: number) {
+  filters.value.status_code = filters.value.status_code === code ? null : code
+  errPage.value = 1
+  void loadAdminErrors()
+}
 const loadAdminErrors = async () => {
+  const version = ++errorVersion
+  errorsFailed.value = false
   errLoading.value = true
   try {
     const resp = await listErrorLogs({
@@ -856,13 +921,18 @@ const loadAdminErrors = async () => {
       sort_by: errSortBy.value,
       sort_order: errSortOrder.value,
     })
+    if (version !== errorVersion) return
     errRows.value = resp.items
     errTotal.value = resp.total
   } catch (error) {
+    if (version !== errorVersion) return
+    errorsFailed.value = true
+    errRows.value = []
+    errTotal.value = 0
     console.error('Failed to load admin errors:', error)
     appStore.showError(t('usage.errors.failedToLoad'))
   } finally {
-    errLoading.value = false
+    if (version === errorVersion) errLoading.value = false
   }
 }
 
@@ -878,11 +948,12 @@ const openError = (id: number) => { selectedErrorId.value = id; showErrorModal.v
 
 onMounted(() => {
   applyRouteQueryFilters()
+  if (activeTab.value === 'errors') void loadAdminErrors()
   void loadRouteUserFilterLabel()
   loadLogs()
   loadStats()
   loadModelStats(modelDistributionSource.value, true)
-  window.setTimeout(() => {
+  chartDelay = window.setTimeout(() => {
     void loadChartData()
   }, 120)
   loadSavedColumns()
@@ -890,7 +961,15 @@ onMounted(() => {
   columnOrder.value = loadColumnOrder(COLUMN_ORDER_KEY, allColumns.value)
   errColumnOrder.value = loadColumnOrder(ERR_COLUMN_ORDER_KEY, errAllColumns.value)
 })
-onUnmounted(() => { abortController?.abort(); exportAbortController?.abort() })
+onUnmounted(() => {
+  window.clearTimeout(chartDelay)
+  errorVersion++
+  statsReqSeq++
+  chartReqSeq++
+  modelStatsReqSeq++
+  abortController?.abort()
+  exportAbortController?.abort()
+})
 
 watch(modelDistributionSource, (source) => {
   void loadModelStats(source)

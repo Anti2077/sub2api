@@ -2,9 +2,21 @@
   <AppLayout>
     <TablePageLayout>
       <template #filters>
-        <div class="flex flex-col gap-3">
+        <div class="tide-enter flex flex-col gap-3" :inert="bulkBusy">
+          <div class="flex flex-wrap items-center gap-3 rounded-xl bg-[var(--well)] px-4 py-3 text-sm">
+            <span v-if="!listError" class="inline-flex items-center gap-2 tabular-nums" role="status">
+              <Icon name="sparkles" size="md" class="text-primary-600 dark:text-primary-300" />
+              {{ loadingJobs || loadingKeys ? t('common.loading') : t('batchImage.pageStats', pageStats) }}
+            </span>
+            <button type="button" class="btn btn-secondary btn-sm ms-auto" aria-controls="batch-filter-fields"
+              :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen">
+              <Icon name="filter" size="sm" />{{ t('admin.workbench.filters') }} · {{ filterCount }}
+              <Icon :name="filtersOpen ? 'chevronUp' : 'chevronDown'" size="xs" />
+            </button>
+          </div>
+          <RecoveryNotice v-if="listError" :message="listError" retryable :busy="loadingJobs || loadingKeys" @retry="refreshPage" />
           <div class="flex flex-col gap-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
-            <div class="grid w-full grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[260px_160px_144px_152px] 2xl:w-auto">
+            <div id="batch-filter-fields" v-show="filtersOpen" class="grid w-full grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[260px_160px_144px_152px] 2xl:w-auto">
               <div class="min-w-0">
                 <SearchInput
                   v-model="filters.taskName"
@@ -36,7 +48,7 @@
           </div>
 
           <div
-            v-if="selectedJobIds.size"
+            v-if="selectedJobIds.size && !listError && !loadingJobs && !loadingKeys"
             class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-3 py-2 shadow-sm dark:border-dark-700 dark:bg-dark-800"
           >
             <i18n-t
@@ -50,11 +62,13 @@
                 <span class="font-medium text-gray-900 dark:text-white">{{ selectedJobIds.size }}</span>
               </template>
             </i18n-t>
+            <span role="status" class="text-xs tabular-nums text-[var(--muted)]">{{ t('batchImage.eligible', { download: selectedDownloadableRows.length, remove: deletableRows.length }) }}</span>
             <div class="flex flex-wrap items-center gap-2">
+              <button type="button" class="btn btn-secondary btn-sm" :disabled="bulkBusy" @click="selectedJobIds = new Set()">{{ t('batchImage.clearSelection') }}</button>
               <button
                 type="button"
                 class="btn btn-secondary btn-sm"
-                :disabled="bulkDownloading || selectedDownloadableRows.length === 0"
+                :disabled="bulkBusy || downloading || selectedDownloadableRows.length === 0"
                 @click="downloadSelectedJobs"
               >
                 <Icon :name="bulkDownloading ? 'refresh' : 'download'" size="sm" class="mr-1.5" :class="bulkDownloading ? 'animate-spin' : ''" />
@@ -63,7 +77,7 @@
               <button
                 type="button"
                 class="btn btn-secondary btn-sm text-red-600 hover:text-red-700 dark:text-red-400"
-                :disabled="bulkDeleting"
+                :disabled="bulkBusy || !!deletingBatchId || !deletableRows.length"
                 @click="deleteSelectedJobs"
               >
                 <Icon :name="bulkDeleting ? 'refresh' : 'trash'" size="sm" class="mr-1.5" :class="bulkDeleting ? 'animate-spin' : ''" />
@@ -75,7 +89,7 @@
       </template>
 
       <template #table>
-        <DataTable
+        <DataTable v-if="!listError" :inert="bulkBusy"
           :columns="columns"
           :data="visibleBatchJobs"
           :loading="loadingKeys || loadingJobs"
@@ -86,6 +100,7 @@
             <input
               type="checkbox"
               class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+              :aria-label="t('common.selectAll')"
               :checked="allVisibleSelected"
               :indeterminate="someVisibleSelected"
               @change="toggleAllVisible(($event.target as HTMLInputElement).checked)"
@@ -96,6 +111,7 @@
             <input
               type="checkbox"
               class="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+              :aria-label="row.task_name || row.id"
               :checked="selectedJobIds.has(row.id)"
               @change="toggleJobSelection(row.id, ($event.target as HTMLInputElement).checked)"
               @click.stop
@@ -103,7 +119,7 @@
           </template>
 
           <template #cell-id="{ row }">
-	            <div class="flex w-[220px] items-start gap-1" :class="row.is_child ? 'pl-6' : ''">
+	            <div class="flex w-full min-w-0 items-start gap-1 md:w-[220px]" :class="row.is_child ? 'pl-6' : ''">
 	              <button
 	                v-if="row.child_count > 0 && !row.is_child"
 	                type="button"
@@ -148,7 +164,8 @@
 
           <template #cell-status="{ row }">
             <div class="flex justify-center">
-              <span :class="statusBadgeClass(displayJob(row))" class="badge">
+              <span :class="statusBadgeClass(displayJob(row))" class="badge inline-flex items-center gap-1.5">
+                <span v-if="canCancel(row)" class="h-1.5 w-1.5 rounded-full bg-current motion-safe:animate-pulse" aria-hidden="true" />
                 {{ statusLabel(displayJob(row)) }}
               </span>
             </div>
@@ -161,6 +178,9 @@
               <span :class="displayJob(row).fail_count > 0 ? 'text-red-600 dark:text-red-300' : 'text-gray-400 dark:text-gray-500'">{{ displayJob(row).fail_count }}</span>
               <span class="text-xs text-gray-400 dark:text-gray-500">{{ t('batchImage.list.totalCount', { n: displayJob(row).item_count }) }}</span>
             </div>
+            <progress v-if="row.item_count > 0" class="mx-auto mt-1 block h-1.5 w-24 max-w-full accent-primary-500"
+              :aria-label="`${row.task_name} · ${t('batchImage.progress')}`" :max="row.item_count"
+              :value="Math.min(row.item_count, displayJob(row).success_count + displayJob(row).fail_count)" />
           </template>
 
           <template #cell-cost="{ row }">
@@ -175,46 +195,24 @@
             </span>
           </template>
 
-	          <template #cell-actions="{ row }">
-	            <div class="flex items-center justify-center gap-1">
-              <button
-                type="button"
-                class="batch-row-action flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/30 dark:hover:bg-dark-700 dark:hover:text-primary-400"
-                :title="t('batchImage.actions.viewDetail')"
-                @click="selectJob(row.id)"
-              >
-                <Icon name="eye" size="sm" />
-                <span class="text-xs">{{ t('common.view') }}</span>
+          <template #cell-actions="{ row }">
+            <div class="flex flex-wrap items-center justify-center gap-2 max-sm:[&>button]:min-h-11">
+              <button type="button" class="btn btn-secondary btn-sm" :aria-label="`${t('common.view')} · ${row.task_name}`" @click="selectJob(row.id)">
+                <Icon name="eye" size="sm" />{{ t('common.view') }}
               </button>
-              <button
-                type="button"
-                class="batch-row-action flex flex-col items-center gap-0.5 rounded-lg p-1.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/30"
-                :class="canDownload(row) ? 'text-gray-500 hover:bg-green-50 hover:text-green-600 dark:hover:bg-green-900/20 dark:hover:text-green-400' : 'text-gray-300 dark:text-dark-500'"
-                :disabled="!canDownload(row) || downloading"
-                :title="t('batchImage.actions.downloadZip')"
-                @click="downloadJob(row)"
-              >
-                <Icon
-                  :name="isDownloadingJob(row.id) ? 'refresh' : 'download'"
-	                  size="sm"
-	                  :class="isDownloadingJob(row.id) ? 'animate-spin' : ''"
-	                />
-                <span class="text-xs">{{ t('batchImage.actions.download') }}</span>
-	              </button>
-              <div v-if="canRetry(row) || canDeleteRecord(row)">
-                <button
-                  type="button"
-                  class="batch-row-action flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500/30 dark:hover:bg-dark-700 dark:hover:text-white"
-                  :class="{ 'bg-gray-100 text-gray-900 dark:bg-dark-700 dark:text-white': openMoreJobId === row.id }"
-                  :title="t('batchImage.actions.moreActions')"
-                  @click.stop="toggleMoreMenu(row, $event)"
-                >
-                  <Icon name="more" size="sm" />
-                  <span class="text-xs">{{ t('common.more') }}</span>
+              <RowActions :label="row.task_name || row.id">
+                <button type="button" :disabled="!canDownload(row) || downloading" @click="downloadJob(row)">
+                  <Icon :name="isDownloadingJob(row.id) ? 'refresh' : 'download'" size="sm" />{{ t('batchImage.actions.downloadZip') }}
                 </button>
-              </div>
-	            </div>
-	          </template>
+                <button v-if="canRetry(row)" type="button" :disabled="!!retryingBatchId" @click="retryFailedJob(row)">
+                  <Icon name="refresh" size="sm" />{{ t('batchImage.actions.retryFailedItems') }}
+                </button>
+                <button v-if="canDeleteRecord(row)" type="button" data-danger :disabled="!!deletingBatchId" @click="deleteJob(row)">
+                  <Icon name="trash" size="sm" />{{ t('batchImage.actions.deleteRecords') }}
+                </button>
+              </RowActions>
+            </div>
+          </template>
 
           <template #empty>
             <div class="flex min-h-[260px] flex-col items-center justify-center py-6 md:min-h-[300px]">
@@ -230,7 +228,7 @@
 
       <template #pagination>
         <div
-          v-if="visibleBatchJobs.length > 0 || pagination.page > 1"
+          v-if="!listError && (visibleBatchJobs.length > 0 || pagination.page > 1)" :inert="bulkBusy"
           class="flex flex-col gap-3 border-t border-gray-200 bg-white px-4 py-3 dark:border-dark-700 dark:bg-dark-800 sm:flex-row sm:items-center sm:justify-between sm:px-6"
         >
           <div class="flex flex-wrap items-center gap-3 text-sm text-gray-700 dark:text-gray-300">
@@ -277,40 +275,6 @@
         </div>
       </template>
     </TablePageLayout>
-
-    <Teleport to="body">
-      <div
-        v-if="openMoreJobId"
-        class="fixed z-[9999] w-44 overflow-hidden rounded-xl bg-white py-1 text-sm shadow-lg ring-1 ring-black/5 dark:bg-dark-800 dark:ring-white/10"
-        :style="moreMenuStyle"
-        @click.stop
-      >
-        <template v-for="job in batchJobs" :key="job.id">
-          <template v-if="job.id === openMoreJobId">
-            <button
-              v-if="canRetry(job)"
-              type="button"
-              class="flex w-full items-center gap-2 px-3 py-2 text-left text-gray-700 transition-colors hover:bg-amber-50 hover:text-amber-700 disabled:opacity-60 dark:text-gray-200 dark:hover:bg-amber-900/20 dark:hover:text-amber-300"
-              :disabled="retryingBatchId === job.id"
-              @click="retryFailedJob(job)"
-            >
-              <Icon name="refresh" size="sm" :class="retryingBatchId === job.id ? 'animate-spin' : ''" />
-              {{ t('batchImage.actions.retryFailedItems') }}
-            </button>
-            <button
-              v-if="canDeleteRecord(job)"
-              type="button"
-              class="flex w-full items-center gap-2 px-3 py-2 text-left text-red-600 transition-colors hover:bg-red-50 disabled:opacity-60 dark:text-red-400 dark:hover:bg-red-900/20"
-              :disabled="deletingBatchId === job.id"
-              @click="deleteJob(job)"
-            >
-              <Icon :name="deletingBatchId === job.id ? 'refresh' : 'trash'" size="sm" :class="deletingBatchId === job.id ? 'animate-spin' : ''" />
-              {{ t('batchImage.actions.deleteRecords') }}
-            </button>
-          </template>
-        </template>
-      </div>
-    </Teleport>
 
     <Teleport to="body">
       <div
@@ -371,6 +335,10 @@
 
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('batchImage.detail.items') }}</h3>
+          <span v-if="detailError" role="alert" class="text-xs text-rose-600 dark:text-rose-300">{{ t('batchImage.syncFailed') }}</span>
+          <span v-else-if="currentJob && canCancel(currentJob)" class="inline-flex items-center gap-2 text-xs text-[var(--muted)]">
+            <span class="h-2 w-2 rounded-full bg-primary-500 motion-safe:animate-pulse" />{{ t('batchImage.syncHint') }}
+          </span>
           <button type="button" class="btn btn-secondary btn-sm" :disabled="refreshing || loadingItems" @click="refreshDetail">
             <Icon name="refresh" size="sm" class="mr-1.5" :class="refreshing || loadingItems ? 'animate-spin' : ''" />
             {{ t('common.refresh') }}
@@ -755,6 +723,8 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import RowActions from '@/components/admin/RowActions.vue'
+import RecoveryNotice from '@/components/admin/RecoveryNotice.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -922,8 +892,15 @@ const previewErrorIds = ref(new Set<string>())
 const previewImageItem = ref<BatchImageItem | null>(null)
 const availableBatchImageModels = ref<Array<{ value: string; label: string }>>([])
 const modelLoadError = ref('')
-const openMoreJobId = ref('')
-const moreMenuStyle = ref<Record<string, string>>({})
+const filtersOpen = ref(typeof window === 'undefined' || window.innerWidth >= 768)
+const filterCount = computed(() => Object.values(filters).filter(Boolean).length)
+const listError = ref('')
+const detailError = ref(false)
+let listVersion = 0
+let detailVersion = 0
+let itemsVersion = 0
+const bulkBusy = computed(() => bulkDownloading.value || bulkDeleting.value)
+const deletableRows = computed(() => selectedRows.value.filter(job => canDeleteRecord(job)))
 const promptPopover = reactive({
   visible: false,
   text: '',
@@ -992,6 +969,11 @@ const visibleBatchJobs = computed(() => {
   return rows
 })
 
+const pageStats = computed(() => ({
+  active: visibleBatchJobs.value.filter(canCancel).length,
+  done: visibleBatchJobs.value.filter(row => displayJob(row).status === 'completed').length,
+  errors: visibleBatchJobs.value.filter(row => displayJob(row).fail_count > 0).length,
+}))
 const selectedDownloadableRows = computed(() =>
   selectedRows.value.filter(job => canDownload(job)),
 )
@@ -1241,8 +1223,15 @@ function readFileAsBase64(file: File): Promise<string> {
 async function loadApiKeys() {
   loadingKeys.value = true
   try {
-    const response = await keysAPI.list(1, 100, { status: 'active', sort_by: 'created_at', sort_order: 'desc' })
-    apiKeys.value = response.items || []
+    const activeKeys: ApiKey[] = []
+    let page = 1
+    while (true) {
+      const response = await keysAPI.list(page, 100, { status: 'active', sort_by: 'created_at', sort_order: 'desc' })
+      activeKeys.push(...(response.items || []))
+      if (!response.items?.length || page >= (response.pages || 1)) break
+      page++
+    }
+    apiKeys.value = activeKeys
     if (!selectedApiKey.value && geminiApiKeys.value.length > 0) {
       form.apiKeyId = geminiApiKeys.value[0].id
     }
@@ -1254,7 +1243,7 @@ async function loadApiKeys() {
       form.model = ''
     }
   } catch (error: any) {
-    appStore.showError(batchImageErrorMessage(error, batchImageText('loadKeysFailed')))
+    listError.value = batchImageErrorMessage(error, batchImageText('loadKeysFailed'))
   } finally {
     loadingKeys.value = false
   }
@@ -1293,8 +1282,12 @@ async function loadAvailableModels() {
 }
 
 async function refreshPage() {
+  if (loadingKeys.value || bulkBusy.value) return
+  listError.value = ''
+  listVersion++
+  loadingJobs.value = false
   await loadApiKeys()
-  await loadBatchJobs()
+  if (!listError.value) await loadBatchJobs()
 }
 
 function applyFilters() {
@@ -1389,29 +1382,8 @@ function toggleChildRows(batchId: string) {
   if (next.has(batchId)) next.delete(batchId)
   else next.add(batchId)
   expandedParentIds.value = next
-}
-
-function closeMoreMenu() {
-  openMoreJobId.value = ''
-}
-
-function toggleMoreMenu(job: BatchImageJobRow, event: MouseEvent) {
-  if (openMoreJobId.value === job.id) {
-    closeMoreMenu()
-    return
-  }
-  const trigger = event.currentTarget as HTMLElement | null
-  const rect = trigger?.getBoundingClientRect()
-  if (!rect) return
-  const menuWidth = 176
-  const margin = 8
-  const left = Math.max(margin, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - margin))
-  const top = Math.min(rect.bottom + margin, window.innerHeight - 96)
-  moreMenuStyle.value = {
-    left: `${left}px`,
-    top: `${Math.max(margin, top)}px`,
-  }
-  openMoreJobId.value = job.id
+  const visible = new Set(visibleBatchJobs.value.map(row => row.id))
+  selectedJobIds.value = new Set([...selectedJobIds.value].filter(id => visible.has(id)))
 }
 
 function cancelPromptPopoverClose() {
@@ -1495,14 +1467,17 @@ function copyPromptPopover() {
 }
 
 async function loadBatchJobs() {
+  if (loadingKeys.value || bulkBusy.value) return
+  const version = ++listVersion
+  listError.value = ''
   const keys = filteredApiKeys.value
   if (!keys.length) {
+    loadingJobs.value = false
     batchJobs.value = []
     pagination.has_more = false
     return
   }
   loadingJobs.value = true
-  closeMoreMenu()
   try {
     const options = listOptions()
     const results = await Promise.all(keys.map(async (key) => {
@@ -1512,6 +1487,7 @@ async function loadBatchJobs() {
         rows: (result.data || []).map(job => toJobRow(job, key)),
       }
     }))
+    if (version !== listVersion) return
     batchJobs.value = applyChildCounts(results
       .flatMap(result => result.rows)
       .sort((a, b) => b.created_at - a.created_at)
@@ -1519,9 +1495,9 @@ async function loadBatchJobs() {
     pagination.has_more = results.some(result => result.hasMore)
     selectedJobIds.value = new Set([...selectedJobIds.value].filter(id => visibleBatchJobs.value.some(job => job.id === id)))
   } catch (error: any) {
-    appStore.showError(batchImageErrorMessage(error, batchImageText('loadJobsFailed')))
+    if (version === listVersion) listError.value = batchImageErrorMessage(error, batchImageText('loadJobsFailed'))
   } finally {
-    loadingJobs.value = false
+    if (version === listVersion) loadingJobs.value = false
   }
 }
 
@@ -1578,6 +1554,12 @@ function resetCreateDraft() {
 }
 
 function closeDetail() {
+  stopPolling()
+  detailVersion++
+  itemsVersion++
+  refreshing.value = false
+  loadingItems.value = false
+  detailError.value = false
   closePromptPopover()
   currentJob.value = null
   selectedBatchId.value = ''
@@ -1664,27 +1646,34 @@ async function refreshSelected() {
   if (!selectedBatchId.value) return
   const key = keyForSelectedBatch() || requireApiKey()
   if (!key) return
+  const version = ++detailVersion
+  const batchId = selectedBatchId.value
   refreshing.value = true
   try {
-    const job = await getBatchImageJob(key.key, selectedBatchId.value)
+    const job = await getBatchImageJob(key.key, batchId)
+    if (version !== detailVersion || batchId !== selectedBatchId.value) return
     currentJob.value = job
     upsertJob(job)
     if (TERMINAL_STATUSES.has(job.status)) stopPolling()
+    else if (!pollTimer) startPolling()
   } catch (error: any) {
+    if (version !== detailVersion || batchId !== selectedBatchId.value) return
+    detailError.value = true
+    stopPolling()
     appStore.showError(batchImageErrorMessage(error, batchImageText('refreshFailed')))
   } finally {
-    refreshing.value = false
+    if (version === detailVersion) refreshing.value = false
   }
 }
 
 async function refreshDetail() {
-  await Promise.all([
-    refreshSelected(),
-    loadItems(),
-  ])
+  detailError.value = false
+  await Promise.all([refreshSelected(), loadItems()])
+  if (detailError.value) stopPolling()
 }
 
 function selectJob(batchId: string) {
+  closeDetail()
   const row = batchJobs.value.find(job => job.id === batchId)
   if (row?.api_key_id && geminiApiKeys.value.some(key => key.id === row.api_key_id)) {
     form.apiKeyId = row.api_key_id
@@ -1695,18 +1684,17 @@ function selectJob(batchId: string) {
   selectedBatchId.value = batchId
   currentJob.value = null
   items.value = []
-  void refreshSelected()
-  void loadItems()
+  void refreshDetail()
 }
 
 function startPolling() {
   stopPolling()
   pollTimer = setInterval(() => {
-    if (!currentJob.value || TERMINAL_STATUSES.has(currentJob.value.status)) {
+    if (detailError.value || !currentJob.value || TERMINAL_STATUSES.has(currentJob.value.status)) {
       stopPolling()
       return
     }
-    void refreshSelected()
+    if (!document.hidden && !refreshing.value && !loadingItems.value && !cancelling.value && !retryingBatchId.value) void refreshDetail()
   }, 8000)
 }
 
@@ -1771,12 +1759,18 @@ async function cancelSelected() {
   if (!currentJob.value) return
   const key = keyForSelectedBatch() || requireApiKey()
   if (!key) return
-  if (!window.confirm(batchImageText('cancelConfirm'))) return
+  if (!window.confirm(`${currentJob.value.task_name} · ${currentJob.value.id}\n${batchImageText('cancelConfirm')}`)) return
   cancelling.value = true
   try {
-    const job = await cancelBatchImageJob(key.key, currentJob.value.id)
-    currentJob.value = job
+    const batchId = currentJob.value.id
+    const job = await cancelBatchImageJob(key.key, batchId)
     upsertJob(job)
+    if (batchId === selectedBatchId.value) {
+      detailVersion++
+      refreshing.value = false
+      currentJob.value = job
+      if (TERMINAL_STATUSES.has(job.status)) stopPolling()
+    }
     appStore.showSuccess(batchImageText('cancelled'))
   } catch (error: any) {
     appStore.showError(batchImageErrorMessage(error, batchImageText('cancelFailed')))
@@ -1797,7 +1791,6 @@ async function retrySelected() {
 
 async function retryFailedJob(job: BatchImageJobRow | BatchImageJob) {
   if (!canRetry(job) || retryingBatchId.value) return
-  closeMoreMenu()
   const key = apiKeyForJob(job) || keyForSelectedBatch() || requireApiKey()
   if (!key) return
   retryingBatchId.value = job.id
@@ -1811,6 +1804,7 @@ async function retryFailedJob(job: BatchImageJobRow | BatchImageJob) {
       appStore.showError(batchImageText('retryMissingPrompts'))
       return
     }
+    if (!window.confirm(`${job.task_name || job.id} · ${job.model}\n${t('batchImage.retryCharge', { count: failedItems.length })}`)) return
     const retryJob = await submitBatchImageJob(
       key.key,
       {
@@ -1861,7 +1855,6 @@ function rootBatchIdForRetry(job: BatchImageJobRow | BatchImageJob) {
 
 async function downloadJob(job: (BatchImageJobRow | Pick<BatchImageJob, 'id'>)) {
   if (downloading.value) return
-  closeMoreMenu()
   applyJobApiKey(job)
   const key = apiKeyForJob(job) || requireApiKey()
   if (!key) return
@@ -1904,10 +1897,9 @@ async function downloadSelectedJobs() {
 
 async function deleteJob(job: BatchImageJobRow) {
   if (!canDeleteRecord(job) || deletingBatchId.value) return
-  closeMoreMenu()
   const key = apiKeyForJob(job)
   if (!key) return
-  if (!window.confirm(batchImageText('deleteConfirm'))) return
+  if (!window.confirm(`${job.task_name} · ${job.id}\n${batchImageText('deleteConfirm')}`)) return
   deletingBatchId.value = job.id
   try {
     await deleteBatchImageJobRecord(key.key, job.id)
@@ -1921,9 +1913,10 @@ async function deleteJob(job: BatchImageJobRow) {
 }
 
 async function deleteSelectedJobs() {
-  const rows = selectedRows.value.filter(job => canDeleteRecord(job))
+  const rows = deletableRows.value
   if (bulkDeleting.value || rows.length === 0) return
-  if (!window.confirm(batchImageText('deleteSelectedConfirm'))) return
+  const targets = rows.map(row => `${row.task_name} · ${row.id}`).join('\n')
+  if (!window.confirm(`${t('batchImage.deleteCount', { count: rows.length })}\n${targets}\n${batchImageText('deleteSelectedConfirm')}`)) return
   bulkDeleting.value = true
   try {
     for (const row of rows) {
@@ -2059,7 +2052,7 @@ async function hydrateCachedItemPreviews(detailItems: BatchImageDetailItem[]) {
     const previewKey = itemPreviewKey(item)
     if (!batchId || itemPreviewUrls[previewKey] || previewErrorIds.value.has(previewKey)) return
     const cached = await getCachedPreviewBlob(previewCacheKey(batchId, item.custom_id, 0)).catch(() => null)
-    if (!cached || itemPreviewUrls[previewKey]) return
+    if (!cached || itemPreviewUrls[previewKey] || !items.value.some(row => itemPreviewKey(row) === previewKey)) return
     itemPreviewUrls[previewKey] = URL.createObjectURL(cached)
   }))
 }
@@ -2192,9 +2185,9 @@ async function loadItems() {
   if (!batchId) return
   const key = keyForSelectedBatch() || requireApiKey()
   if (!key) return
+  const version = ++itemsVersion
   loadingItems.value = true
   try {
-    clearItemPreviews()
     const jobs = detailJobsForBatch(batchId)
     const results = await Promise.all(jobs.map(async (job) => {
       const result = await listBatchImageItems(key.key, job.id)
@@ -2204,13 +2197,16 @@ async function loadItems() {
         source_task_name: detailSourceName(job, batchId),
       }))
     }))
+    if (version !== itemsVersion || batchId !== selectedBatchId.value) return
     const detailItems = results.flat()
     items.value = detailItems
     void hydrateCachedItemPreviews(detailItems)
   } catch (error: any) {
+    if (version !== itemsVersion || batchId !== selectedBatchId.value) return
+    detailError.value = true
     appStore.showError(batchImageErrorMessage(error, batchImageText('loadItemsFailed')))
   } finally {
-    loadingItems.value = false
+    if (version === itemsVersion) loadingItems.value = false
   }
 }
 
@@ -2606,9 +2602,6 @@ onMounted(() => {
   previewCacheCleanupTimer = setInterval(() => {
     void cleanupPreviewCache()
   }, 60 * 60 * 1000)
-  document.addEventListener('click', closeMoreMenu)
-  window.addEventListener('resize', closeMoreMenu)
-  window.addEventListener('scroll', closeMoreMenu, true)
   window.addEventListener('resize', closePromptPopover)
   window.addEventListener('scroll', closePromptPopover, true)
 })
@@ -2635,39 +2628,21 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  listVersion++
+  detailVersion++
+  itemsVersion++
   stopPolling()
   if (previewCacheCleanupTimer) {
     clearInterval(previewCacheCleanupTimer)
     previewCacheCleanupTimer = null
   }
   clearItemPreviews()
-  document.removeEventListener('click', closeMoreMenu)
-  window.removeEventListener('resize', closeMoreMenu)
-  window.removeEventListener('scroll', closeMoreMenu, true)
   window.removeEventListener('resize', closePromptPopover)
   window.removeEventListener('scroll', closePromptPopover, true)
 })
 </script>
 
 <style scoped>
-.batch-row-action {
-  display: flex !important;
-  flex-direction: column !important;
-  align-items: center !important;
-  justify-content: center !important;
-  min-width: 42px;
-  line-height: 1;
-  outline: none;
-}
-
-.batch-row-action:focus {
-  outline: none;
-}
-
-.batch-row-action :deep(svg) {
-  margin-right: 0 !important;
-}
-
 .batch-prompt-trigger:focus {
   outline: none;
   box-shadow: none;

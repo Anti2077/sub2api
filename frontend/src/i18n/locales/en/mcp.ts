@@ -1,4 +1,8 @@
 export default {
+  allGrants: 'All',
+  activeGrants: 'Active grants',
+  pastGrants: 'Past grants',
+  noMatches: 'No grants match this filter.',
   title: 'MCP Connection',
   description: 'Connect an AI assistant with OAuth and manage its access to your account.',
   connectionTitle: 'Connect your AI assistant',

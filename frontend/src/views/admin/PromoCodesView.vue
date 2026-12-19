@@ -1,45 +1,39 @@
 <template>
   <AppLayout>
-    <TablePageLayout>
+    <AdminListLayout :title="t('admin.promo.title')" :loading="loading" :total="pagination.total"
+      :fields="[searchQuery, filters.status]" :failed="failed" :busy="deleting" @reset="resetFilters" @retry="loadCodes">
       <template #filters>
         <div class="flex flex-wrap items-center gap-3">
           <!-- Left: Search + Filters -->
-          <div class="flex-1 sm:max-w-64">
+          <div class="min-w-40 flex-1 sm:max-w-64">
             <input
               v-model="searchQuery"
-              type="text"
+              type="search" :aria-label="t('admin.promo.searchCodes')"
               :placeholder="t('admin.promo.searchCodes')"
               class="input"
               @input="handleSearch"
             />
           </div>
           <Select
-            v-model="filters.status"
+            v-model="filters.status" :aria-label="t('admin.promo.columns.status')"
             :options="filterStatusOptions"
             class="w-36"
-            @change="loadCodes"
+            @change="handlePageChange(1)"
           />
 
-          <!-- Right: Action buttons -->
-          <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
-            <button
-              @click="loadCodes"
-              :disabled="loading"
-              class="btn btn-secondary"
-              :title="t('common.refresh')"
-            >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
-            <button @click="showCreateDialog = true" class="btn btn-primary">
-              <Icon name="plus" size="md" class="mr-1" />
-              {{ t('admin.promo.createCode') }}
-            </button>
-          </div>
         </div>
+      </template>
+      <template #tools>
+        <button type="button" class="btn btn-secondary" :aria-label="t('common.refresh')" :disabled="loading || deleting" @click="loadCodes">
+          <Icon name="refresh" size="md" :class="{ 'motion-safe:animate-spin': loading }" />
+        </button>
+        <button type="button" class="btn btn-primary" @click="saveFailed = false; showCreateDialog = true">
+          <Icon name="plus" size="sm" />{{ t('admin.promo.createCode') }}
+        </button>
       </template>
 
       <template #table>
-        <DataTable
+        <DataTable v-if="!failed"
           :columns="columns"
           :data="codes"
           :loading="loading"
@@ -110,35 +104,21 @@
           </template>
 
           <template #cell-actions="{ row }">
-            <div class="flex items-center space-x-1">
-              <button
-                @click="copyRegisterLink(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-green-50 hover:text-green-600 dark:hover:bg-green-900/20 dark:hover:text-green-400"
-                :title="t('admin.promo.copyRegisterLink')"
-              >
-                <Icon name="link" size="sm" />
+            <div class="flex items-center gap-2 whitespace-nowrap">
+              <button type="button" class="btn btn-secondary btn-sm" @click="handleEdit(row)">
+                <Icon name="edit" size="sm" />{{ t('common.edit') }}
               </button>
-              <button
-                @click="handleViewUsages(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
-                :title="t('admin.promo.viewUsages')"
-              >
-                <Icon name="eye" size="sm" />
-              </button>
-              <button
-                @click="handleEdit(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-dark-600 dark:hover:text-gray-300"
-                :title="t('common.edit')"
-              >
-                <Icon name="edit" size="sm" />
-              </button>
-              <button
-                @click="handleDelete(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
-                :title="t('common.delete')"
-              >
-                <Icon name="trash" size="sm" />
-              </button>
+              <RowActions :label="`#${row.id} · ${row.code}`">
+                <button type="button" class="btn" @click="handleViewUsages(row)">
+                  <Icon name="eye" size="sm" />{{ t('admin.promo.viewUsages') }}
+                </button>
+                <button type="button" class="btn" :disabled="!canRegister(row)" @click="copyRegisterLink(row)">
+                  <Icon name="link" size="sm" />{{ t('admin.promo.copyRegisterLink') }}
+                </button>
+                <button type="button" class="btn" data-danger @click="handleDelete(row)">
+                  <Icon name="trash" size="sm" />{{ t('common.delete') }}
+                </button>
+              </RowActions>
             </div>
           </template>
         </DataTable>
@@ -146,7 +126,7 @@
 
       <template #pagination>
         <Pagination
-          v-if="pagination.total > 0"
+          v-if="!failed && pagination.total > 0"
           :page="pagination.page"
           :total="pagination.total"
           :page-size="pagination.page_size"
@@ -154,14 +134,14 @@
           @update:pageSize="handlePageSizeChange"
         />
       </template>
-    </TablePageLayout>
+    </AdminListLayout>
 
     <!-- Create Dialog -->
     <BaseDialog
       :show="showCreateDialog"
       :title="t('admin.promo.createCode')"
       width="normal"
-      @close="showCreateDialog = false"
+      @close="!creating && (showCreateDialog = false)"
     >
       <form id="create-promo-form" @submit.prevent="handleCreate" class="space-y-4">
         <div>
@@ -222,10 +202,11 @@
             :placeholder="t('admin.promo.notesPlaceholder')"
           ></textarea>
         </div>
+        <p v-if="saveFailed" role="alert" class="rounded-lg bg-[var(--well)] p-3 text-sm text-[var(--ink)]">{{ t('admin.workbench.savedDraft') }}</p>
       </form>
       <template #footer>
         <div class="flex justify-end gap-3">
-          <button type="button" @click="showCreateDialog = false" class="btn btn-secondary">
+          <button type="button" :disabled="creating" @click="showCreateDialog = false" class="btn btn-secondary">
             {{ t('common.cancel') }}
           </button>
           <button type="submit" form="create-promo-form" :disabled="creating" class="btn btn-primary">
@@ -240,7 +221,7 @@
       :show="showEditDialog"
       :title="t('admin.promo.editCode')"
       width="normal"
-      @close="closeEditDialog"
+      @close="!updating && closeEditDialog()"
     >
       <form id="edit-promo-form" @submit.prevent="handleUpdate" class="space-y-4">
         <div>
@@ -300,10 +281,11 @@
             class="input"
           ></textarea>
         </div>
+        <p v-if="saveFailed" role="alert" class="rounded-lg bg-[var(--well)] p-3 text-sm text-[var(--ink)]">{{ t('admin.workbench.savedDraft') }}</p>
       </form>
       <template #footer>
         <div class="flex justify-end gap-3">
-          <button type="button" @click="closeEditDialog" class="btn btn-secondary">
+          <button type="button" :disabled="updating" @click="closeEditDialog" class="btn btn-secondary">
             {{ t('common.cancel') }}
           </button>
           <button type="submit" form="edit-promo-form" :disabled="updating" class="btn btn-primary">
@@ -322,6 +304,10 @@
     >
       <div v-if="usagesLoading" class="flex items-center justify-center py-8">
         <Icon name="refresh" size="lg" class="animate-spin text-gray-400" />
+      </div>
+      <div v-else-if="usagesFailed" role="alert" class="flex flex-wrap items-center justify-between gap-2">
+        {{ t('admin.promo.failedToLoadUsages') }}
+        <button class="btn btn-secondary" type="button" @click="loadUsages">{{ t('common.tryAgain') }}</button>
       </div>
       <div v-else-if="usages.length === 0" class="py-8 text-center text-gray-500 dark:text-gray-400">
         {{ t('admin.promo.noUsages') }}
@@ -378,10 +364,12 @@
       :message="t('admin.promo.deleteCodeConfirm')"
       :confirm-text="t('common.delete')"
       :cancel-text="t('common.cancel')"
-      danger
+      danger :busy="deleting"
       @confirm="confirmDelete"
       @cancel="showDeleteDialog = false"
-    />
+    >
+      <p class="break-all rounded-lg bg-[var(--well)] p-3 font-semibold">#{{ deletingCode?.id }} · {{ deletingCode?.code }}</p>
+    </ConfirmDialog>
   </AppLayout>
 </template>
 
@@ -396,7 +384,8 @@ import { formatDateTime, formatDateTimeLocalInput } from '@/utils/format'
 import type { PromoCode, PromoCodeUsage } from '@/types'
 import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import AdminListLayout from '@/components/admin/AdminListLayout.vue'
+import RowActions from '@/components/admin/RowActions.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
@@ -411,6 +400,9 @@ const { copyToClipboard: clipboardCopy } = useClipboard()
 // State
 const codes = ref<PromoCode[]>([])
 const loading = ref(false)
+const failed = ref(false)
+const deleting = ref(false)
+const saveFailed = ref(false)
 const creating = ref(false)
 const updating = ref(false)
 const searchQuery = ref('')
@@ -442,6 +434,8 @@ const deletingCode = ref<PromoCode | null>(null)
 // Usages
 const usages = ref<PromoCodeUsage[]>([])
 const usagesLoading = ref(false)
+const usagesFailed = ref(false)
+let usageRevision = 0
 const currentViewingCode = ref<PromoCode | null>(null)
 const usagesPage = ref(1)
 const usagesPageSize = ref(20)
@@ -533,6 +527,7 @@ const loadCodes = async () => {
     )
     if (currentController.signal.aborted || abortController !== currentController) return
 
+    failed.value = false
     codes.value = response.items
     pagination.total = response.total
   } catch (error: any) {
@@ -544,6 +539,7 @@ const loadCodes = async () => {
     ) {
       return
     }
+    failed.value = true
     appStore.showError(t('admin.promo.failedToLoad'))
     console.error('Error loading promo codes:', error)
   } finally {
@@ -555,6 +551,14 @@ const loadCodes = async () => {
 }
 
 let searchTimeout: ReturnType<typeof setTimeout>
+function resetFilters() {
+  clearTimeout(searchTimeout)
+  searchQuery.value = ''
+  filters.status = ''
+  pagination.page = 1
+  loadCodes()
+}
+
 const handleSearch = () => {
   clearTimeout(searchTimeout)
   searchTimeout = setTimeout(() => {
@@ -593,6 +597,8 @@ const copyToClipboard = async (text: string) => {
 
 // Create
 const handleCreate = async () => {
+  if (creating.value) return
+  saveFailed.value = false
   creating.value = true
   try {
     await adminAPI.promo.create({
@@ -607,6 +613,7 @@ const handleCreate = async () => {
     resetCreateForm()
     loadCodes()
   } catch (error: any) {
+    saveFailed.value = true
     appStore.showError(error.response?.data?.detail || t('admin.promo.failedToCreate'))
   } finally {
     creating.value = false
@@ -623,6 +630,7 @@ const resetCreateForm = () => {
 
 // Edit
 const handleEdit = (code: PromoCode) => {
+  saveFailed.value = false
   editingCode.value = code
   editForm.code = code.code
   editForm.bonus_amount = code.bonus_amount
@@ -641,7 +649,8 @@ const closeEditDialog = () => {
 }
 
 const handleUpdate = async () => {
-  if (!editingCode.value) return
+  if (!editingCode.value || updating.value) return
+  saveFailed.value = false
 
   updating.value = true
   try {
@@ -657,6 +666,7 @@ const handleUpdate = async () => {
     closeEditDialog()
     loadCodes()
   } catch (error: any) {
+    saveFailed.value = true
     appStore.showError(error.response?.data?.detail || t('admin.promo.failedToUpdate'))
   } finally {
     updating.value = false
@@ -664,23 +674,17 @@ const handleUpdate = async () => {
 }
 
 // Copy Register Link
-const copyRegisterLink = async (code: PromoCode) => {
-  const baseUrl = window.location.origin
-  const registerLink = `${baseUrl}/register?promo=${encodeURIComponent(code.code)}`
+function canRegister(code: PromoCode) {
+  return code.status === 'active' && (!code.expires_at || Date.parse(code.expires_at) > Date.now()) &&
+    (code.max_uses === 0 || code.used_count < code.max_uses)
+}
 
-  try {
-    await navigator.clipboard.writeText(registerLink)
-    appStore.showSuccess(t('admin.promo.registerLinkCopied'))
-  } catch (error) {
-    // Fallback for older browsers
-    const textArea = document.createElement('textarea')
-    textArea.value = registerLink
-    document.body.appendChild(textArea)
-    textArea.select()
-    document.execCommand('copy')
-    document.body.removeChild(textArea)
-    appStore.showSuccess(t('admin.promo.registerLinkCopied'))
+async function copyRegisterLink(code: PromoCode) {
+  if (!canRegister(code) || window.location.origin === 'null') {
+    appStore.showError(t('common.copyFailed'))
+    return
   }
+  await clipboardCopy(`${window.location.origin}/register?promo=${encodeURIComponent(code.code)}`, t('admin.promo.registerLinkCopied'))
 }
 
 // Delete
@@ -690,16 +694,20 @@ const handleDelete = (code: PromoCode) => {
 }
 
 const confirmDelete = async () => {
-  if (!deletingCode.value) return
+  if (!deletingCode.value || deleting.value) return
+  deleting.value = true
 
   try {
     await adminAPI.promo.delete(deletingCode.value.id)
     appStore.showSuccess(t('admin.promo.codeDeleted'))
     showDeleteDialog.value = false
     deletingCode.value = null
+    if (codes.value.length === 1 && pagination.page > 1) pagination.page--
     loadCodes()
   } catch (error: any) {
     appStore.showError(error.response?.data?.detail || t('admin.promo.failedToDelete'))
+  } finally {
+    deleting.value = false
   }
 }
 
@@ -713,6 +721,8 @@ const handleViewUsages = async (code: PromoCode) => {
 
 const loadUsages = async () => {
   if (!currentViewingCode.value) return
+  const revision = ++usageRevision
+  usagesFailed.value = false
   usagesLoading.value = true
   usages.value = []
 
@@ -722,12 +732,15 @@ const loadUsages = async () => {
       usagesPage.value,
       usagesPageSize.value
     )
+    if (revision !== usageRevision) return
     usages.value = response.items
     usagesTotal.value = response.total
   } catch (error: any) {
+    if (revision !== usageRevision) return
+    usagesFailed.value = true
     appStore.showError(error.response?.data?.detail || t('admin.promo.failedToLoadUsages'))
   } finally {
-    usagesLoading.value = false
+    if (revision === usageRevision) usagesLoading.value = false
   }
 }
 

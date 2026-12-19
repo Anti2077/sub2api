@@ -39,6 +39,27 @@ describe('OpsErrorDetailModal', () => {
     mocks.listRequestErrorUpstreamErrors.mockResolvedValue({ items: [] })
   })
 
+  it('never shows another request after a late response and retries only the current ID', async () => {
+    let finish!: (result: unknown) => void
+    mocks.getRequestErrorDetail.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ id: 2, request_id: 'new-request', created_at: '2026-08-19T00:00:00Z', status_code: 502 })
+    const wrapper = shallowMount(OpsErrorDetailModal, {
+      props: { show: true, errorId: 1, errorType: 'request' },
+      global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, Icon: true } }
+    })
+    await wrapper.setProps({ errorId: 2 })
+    await flushPromises()
+    finish({ id: 1, request_id: 'old-request' })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('old-request')
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('new-request')
+    expect(mocks.getRequestErrorDetail.mock.calls).toEqual([[1], [2], [2]])
+    wrapper.unmount()
+  })
+
   it('prioritizes upstream root cause and deduplicates diagnostic payloads', async () => {
     mocks.getRequestErrorDetail.mockResolvedValue({
       id: 1,

@@ -73,14 +73,14 @@ describe('PaymentStatusPanel', () => {
     vi.useRealTimers()
   })
 
-  it('treats RECHARGING as a successful terminal state', async () => {
-    pollOrderStatus.mockResolvedValue(orderFactory('RECHARGING'))
+  it.each(['PAID', 'RECHARGING'])('keeps %s in progress until fulfillment, even past the QR deadline', async status => {
+    pollOrderStatus.mockResolvedValueOnce(orderFactory(status)).mockResolvedValue(orderFactory('COMPLETED'))
 
     const wrapper = mount(PaymentStatusPanel, {
       props: {
         orderId: 42,
         qrCode: 'https://pay.example.com/qr/42',
-        expiresAt: '2099-01-01T12:30:00Z',
+        expiresAt: new Date(Date.now() + 5000).toISOString(),
         paymentType: 'alipay',
         orderType: 'balance',
       },
@@ -96,8 +96,44 @@ describe('PaymentStatusPanel', () => {
     await flushPromises()
 
     expect(pollOrderStatus).toHaveBeenCalledWith(42)
+    expect(wrapper.text()).toContain('checkoutUX.fulfilling')
+    expect(wrapper.text()).not.toContain('payment.qr.cancelOrder')
+    expect(wrapper.emitted('success')).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(3000)
     expect(wrapper.text()).toContain('payment.result.success')
     expect(wrapper.emitted('success')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('rechecks a payment that raced cancellation and bounds further checks', async () => {
+    cancelOrder.mockResolvedValue({ data: { message: 'already_paid' } })
+    pollOrderStatus.mockResolvedValue(null)
+    const wrapper = mount(PaymentStatusPanel, {
+      props: { orderId: 42, qrCode: '', paymentType: 'alipay', expiresAt: '2099-01-01T12:30:00Z' }
+    })
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('checkoutUX.fulfilling')
+    expect(pollOrderStatus).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(pollOrderStatus).toHaveBeenCalledTimes(10)
+    expect(wrapper.text()).toContain('checkoutUX.paused')
+    expect(wrapper.emitted('success')).toBeUndefined()
+    await wrapper.get('button').trigger('click')
+    expect(wrapper.emitted('orders')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('does not describe a failed fulfillment as an expired payment', async () => {
+    pollOrderStatus.mockResolvedValue(orderFactory('FAILED'))
+    const wrapper = mount(PaymentStatusPanel, {
+      props: { orderId: 42, qrCode: '', paymentType: 'alipay', expiresAt: '2099-01-01T12:30:00Z' }
+    })
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(wrapper.text()).toContain('checkoutUX.check')
+    expect(wrapper.text()).not.toContain('payment.qr.expired')
+    expect(wrapper.emitted('success')).toBeUndefined()
+    wrapper.unmount()
   })
 
   it('shows reopen button in QR mode when payUrl is also available', async () => {

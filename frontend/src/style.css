@@ -17,7 +17,8 @@
   }
 
   body {
-    @apply bg-canvas-100 text-gray-900 dark:bg-surface-page dark:text-content-primary;
+    background: var(--paper);
+    color: var(--ink);
     @apply min-h-screen;
   }
 
@@ -77,19 +78,22 @@
   /* ============ 按钮样式 ============ */
   .btn {
     @apply inline-flex items-center justify-center gap-2;
-    @apply rounded-xl px-4 py-2.5 text-sm font-medium;
-    @apply transition-all duration-200 ease-out;
+    @apply px-4 py-2.5 text-sm font-semibold;
+    border-radius: var(--control-radius);
+    transition: background-color 180ms, border-color 180ms, color 180ms, box-shadow 180ms, transform 180ms var(--ease-tide);
     @apply focus:outline-none focus:ring-2 focus:ring-primary-500/50 focus:ring-offset-2;
     @apply disabled:transform-none disabled:cursor-not-allowed disabled:opacity-50;
     @apply active:scale-[0.98];
   }
 
   .btn-primary {
-    @apply bg-gradient-to-r from-primary-700 to-primary-800;
-    @apply text-white shadow-md shadow-primary-700/25;
-    @apply hover:from-primary-800 hover:to-primary-900 hover:shadow-lg hover:shadow-primary-700/30;
-    @apply dark:from-control-action dark:to-control-action dark:shadow-none;
-    @apply dark:hover:from-control-action-hover dark:hover:to-control-action-hover;
+    @apply bg-primary-600 text-white enabled:hover:bg-primary-700;
+    @apply dark:bg-control-action dark:enabled:hover:bg-control-action-hover;
+    box-shadow: inset 0 1px rgb(255 255 255 / 15%), 0 2px 4px rgb(23 48 69 / 10%);
+  }
+
+  a.btn-primary:hover {
+    @apply bg-primary-700;
   }
 
   .btn-secondary {
@@ -171,9 +175,11 @@
 
   /* ============ 输入框样式 ============ */
   .input {
-    @apply w-full rounded-xl px-4 py-2.5 text-sm;
+    @apply w-full px-4 py-2.5 text-sm;
+    border-radius: var(--control-radius);
     @apply bg-white dark:bg-surface-raised;
-    @apply border border-gray-200 dark:border-control-border;
+    @apply border dark:border-control-border;
+    border-color: var(--field-line);
     @apply text-gray-900 dark:text-gray-100;
     @apply placeholder:text-gray-500 dark:placeholder:text-content-muted;
     @apply transition-all duration-200;
@@ -251,11 +257,11 @@
 
   /* ============ 卡片样式 ============ */
   .card {
-    @apply bg-white dark:bg-surface-card;
-    @apply rounded-2xl;
-    @apply border border-gray-100 dark:border-control-divider;
-    @apply shadow-card;
-    @apply transition-all duration-300;
+    background-color: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--panel-radius);
+    box-shadow: var(--panel-shadow);
+    transition: border-color 180ms, box-shadow 180ms, transform 240ms var(--ease-tide);
   }
 
   .card-hover {
@@ -271,17 +277,17 @@
   }
 
   .card-header {
-    @apply border-b border-gray-100 dark:border-dark-700;
-    @apply px-6 py-4;
+    border-bottom: 1px solid var(--line);
+    padding: 1rem var(--panel-space);
   }
 
   .card-body {
-    @apply p-6;
+    padding: var(--panel-space);
   }
 
   .card-footer {
-    @apply border-t border-gray-100 dark:border-dark-700;
-    @apply px-6 py-4;
+    border-top: 1px solid var(--line);
+    padding: 1rem var(--panel-space);
   }
 
   /* ============ 统计卡片 ============ */
@@ -415,16 +421,18 @@
   /* ============ 模态框 ============ */
   .modal-overlay {
     @apply fixed inset-0 z-50;
-    @apply bg-black/50 backdrop-blur-sm;
+    background: rgb(8 29 45 / 46%);
+    backdrop-filter: blur(5px);
     @apply flex items-center justify-center p-2 sm:p-4;
   }
 
   .modal-content {
     @apply w-full;
     @apply max-h-[95vh] sm:max-h-[90vh];
-    @apply bg-white dark:bg-surface-raised;
-    @apply rounded-2xl shadow-2xl;
-    @apply border border-gray-200 dark:border-dark-700;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--panel-radius);
+    box-shadow: 0 24px 80px -20px rgb(7 27 40 / 35%);
     @apply flex flex-col;
   }
 
@@ -446,7 +454,11 @@
   }
 
   .modal-footer {
-    @apply border-t border-gray-200 px-4 py-3 dark:border-dark-700;
+    @apply flex-wrap px-4 py-3;
+    background: var(--well);
+    border-top: 1px solid var(--line);
+    border-bottom-left-radius: inherit;
+    border-bottom-right-radius: inherit;
     @apply sm:px-6 sm:py-4;
     @apply flex items-center justify-end gap-3;
     @apply flex-shrink-0;

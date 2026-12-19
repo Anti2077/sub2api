@@ -1,39 +1,46 @@
 <template>
-  <div
-    class="stat-card !min-h-[6.5rem] !rounded-3xl !border-0 !p-4 shadow-sm ring-1 ring-gray-900/5 dark:!bg-dark-800 dark:ring-dark-700"
-    :title="title || undefined"
-  >
-    <div
-      v-if="resolvedState"
-      class="mt-1 h-2 w-2 shrink-0 rounded-full"
-      :class="dotClass"
-      aria-hidden="true"
-    ></div>
-    <div class="min-w-0 flex-1">
-      <span class="stat-label text-[10px] font-bold uppercase tracking-wider text-gray-400">{{ label }}</span>
-      <strong
-        class="stat-value mt-1 block overflow-visible text-xl tabular-nums leading-tight !text-clip !whitespace-normal"
-        :class="stateClass"
-      >{{ value }}</strong>
+  <PrismCard style="--prism-radius: 1.5rem">
+    <div data-space
+      class="stat-card !min-h-[6.5rem] !rounded-3xl !border-0 !p-4 shadow-sm ring-1 ring-gray-900/5 dark:!bg-dark-900 dark:ring-dark-700"
+      :title="title || undefined"
+    >
       <div
-        v-if="detailParts.length > 1"
-        class="mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] leading-snug text-gray-400 dark:text-dark-400"
-      >
-        <span
-          v-for="(part, index) in detailParts"
-          :key="`${index}:${part}`"
-          class="whitespace-nowrap tabular-nums"
-        >{{ part }}</span>
+        v-if="resolvedState"
+        data-depth="icon"
+        class="mt-1 h-2 w-2 shrink-0 rounded-full"
+        :class="dotClass"
+        aria-hidden="true"
+      ></div>
+      <div data-space class="min-w-0 flex-1">
+        <span data-depth="label" class="stat-label block text-xs font-semibold text-[var(--muted)]">{{ label }}</span>
+        <strong
+          data-depth="near" class="stat-value mt-1 block overflow-visible text-xl tabular-nums leading-tight !text-clip !whitespace-normal"
+          :class="stateClass"
+        >{{ value }}</strong>
+        <div
+          v-if="detailParts.length > 1"
+          data-space
+          class="mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] leading-snug text-gray-400 dark:text-dark-400"
+        >
+          <span
+            v-for="(part, index) in detailParts"
+            :key="`${index}:${part}`"
+            :data-depth="index % 2 ? 'detail' : 'middle'"
+            class="whitespace-nowrap tabular-nums"
+          >{{ part }}</span>
+        </div>
+        <small
+          v-else-if="detail"
+          data-depth="detail"
+          class="mt-1.5 block text-[11px] leading-snug text-gray-400 dark:text-dark-400"
+        >{{ detail }}</small>
       </div>
-      <small
-        v-else-if="detail"
-        class="mt-1.5 block text-[11px] leading-snug text-gray-400 dark:text-dark-400"
-      >{{ detail }}</small>
     </div>
-  </div>
+  </PrismCard>
 </template>
 
 <script setup lang="ts">
+import PrismCard from '@/components/common/PrismCard.vue'
 import { computed } from 'vue'
 import type { HealthState } from '@/api/channelMonitorV2'
 
@@ -78,3 +85,9 @@ const dotClass = computed(() => {
   return 'bg-gray-300 dark:bg-dark-600'
 })
 </script>
+
+<style scoped>
+.stat-card { display: flex; align-items: flex-start; gap: .55rem; border-radius: calc(var(--panel-radius) - .25rem) !important; background: var(--panel) !important; overflow: visible; }
+.stat-card :is(.stat-label, small, .text-gray-400) { color: var(--muted); }
+.stat-value { font-size: clamp(1.25rem, 2vw, 1.7rem); letter-spacing: -.035em; }
+</style>

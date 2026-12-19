@@ -1,14 +1,25 @@
 <template>
   <AppLayout>
-    <TablePageLayout>
+    <AdminListLayout :title="t(recordLabels[props.type])" :fields="Object.values(filters)" :total="pagination.total"
+      :loading="loading" :failed="failed" @reset="resetFilters" @retry="loadRecords">
+      <template #scope>
+        <nav class="flex flex-wrap items-center gap-2 py-2" :aria-label="t('admin.workbench.section')">
+          <RouterLink v-for="(label, kind) in recordLabels" :key="kind" :to="`/admin/affiliates/${kind}`"
+            class="btn btn-sm" :class="kind === props.type ? 'btn-primary' : 'btn-secondary'"
+            :aria-current="kind === props.type ? 'page' : undefined">{{ t(label) }}</RouterLink>
+        </nav>
+      </template>
+      <template #notice>
+        <p v-if="invalidDates" role="alert" class="text-sm text-rose-700 dark:text-rose-300">{{ t('admin.workbench.invalidDates') }}</p>
+      </template>
       <template #filters>
         <div class="flex flex-wrap items-center gap-3">
           <div class="relative w-full md:w-80">
             <Icon name="search" size="md" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input v-model="filters.search" type="text" class="input pl-10" :placeholder="t('admin.affiliates.records.searchPlaceholder')" @input="debounceLoad" />
+            <input v-model="filters.search" type="search" class="input pl-10" :aria-label="t('admin.affiliates.records.searchPlaceholder')" :placeholder="t('admin.affiliates.records.searchPlaceholder')" @input="debounceLoad" />
           </div>
           <input v-model="filters.start_at" type="date" class="input w-full sm:w-44" :title="t('admin.affiliates.records.startAt')" @change="reloadFromFirstPage" />
-          <input v-model="filters.end_at" type="date" class="input w-full sm:w-44" :title="t('admin.affiliates.records.endAt')" @change="reloadFromFirstPage" />
+          <input v-model="filters.end_at" :aria-invalid="invalidDates" type="date" class="input w-full sm:w-44" :title="t('admin.affiliates.records.endAt')" @change="reloadFromFirstPage" />
           <button class="btn btn-secondary px-2 md:px-3" :disabled="loading" :title="t('common.refresh')" @click="loadRecords">
             <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
           </button>
@@ -25,7 +36,7 @@
       </template>
 
       <template #table>
-        <DataTable
+        <DataTable v-if="!invalidDates && (!failed || records.length)"
           :columns="columns"
           :data="records"
           :loading="loading"
@@ -123,7 +134,7 @@
 
       <template #pagination>
         <Pagination
-          v-if="pagination.total > 0"
+          v-if="!invalidDates && pagination.total > 0"
           :page="pagination.page"
           :total="pagination.total"
           :page-size="pagination.page_size"
@@ -131,7 +142,7 @@
           @update:pageSize="handlePageSizeChange"
         />
       </template>
-    </TablePageLayout>
+    </AdminListLayout>
 
     <AffiliateOfflineWithdrawDialog
       v-if="props.type === 'transfers'"
@@ -169,10 +180,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineComponent, h, onMounted, reactive, ref, type PropType } from 'vue'
+import { computed, defineComponent, h, onBeforeUnmount, onMounted, reactive, ref, type PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import AdminListLayout from '@/components/admin/AdminListLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -198,6 +209,11 @@ const appStore = useAppStore()
 const loading = ref(false)
 const records = ref<AffiliateRecord[]>([])
 const filters = reactive({ search: '', start_at: '', end_at: '' })
+const recordLabels = { invites: 'nav.affiliateInviteRecords', rebates: 'nav.affiliateRebateRecords', transfers: 'nav.affiliateTransferRecords' }
+const invalidDates = computed(() => Boolean(filters.start_at && filters.end_at && filters.start_at > filters.end_at))
+const failed = ref(false)
+let listVersion = 0
+let overviewVersion = 0
 const pagination = reactive({ page: 1, page_size: 20, total: 0 })
 const overviewDialog = ref(false)
 const overviewLoading = ref(false)
@@ -292,23 +308,45 @@ async function fetchRecords(params: ListAffiliateRecordsParams): Promise<Paginat
   return affiliatesAPI.listTransferRecords(params)
 }
 
+function resetFilters() {
+  Object.assign(filters, { search: '', start_at: '', end_at: '' })
+  reloadFromFirstPage()
+}
+
 async function loadRecords() {
+  if (debounceTimer) clearTimeout(debounceTimer)
+  const version = ++listVersion
+  failed.value = false
+  if (invalidDates.value) {
+    loading.value = false
+    pagination.total = 0
+    records.value = []
+    return
+  }
   loading.value = true
   try {
     const res = await fetchRecords(buildParams())
+    if (version !== listVersion) return
     records.value = res.items || []
     pagination.total = res.total || 0
-  } catch (error) {
-    appStore.showError(extractI18nErrorMessage(error, t, 'admin.affiliates.errors', t('common.error')))
+  } catch {
+    if (version === listVersion) failed.value = true
   } finally {
-    loading.value = false
+    if (version === listVersion) loading.value = false
   }
 }
 
 function debounceLoad() {
+  listVersion++
   if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(() => reloadFromFirstPage(), 300)
+  debounceTimer = setTimeout(reloadFromFirstPage, 300)
 }
+
+onBeforeUnmount(() => {
+  listVersion++
+  overviewVersion++
+  if (debounceTimer) clearTimeout(debounceTimer)
+})
 
 function reloadFromFirstPage() {
   pagination.page = 1
@@ -359,16 +397,19 @@ function formatDateTime(value: string | null | undefined): string {
 
 async function openUserOverview(userId: number) {
   if (!userId) return
+  const version = ++overviewVersion
   overviewDialog.value = true
   overviewLoading.value = true
   selectedOverview.value = null
   try {
-    selectedOverview.value = await affiliatesAPI.getUserOverview(userId)
+    const overview = await affiliatesAPI.getUserOverview(userId)
+    if (version === overviewVersion) selectedOverview.value = overview
   } catch (error) {
+    if (version !== overviewVersion) return
     overviewDialog.value = false
     appStore.showError(extractI18nErrorMessage(error, t, 'admin.affiliates.errors', t('common.error')))
   } finally {
-    overviewLoading.value = false
+    if (version === overviewVersion) overviewLoading.value = false
   }
 }
 

@@ -1,17 +1,31 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-4xl space-y-6">
-      <div v-if="loading" class="flex items-center justify-center py-20">
+    <div class="tide-enter mx-auto max-w-5xl space-y-5">
+      <div v-if="canChoose" class="flex flex-wrap items-center justify-between gap-3">
+        <div v-if="!loading && !checkoutFailed && tabs.length && selectedTab === 'recharge'" class="min-w-0">
+          <p class="tide-kicker">{{ t('payment.rechargeAccount') }}</p>
+          <p class="mt-1 break-all text-lg font-semibold">{{ user?.username || user?.email || '—' }}</p>
+          <p class="tide-number text-sm text-[var(--muted)]">{{ t('payment.currentBalance') }} · {{ user?.balance == null ? '—' : '$' + user.balance.toFixed(2) }}</p>
+        </div>
+        <button class="btn btn-secondary ml-auto" :disabled="switchLocked" @click="router.push('/orders')">{{ t('payment.result.viewOrders') }} →</button>
+      </div>
+      <div v-if="!loading && canChoose && choices.length > 1" v-tide-track role="group" :aria-label="t('nav.buySubscription')"
+        class="tide-choice flex gap-1 rounded-xl bg-[var(--well)] p-1">
+        <button v-for="choice in choices" :key="choice.key" type="button"
+          :aria-pressed="selectedTab === choice.key" :disabled="switchLocked"
+          class="min-h-11 min-w-0 flex-1 rounded-lg px-1 py-2 text-sm font-medium transition-colors sm:px-4"
+          :class="selectedTab === choice.key ? 'bg-[var(--panel)] text-[var(--link)] shadow-sm' : 'text-[var(--muted)]'"
+          @click="selectTab(choice.key)">{{ choice.label }}</button>
+      </div>
+      <div v-if="loading" role="status" :aria-label="t('common.loading')" class="flex items-center justify-center py-20">
         <div class="h-8 w-8 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
       </div>
+      <RedeemView v-else-if="selectedTab === 'redeem'" ref="redeemPanel" embedded />
+      <div v-else-if="checkoutFailed" role="alert" class="card flex flex-wrap items-center justify-between gap-3 p-5">
+        {{ t('checkoutUX.unavailable') }}
+        <button class="btn btn-secondary" @click="loadCheckout">{{ t('common.tryAgain') }}</button>
+      </div>
       <template v-else>
-        <!-- Tab Switcher (hide during payment and subscription confirm) -->
-        <div v-if="tabs.length > 1 && paymentPhase === 'select' && !selectedPlan" class="flex space-x-1 rounded-xl bg-gray-100 p-1 dark:bg-dark-800">
-          <button v-for="tab in tabs" :key="tab.key"
-            class="flex-1 rounded-lg px-4 py-2.5 text-sm font-medium transition-all"
-            :class="activeTab === tab.key ? 'bg-white text-gray-900 shadow dark:bg-dark-700 dark:text-white' : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'"
-            @click="activeTab = tab.key">{{ tab.label }}</button>
-        </div>
         <!-- Payment in progress (shared by recharge and subscription) -->
         <template v-if="paymentPhase === 'paying'">
           <PaymentStatusPanel
@@ -27,6 +41,7 @@
             :out-trade-no="paymentState.outTradeNo"
             :mobile-alipay-deep-link="paymentState.alipayMobilePrecreateDeepLink"
             @done="onPaymentDone"
+            @orders="router.push('/orders')"
             @success="onPaymentSuccess"
             @settled="onPaymentSettled"
           />
@@ -39,17 +54,13 @@
           </div>
           <!-- Top-up Tab -->
           <template v-else-if="activeTab === 'recharge'">
-            <!-- Recharge Account Card -->
-            <div class="card p-5">
-              <p class="text-xs font-medium text-gray-400 dark:text-gray-500">{{ t('payment.rechargeAccount') }}</p>
-              <p class="mt-1 text-base font-semibold text-gray-900 dark:text-white">{{ user?.username || '' }}</p>
-              <p class="mt-0.5 text-sm font-medium text-green-600 dark:text-green-400">{{ t('payment.currentBalance') }}: {{ user?.balance?.toFixed(2) || '0.00' }}</p>
-            </div>
             <div v-if="enabledMethods.length === 0" class="card py-16 text-center">
               <p class="text-gray-500 dark:text-gray-400">{{ t('payment.notAvailable') }}</p>
             </div>
             <template v-else>
-            <div class="card p-6">
+            <div class="grid items-start gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(19rem,1fr)]">
+            <div class="min-w-0 space-y-5" :inert="submitting || undefined">
+            <div class="card p-4 sm:p-6">
               <!-- 充值赠送活动文案（后台 Markdown 配置，空则不渲染） -->
               <div
                 v-if="renderedBonusNotice"
@@ -76,7 +87,10 @@
                 @select="selectedMethod = $event"
               />
             </div>
-            <div v-if="validAmount > 0" class="card p-6">
+            </div>
+            <section class="card tide-number space-y-4 p-5 xl:sticky xl:top-24">
+            <h2 class="tide-kicker">{{ t('checkoutUX.review') }}</h2>
+            <div v-if="validAmount > 0" aria-live="polite" aria-atomic="true">
               <div class="space-y-2 text-sm">
                 <div class="flex justify-between">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.paymentAmount') }}</span>
@@ -98,7 +112,7 @@
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.rechargeBonus.amountLabelWithPercent', { percent: formatRechargeBonusNumber(bonusQuote.percent) }) }}</span>
                   <span class="font-medium text-red-600 dark:text-red-400">+${{ bonusQuote.bonus.toFixed(2) }}</span>
                 </div>
-                <div v-if="showCreditedBalance" class="flex justify-between" :class="{ 'border-t border-gray-200 pt-2 dark:border-dark-600': !showActualPay && !showBonusRow }" data-testid="recharge-credited-row">
+                <div class="flex justify-between" :class="{ 'border-t border-gray-200 pt-2 dark:border-dark-600': !showActualPay && !showBonusRow }" data-testid="recharge-credited-row">
                   <span class="text-gray-500 dark:text-gray-400">{{ t('payment.creditedBalance') }}</span>
                   <span :class="bonusQuote.percent > 0 ? 'font-semibold text-gray-900 dark:text-white' : 'text-gray-900 dark:text-white'">${{ creditedAmount.toFixed(2) }}</span>
                 </div>
@@ -112,8 +126,10 @@
                 <span class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
                 {{ t('common.processing') }}
               </span>
-              <span v-else>{{ t('payment.createOrder') }} {{ formatSelectedPaymentAmount(totalAmount) }}</span>
+              <span v-else>{{ t('payment.createOrder') }} {{ validAmount > 0 ? formatSelectedPaymentAmount(totalAmount) : '' }}</span>
             </button>
+            </section>
+            </div>
             </template>
           </template>
           <!-- Subscribe Tab -->
@@ -128,6 +144,7 @@
                   </span>
                   <h3 class="text-lg font-bold text-gray-900 dark:text-white">{{ selectedPlan.name }}</h3>
                 </div>
+                <p v-if="renewGroupId !== null" class="mb-3 text-sm text-[var(--link)]">{{ t('payment.renewNow') }} · {{ selectedPlan.group_name || t('payment.groupFallback', { id: renewGroupId }) }}</p>
                 <!-- Price -->
                 <div class="flex items-baseline gap-2">
                   <span v-if="selectedPlan.original_price" class="text-sm text-gray-400 line-through dark:text-gray-500">
@@ -202,16 +219,20 @@
                 </span>
                 <span v-else>{{ t('payment.createOrder') }} {{ formatSelectedPaymentAmount(subTotalAmount) }}</span>
               </button>
-              <button class="btn btn-secondary w-full" @click="selectedPlan = null">{{ t('common.cancel') }}</button>
+              <button class="btn btn-secondary w-full" :disabled="submitting" @click="selectedPlan = null">{{ t('common.cancel') }}</button>
             </template>
             <!-- Plan list -->
             <template v-else>
-              <div v-if="checkout.plans.length === 0" class="card py-16 text-center">
+              <div v-if="renewGroupId !== null" class="card flex flex-wrap items-center justify-between gap-3 p-5">
+                <p role="status">{{ visiblePlans.length ? t('payment.selectPlan') + ' · ' + (visiblePlans[0]?.group_name || t('payment.groupFallback', { id: renewGroupId })) : t('dashboard.renewUnavailable') }}</p>
+                <button class="btn btn-secondary" @click="browseAllPlans">{{ t('dashboard.browsePlans') }}</button>
+              </div>
+              <div v-if="!visiblePlans.length && renewGroupId === null" class="card py-16 text-center">
                 <Icon name="gift" size="xl" class="mx-auto mb-3 text-gray-300 dark:text-dark-600" />
                 <p class="text-gray-500 dark:text-gray-400">{{ t('payment.noPlans') }}</p>
               </div>
-              <div v-else :class="planGridClass">
-                <SubscriptionPlanCard v-for="plan in checkout.plans" :key="plan.id" :plan="plan" :active-subscriptions="activeSubscriptions" @select="selectPlan" />
+              <div v-else-if="visiblePlans.length" :class="planGridClass">
+                <SubscriptionPlanCard v-for="plan in visiblePlans" :key="plan.id" :plan="plan" :active-subscriptions="activeSubscriptions" @select="selectPlan" />
               </div>
               <!-- Active subscriptions (compact, below plan list) -->
               <div v-if="activeSubscriptions.length > 0">
@@ -250,23 +271,6 @@
         </div>
       </template>
     </div>
-    <!-- Renewal Plan Selection Modal -->
-    <Teleport to="body">
-      <Transition name="modal">
-        <div v-if="showRenewalModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" @click.self="closeRenewalModal">
-          <div class="relative flex max-h-full w-full max-w-lg flex-col rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl dark:border-dark-700 dark:bg-dark-900">
-            <!-- Close button -->
-            <button class="absolute right-4 top-4 rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-dark-700 dark:hover:text-gray-200" @click="closeRenewalModal">
-              <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
-            </button>
-            <h3 class="mb-4 shrink-0 text-lg font-semibold text-gray-900 dark:text-white">{{ t('payment.selectPlan') }}</h3>
-            <div class="min-h-0 space-y-4 overflow-y-auto">
-              <SubscriptionPlanCard v-for="plan in renewalPlans" :key="plan.id" :plan="plan" :active-subscriptions="activeSubscriptions" @select="selectPlanFromModal" />
-            </div>
-          </div>
-        </div>
-      </Transition>
-    </Teleport>
     <!-- Image Preview Overlay -->
     <Teleport to="body">
       <Transition name="modal">
@@ -297,6 +301,8 @@ import { hasPeakRate, formatPeakRateWindow, serverTimezoneLabel, type PeakRateFi
 import type { SubscriptionPlan, CheckoutInfoResponse, CreateOrderResult, OrderType } from '@/types/payment'
 import { formatBalanceRechargeMultiplier, formatRechargeBonusNumber, normalizeRechargeBonusMode, normalizeRechargeBonusTiers, quoteRechargeBonus } from '@/utils/rechargeBonus'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import { vTideTrack } from '@/components/common/tideTrack'
+import RedeemView from './RedeemView.vue'
 import AmountInput from '@/components/payment/AmountInput.vue'
 import PaymentMethodSelector from '@/components/payment/PaymentMethodSelector.vue'
 import { METHOD_ORDER, getPaymentPopupFeatures, isBuiltInAlipayMethod, isBuiltInWxpayMethod } from '@/components/payment/providerConfig'
@@ -545,8 +551,6 @@ const renderedBonusNotice = computed(() => {
   return DOMPurify.sanitize(marked.parse(raw, { async: false, gfm: true, breaks: true }))
 })
 
-// 订阅功能开关（public settings 的 subscription_enabled，opt-out）。关闭后购买页只保留充值：
-// 不再渲染「订阅」tab，只剩单个 tab 时顶部切换器也随之隐藏。
 const subscriptionEnabled = computed(() => resolveFeatureFlag(appStore.cachedPublicSettings, FeatureFlags.subscription))
 
 const tabs = computed(() => {
@@ -582,7 +586,7 @@ const rechargeBonusMode = computed(() => normalizeRechargeBonusMode(checkout.val
 
 // Adaptive grid: center single card, 2-col for 2 plans, 3-col for 3+
 const planGridClass = computed(() => {
-  const n = checkout.value.plans.length
+  const n = visiblePlans.value.length
   if (n <= 2) return 'grid grid-cols-1 gap-5 sm:grid-cols-2'
   return 'grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3'
 })
@@ -671,7 +675,6 @@ const payBaseAmount = computed(() => bonusQuote.value.payBase)
 const discountAmount = computed(() => roundPaymentAmount(validAmount.value - payBaseAmount.value, selectedCurrency.value))
 const creditedAmount = computed(() => bonusQuote.value.credited)
 const showBonusRow = computed(() => bonusQuote.value.mode !== 'discount' && bonusQuote.value.bonus > 0)
-const showCreditedBalance = computed(() => balanceRechargeMultiplier.value !== 1 || bonusQuote.value.percent > 0)
 
 const methodOptions = computed<PaymentMethodOption[]>(() =>
   enabledMethods.value.map((type) => {
@@ -784,13 +787,13 @@ const paymentButtonClass = computed(() => {
 const planBadgeClass = computed(() => platformBadgeClass(selectedPlan.value?.group_platform || ''))
 const planTextClass = computed(() => platformTextClass(selectedPlan.value?.group_platform || ''))
 
-// Renewal modal state
-const showRenewalModal = ref(false)
 const renewGroupId = ref<number | null>(null)
-const renewalPlans = computed(() => {
-  if (renewGroupId.value == null) return []
-  return checkout.value.plans.filter(p => p.group_id === renewGroupId.value)
-})
+const visiblePlans = computed(() => renewGroupId.value === null ? checkout.value.plans
+  : checkout.value.plans.filter(plan => plan.group_id === renewGroupId.value))
+function browseAllPlans() {
+  renewGroupId.value = null
+  void router.replace({ path: '/purchase', query: { tab: 'subscription' } })
+}
 
 const planValiditySuffix = computed(() => {
   if (!selectedPlan.value) return ''
@@ -808,18 +811,6 @@ function planPeakRateLabel(plan: SubscriptionPlan): string {
 function selectPlan(plan: SubscriptionPlan) {
   selectedPlan.value = plan
   errorMessage.value = ''
-}
-
-function selectPlanFromModal(plan: SubscriptionPlan) {
-  showRenewalModal.value = false
-  renewGroupId.value = null
-  selectedPlan.value = plan
-  errorMessage.value = ''
-}
-
-function closeRenewalModal() {
-  showRenewalModal.value = false
-  renewGroupId.value = null
 }
 
 async function handleSubmitRecharge() {
@@ -1162,9 +1153,43 @@ async function resumeWechatPaymentFromQuery() {
   }
 }
 
-onMounted(async () => {
+const checkoutFailed = ref(false)
+const redeemPanel = ref<InstanceType<typeof RedeemView>>()
+const switchLocked = computed(() => submitting.value || !!redeemPanel.value?.submitting)
+const canChoose = computed(() => paymentPhase.value === 'select' && !selectedPlan.value)
+const billingUnavailable = computed(() => checkoutFailed.value || !tabs.value.length)
+type PurchaseTab = 'recharge' | 'subscription' | 'redeem' | 'billing'
+const choices = computed(() => {
+  const available: { key: PurchaseTab; label: string }[] = billingUnavailable.value
+    ? [{ key: 'billing', label: t('nav.buySubscription') }]
+    : [...tabs.value]
+  if (!authStore.isSimpleMode) available.push({ key: 'redeem', label: t('rewards.redeemAction') })
+  return available
+})
+const selectedTab = computed(() => {
+  if (canChoose.value && !authStore.isSimpleMode && route.query.tab === 'redeem') return 'redeem'
+  return billingUnavailable.value ? 'billing' : activeTab.value
+})
+
+function selectTab(target: PurchaseTab) {
+  if (switchLocked.value || !canChoose.value || target === selectedTab.value) return
+  if (target === 'recharge' || target === 'subscription') activeTab.value = target
+  const query = { ...route.query }
+  if (target === 'billing') delete query.tab
+  else query.tab = target
+  void router.replace({ path: '/purchase', query })
+}
+
+onMounted(loadCheckout)
+
+async function loadCheckout() {
+  loading.value = true
+  checkoutFailed.value = false
   try {
-    const res = await paymentAPI.getCheckoutInfo()
+    const res = await paymentAPI.getCheckoutInfo().catch(error => {
+      checkoutFailed.value = true
+      throw error
+    })
     checkout.value = res.data
     if (enabledMethods.value.length) {
       const order: readonly string[] = METHOD_ORDER
@@ -1202,25 +1227,24 @@ onMounted(async () => {
     }
     await resumeWechatPaymentFromQuery()
     // balance_disabled → the tabs watcher above moves activeTab to the subscription tab (when enabled).
-    // Handle renewal navigation: ?tab=subscription&group=123 (ignored when subscriptions are disabled)
-    if (route.query.tab === 'subscription' && subscriptionEnabled.value) {
+    if (paymentPhase.value === 'select' && route.query.tab === 'subscription' && subscriptionEnabled.value) {
       activeTab.value = 'subscription'
-      if (route.query.group) {
-        const groupId = Number(route.query.group)
-        const groupPlans = checkout.value.plans.filter(p => p.group_id === groupId)
-        if (groupPlans.length === 1) {
-          selectedPlan.value = groupPlans[0]
-        } else if (groupPlans.length > 1) {
-          renewGroupId.value = groupId
-          showRenewalModal.value = true
-        }
+      if (route.query.group != null) {
+        const raw = route.query.group
+        const groupId = typeof raw === 'string' && /^[1-9]\d*$/.test(raw) ? Number(raw) : 0
+        renewGroupId.value = Number.isSafeInteger(groupId) ? groupId : 0
+        if (groupId > 0 && visiblePlans.value.length === 1) selectedPlan.value = visiblePlans.value[0]
       }
     }
-  } catch (err: unknown) { appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))) }
+  } catch (err: unknown) {
+    if (!checkoutFailed.value || selectedTab.value !== 'redeem') {
+      appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
+    }
+  }
   finally { loading.value = false }
   // Fetch active subscriptions (uses cache, non-blocking); skipped when the subscription feature is off
   if (subscriptionEnabled.value) {
     subscriptionStore.fetchActiveSubscriptions().catch(() => {})
   }
-})
+}
 </script>

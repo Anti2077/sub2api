@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-[1480px] space-y-6">
+    <div class="tide-enter mx-auto max-w-[1480px] space-y-6">
       <section class="flex flex-col gap-5 border-b border-primary-500/20 pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div class="flex min-w-0 items-start gap-4">
           <div class="flex h-12 w-12 flex-none items-center justify-center rounded-xl bg-accent-200 text-primary-700 shadow-sm dark:bg-primary-900/50 dark:text-primary-300">
@@ -42,6 +42,8 @@
               :key="option.value"
               type="button"
               role="tab"
+              :tabindex="period === option.value ? 0 : -1"
+              @keydown="navigatePeriod($event, option.value)"
               class="min-w-0 rounded-md px-3 text-sm font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-dark-900"
               :class="period === option.value
                 ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-700 dark:text-primary-300'
@@ -56,13 +58,20 @@
       </section>
 
       <section class="overflow-hidden rounded-lg border border-primary-500/15 bg-white shadow-card dark:border-dark-700 dark:bg-dark-900">
-        <header class="relative border-b border-gray-200 px-5 py-6 text-center dark:border-dark-700">
+        <header class="relative flex flex-wrap items-center gap-4 border-b border-gray-200 py-5 pe-16 ps-5 dark:border-dark-700">
+          <div class="min-w-0">
           <h2 class="text-xl font-bold text-gray-950 dark:text-white">
             {{ activePeriodLabel }}
           </h2>
           <p class="mt-1 text-sm text-gray-500 dark:text-dark-300">
             {{ dateRangeLabel }}
           </p>
+          </div>
+          <div v-if="!error && ranking.length && scopeReady" class="ms-auto flex flex-wrap items-center gap-3 rounded-xl bg-[var(--well)] px-4 py-3 text-sm" role="status">
+            <span>{{ t('leaderboard.myRank') }}</span>
+            <strong class="tide-number text-primary-700 dark:text-primary-300">{{ myEntry ? `#${myEntry.rank}` : t('leaderboard.outsideTop') }}</strong>
+            <span v-if="myEntry" class="tabular-nums">{{ formatRankingValue(myEntry) }} {{ isSpendingRanking ? '' : 'Tokens' }}</span>
+          </div>
           <button
             type="button"
             class="absolute right-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-primary-50 hover:text-primary-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 dark:text-dark-300 dark:hover:bg-dark-800 dark:hover:text-primary-300"
@@ -75,7 +84,7 @@
           </button>
         </header>
 
-        <div v-if="loading && ranking.length === 0" class="space-y-px bg-gray-100 dark:bg-dark-700" aria-live="polite">
+        <div v-if="loading && (!ranking.length || !scopeReady)" class="space-y-px bg-gray-100 dark:bg-dark-700" aria-live="polite">
           <div v-for="index in 8" :key="index" class="grid min-h-[72px] grid-cols-[56px_1fr_100px] items-center gap-3 bg-white px-5 dark:bg-dark-900">
             <div class="h-9 w-9 animate-pulse rounded-full bg-gray-200 dark:bg-dark-700"></div>
             <div class="h-4 w-36 max-w-full animate-pulse rounded bg-gray-200 dark:bg-dark-700"></div>
@@ -83,7 +92,7 @@
           </div>
         </div>
 
-        <div v-else-if="error" class="flex min-h-[320px] flex-col items-center justify-center px-6 text-center">
+        <div v-else-if="error" role="alert" class="flex min-h-[320px] flex-col items-center justify-center px-6 text-center">
           <Icon name="exclamationCircle" size="xl" class="text-red-500" />
           <p class="mt-3 text-sm font-medium text-gray-700 dark:text-gray-200">{{ t('leaderboard.loadFailed') }}</p>
           <button type="button" class="btn btn-secondary mt-4" @click="loadLeaderboard">
@@ -146,7 +155,12 @@
                   <td class="px-4 py-3 text-right text-gray-600 dark:text-dark-200" :title="formatExact(item.input_tokens)">{{ formatCompact(item.input_tokens) }}</td>
                   <td class="px-4 py-3 text-right text-gray-600 dark:text-dark-200" :title="formatExact(item.output_tokens)">{{ formatCompact(item.output_tokens) }}</td>
                   <td class="px-4 py-3 text-right text-gray-600 dark:text-dark-200" :title="formatExact(item.cache_tokens)">{{ formatCompact(item.cache_tokens) }}</td>
-                  <td class="px-5 py-3 text-right text-base font-bold text-gray-950 dark:text-white" :title="formatRankingValue(item)">{{ formatRankingValue(item) }}</td>
+                  <td class="px-5 py-3 text-right text-base font-bold text-gray-950 dark:text-white" :title="isSpendingRanking ? formatMoney(item.actual_cost) : formatExact(item.total_tokens)">
+                    {{ formatRankingValue(item) }}
+                    <div aria-hidden="true" class="mt-1.5 h-1 overflow-hidden rounded-full bg-[var(--well)]" :title="t('leaderboard.relative')">
+                      <div class="ms-auto h-full rounded-full bg-primary-500 motion-safe:transition-[width] motion-safe:duration-500" :style="{ width: relativeWidth(item) }" />
+                    </div>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -182,6 +196,9 @@
                   <p class="text-base font-bold text-gray-950 dark:text-white">{{ formatRankingValue(item) }}</p>
                   <p class="text-xs text-gray-500 dark:text-dark-300">{{ rankingValueLabel }}</p>
                 </div>
+              </div>
+              <div aria-hidden="true" class="mt-3 h-1 overflow-hidden rounded-full bg-[var(--well)]">
+                <div class="h-full rounded-full bg-primary-500 motion-safe:transition-[width] motion-safe:duration-500" :style="{ width: relativeWidth(item) }" />
               </div>
               <dl class="mt-4 grid grid-cols-4 gap-2 text-center">
                 <div v-for="metric in mobileMetrics(item)" :key="metric.label" class="min-w-0">
@@ -237,7 +254,16 @@ const isSpendingRanking = computed(() => rankingMode.value === 'spending')
 const rankingValueLabel = computed(() => isSpendingRanking.value ? t('leaderboard.actualCost') : t('leaderboard.totalTokens'))
 
 const activePeriodLabel = computed(() => periodOptions.value.find((item) => item.value === period.value)?.label ?? '')
-const dateRangeLabel = computed(() => startDate.value && endDate.value
+const scope = computed(() => `${period.value}:${rankingMode.value}`)
+const loadedScope = ref('')
+const scopeReady = computed(() => loadedScope.value === scope.value)
+const myEntry = computed(() => ranking.value.find(item => item.is_current_user))
+const magnitude = (item: PublicTokenRankingItem) => isSpendingRanking.value ? item.actual_cost : item.total_tokens
+const maximum = computed(() => Math.max(0, ...ranking.value.map(magnitude)))
+function relativeWidth(item: PublicTokenRankingItem) {
+  return maximum.value > 0 ? `${Math.max(0, magnitude(item)) * 100 / maximum.value}%` : '0%'
+}
+const dateRangeLabel = computed(() => scopeReady.value && startDate.value && endDate.value
   ? t('leaderboard.dateRange', { start: startDate.value, end: endDate.value })
   : '')
 
@@ -296,6 +322,7 @@ async function loadLeaderboard() {
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
     const response = await usageAPI.getPublicTokenLeaderboard(period.value, timezone, rankingMode.value)
     if (sequence !== requestSequence) return
+    loadedScope.value = scope.value
     ranking.value = response.ranking ?? []
     startDate.value = response.start_date
     endDate.value = response.end_date
@@ -306,6 +333,18 @@ async function loadLeaderboard() {
   } finally {
     if (sequence === requestSequence) loading.value = false
   }
+}
+
+function navigatePeriod(event: KeyboardEvent, current: LeaderboardPeriod) {
+  const options = periodOptions.value
+  const position = options.findIndex(option => option.value === current)
+  const targets: Record<string, number> = { ArrowRight: position + 1, ArrowLeft: position - 1, Home: 0, End: options.length - 1 }
+  if (!Object.prototype.hasOwnProperty.call(targets, event.key)) return
+  event.preventDefault()
+  const index = (targets[event.key] + options.length) % options.length
+  const tab = event.currentTarget as HTMLButtonElement
+  tab.parentElement?.querySelectorAll('button')[index]?.focus()
+  selectPeriod(options[index].value)
 }
 
 function selectPeriod(nextPeriod: LeaderboardPeriod) {

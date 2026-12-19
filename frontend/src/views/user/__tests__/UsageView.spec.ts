@@ -92,6 +92,12 @@ vi.mock('@/api', () => ({
   },
 }))
 
+const locationQuery = vi.hoisted(() => ({} as Record<string, string>))
+vi.mock('vue-router', async importOriginal => ({
+  ...await importOriginal<typeof import('vue-router')>(),
+  useRoute: () => ({ query: locationQuery }),
+}))
+
 const appStoreState = vi.hoisted(() => ({
   cachedPublicSettings: { allow_user_view_error_requests: true } as Record<string, unknown>,
 }))
@@ -215,6 +221,95 @@ describe('user UsageView', () => {
     listMyErrorRequests.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 0 })
     list.mockResolvedValue({ items: [{ id: 1, name: 'demo-key' }], total: 1, page: 1, page_size: 100, pages: 1 })
     getAvailable.mockResolvedValue([{ id: 1, name: 'default' }])
+  })
+
+  afterEach(() => {
+    for (const key of Object.keys(locationQuery)) delete locationQuery[key]
+    appStoreState.cachedPublicSettings = { allow_user_view_error_requests: true }
+  })
+
+  it('opens the key selected in the key list without briefly requesting totals for all keys', async () => {
+    locationQuery.api_key_id = '1'
+    const wrapper = mountUsageView()
+    await flushPromises()
+    for (const api of [query, getStats, getDashboardModels, getDashboardSnapshotV2]) {
+      expect(api).toHaveBeenCalledOnce()
+      expect(api.mock.calls[0][0].api_key_id).toBe(1)
+    }
+    const toggle = wrapper.get('.usage-filter-toggle')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('.usage-fields').attributes('id')).toBe(toggle.attributes('aria-controls'))
+    expect(wrapper.findAllComponents(Select).every(field => field.props('ariaLabel'))).toBe(true)
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(toggle.text()).toContain('1')
+    await wrapper.findAll('button').find(button => button.text() === 'Reset')!.trigger('click')
+    await flushPromises()
+    expect(query.mock.calls.at(-1)?.[0].api_key_id).toBeUndefined()
+    expect(toggle.text()).not.toContain('1')
+    wrapper.unmount()
+  })
+
+  it.each(['0', '-4', '1.5', '3e2', '9007199254740992', '1,2'])('ignores invalid key IDs: %s', async value => {
+    locationQuery.api_key_id = value
+    const wrapper = mountUsageView()
+    await flushPromises()
+    expect(query.mock.calls[0][0].api_key_id).toBeUndefined()
+    expect(wrapper.get('.usage-filter-toggle').attributes('aria-expanded')).toBe('false')
+    wrapper.unmount()
+  })
+
+  it('counts balance billing as an active choice and keeps the two tabs separate', async () => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+    const toggle = wrapper.get('.usage-filter-toggle')
+    const billing = wrapper.findAllComponents(Select).find(field =>
+      field.props('options').some((option: SelectOption) => option.value === 0)
+    )!
+    billing.vm.$emit('update:modelValue', 0)
+    await flushPromises()
+    expect(toggle.text()).toContain('1')
+    await wrapper.findAll('.usage-switch button')[1].trigger('click')
+    expect(toggle.text()).not.toContain('1')
+    expect(wrapper.findAllComponents(Select).every(field => field.props('ariaLabel'))).toBe(true)
+    await wrapper.findAll('.usage-switch button')[0].trigger('click')
+    expect(toggle.text()).toContain('1')
+    wrapper.unmount()
+  })
+
+  it('shows an id instead of claiming all keys when a linked key is absent from options', async () => {
+    Object.assign(locationQuery, { tab: 'errors', api_key_id: '72' })
+    const wrapper = mountUsageView()
+    await flushPromises()
+    expect(listMyErrorRequests.mock.calls[0][0].api_key_id).toBe(72)
+    expect(wrapper.findComponent(Select).props('options')).toContainEqual({ value: 72, label: '#72' })
+    expect(query).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('opens dashboard errors for the exact period without loading unrelated usage totals', async () => {
+    Object.assign(locationQuery, { tab: 'errors', start_date: '2026-03-01', end_date: '2026-03-08' })
+    const wrapper = mountUsageView()
+    await flushPromises()
+    expect(listMyErrorRequests).toHaveBeenCalledWith(expect.objectContaining({ start_date: '2026-03-01', end_date: '2026-03-08' }))
+    expect(query).not.toHaveBeenCalled()
+    expect(getStats).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('Export CSV')
+    await wrapper.get('.usage-switch button').trigger('click')
+    await flushPromises()
+    expect(getStats).toHaveBeenCalledWith(expect.objectContaining({ start_date: '2026-03-01', end_date: '2026-03-08' }))
+    wrapper.unmount()
+  })
+
+  it('ignores a disabled error tab and an impossible date', async () => {
+    appStoreState.cachedPublicSettings = { allow_user_view_error_requests: false }
+    Object.assign(locationQuery, { tab: 'errors', start_date: '2026-02-30', end_date: '2026-03-08' })
+    const wrapper = mountUsageView()
+    await flushPromises()
+    expect(listMyErrorRequests).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('Error records')
+    expect(query.mock.calls[0][0].start_date).not.toBe('2026-02-30')
+    wrapper.unmount()
   })
 
   it('invalidates the summary when the key changes and recovers on refresh', async () => {

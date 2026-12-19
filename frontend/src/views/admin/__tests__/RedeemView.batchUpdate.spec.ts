@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 
 import RedeemView from '../RedeemView.vue'
+import { adminAPI } from '@/api/admin'
 
 const { listRedeemCodes, batchUpdateRedeemCodes, getAllGroups, showSuccess, showError, showInfo } =
   vi.hoisted(() => ({
@@ -143,6 +144,29 @@ describe('admin RedeemView batch update', () => {
     })
     batchUpdateRedeemCodes.mockResolvedValue({ updated: 1, message: 'ok' })
     getAllGroups.mockResolvedValue([])
+  })
+
+  it('limits deletion to checked visible IDs and clears targets on a filter change', async () => {
+    const remove = vi.mocked(adminAPI.redeem.batchDelete)
+    remove.mockResolvedValue({ deleted: 2, message: 'ok' })
+    const wrapper = mount(RedeemView, { global: { stubs: {
+      AppLayout: { template: '<slot />' }, DataTable: DataTableStub, Select: SelectStub,
+      BaseDialog: true, Icon: true, Pagination: true, Teleport: true,
+      ConfirmDialog: { props: ['show', 'busy'], template: '<button v-if="show" data-approve :disabled="busy" @click="$emit(\'confirm\')"><slot /></button>' }
+    } } })
+    await flushPromises()
+    await wrapper.get('[data-test="select-all-codes"]').setValue(true)
+    await wrapper.get('select').setValue('balance')
+    await flushPromises()
+    expect(wrapper.find('[data-test="delete-selected"]').exists()).toBe(false)
+    await wrapper.get('[data-test="select-all-codes"]').setValue(true)
+    await wrapper.get('[data-test="delete-selected"]').trigger('click')
+    expect(remove).not.toHaveBeenCalled()
+    await wrapper.get('[data-approve]').trigger('click')
+    await flushPromises()
+    expect(remove).toHaveBeenCalledExactlyOnceWith([1, 2])
+    expect(listRedeemCodes.mock.calls.every(call => call[1] !== 1000)).toBe(true)
+    wrapper.unmount()
   })
 
   it('submits only checked fields for selected redeem codes', async () => {

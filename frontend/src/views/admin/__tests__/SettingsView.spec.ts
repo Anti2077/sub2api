@@ -725,6 +725,28 @@ describe("admin SettingsView payment visible method controls", () => {
     adminSettingsFetch.mockResolvedValue(undefined);
   });
 
+  it("hides the default form after a failed read and keeps the draft on a failed save", async () => {
+    getSettings.mockRejectedValueOnce(new Error("offline"));
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.find("form").exists()).toBe(false);
+    await wrapper.get('[role="alert"] button').trigger("click");
+    await flushPromises();
+    expect(getSettings).toHaveBeenCalledTimes(2);
+    const input = wrapper.get<HTMLInputElement>('#site-started-on');
+    await input.setValue('2025-02-10');
+    updateSettings.mockRejectedValueOnce(new Error("offline"));
+    await wrapper.get('form').trigger('submit.prevent');
+    await flushPromises();
+    expect(wrapper.get('.settings-save-dock [role="alert"]').text()).toContain('admin.workbench.savedDraft');
+    expect(input.element.value).toBe('2025-02-10');
+    await wrapper.get('form').trigger('submit.prevent');
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledTimes(2);
+    expect(wrapper.find('.settings-save-dock [role="alert"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it("loads and saves the open button visibility for each custom menu", async () => {
     const menuItems = [
       { id: "docs", label: "Docs", url: "https://example.com/docs", icon_svg: "", visibility: "user", sort_order: 0 },

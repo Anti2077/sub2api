@@ -19,6 +19,19 @@ describe('manual ticket redemption', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
   })
+  it('offers direct redemption without dragging and locks while pending', async () => {
+    const wrapper = create()
+    const direct = wrapper.get('[data-testid="redeem-direct"]')
+    await wrapper.setProps({ modelValue: '  ' })
+    expect(direct.attributes('disabled')).toBeDefined()
+    await wrapper.setProps({ modelValue: 'VOUCHER' })
+    await direct.trigger('click')
+    expect(direct.attributes('disabled')).toBeDefined()
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('redeem')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
   it('does not redeem on a click or a short drag; a full drag submits only once', async () => {
     const wrapper = create()
     const stub = wrapper.get('[role="button"]')

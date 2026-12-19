@@ -1,0 +1,20 @@
+.usage-panel.card {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: clamp(.85rem, 1.3vw, 1.25rem);
+  color: var(--ink);
+}
+.usage-panel .usage-head, .usage-panel .usage-options, .usage-panel .usage-head h3 {
+  display: flex; align-items: center; gap: .5rem; flex-wrap: wrap;
+}
+.usage-panel .usage-head { justify-content: space-between; min-height: 38px; }
+.usage-panel .usage-options:empty { display: none; }
+.usage-panel .usage-head h3 { font-weight: 680; font-size: .945rem; letter-spacing: -.01em; }
+.usage-panel .usage-head h3 svg { color: var(--link); }
+.usage-panel .usage-empty { display: grid; place-content: center; flex: 1; min-height: 12rem; color: var(--muted); font-size: .85rem; }
+@container (max-width: 440px) {
+  .usage-panel .usage-options { width: 100%; }
+  .usage-panel .chart-switch { flex: 1 0 auto; }
+}

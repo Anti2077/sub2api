@@ -34,6 +34,8 @@
         ref="scrollRef"
         class="matrix-scroll max-h-[min(42vh,420px)] max-w-full overflow-auto rounded-2xl bg-gray-50/60 p-2 dark:bg-dark-900/30"
         @wheel="onMatrixWheel"
+        @scroll="hideTooltip"
+        @keydown.esc="hideTooltip"
       >
         <div class="matrix-table w-full" :style="tableStyle">
           <div
@@ -61,7 +63,7 @@
               <strong class="truncate text-xs font-semibold text-gray-800 dark:text-gray-100">{{ rowLabel(entry.row) }}</strong>
             </div>
             <strong class="summary-value bg-white text-xs font-medium tabular-nums text-gray-600 dark:bg-dark-800 dark:text-gray-300">
-              {{ successRate(entry.row.metrics) }}
+              {{ hasSignal(entry.row) ? successRate(entry.row.metrics) : '—' }}
             </strong>
             <strong
               class="summary-value bg-white text-xs font-medium tabular-nums text-gray-600 dark:bg-dark-800 dark:text-gray-300"
@@ -79,23 +81,22 @@
             <strong
               class="summary-value bg-white text-xs font-medium tabular-nums text-gray-600 dark:bg-dark-800 dark:text-gray-300"
             >
-              {{ formatPercent(entry.row.metrics.cache_rate) }}
+              {{ hasSignal(entry.row) ? formatPercent(entry.row.metrics.cache_rate) : '—' }}
             </strong>
-            <div class="pulse-track grid items-stretch" :style="pulseStyle">
+            <div class="pulse-track grid items-stretch" :style="pulseStyle" @keydown="stepBucket">
               <span
-                v-for="slot in entry.slots"
+                v-for="(slot, index) in entry.slots"
                 :key="slot.start"
                 class="pulse-cell relative rounded-sm border-0 p-0 outline-offset-1"
                 :class="[
                   slot.bucket ? cellClass(slot.bucket.health, slot.bucket.metrics.request_count) : 'health-unknown',
                   slot.bucket ? 'has-data' : 'is-empty',
                 ]"
-                tabindex="0"
+                :tabindex="index === 0 ? 0 : -1"
                 role="img"
-                :title="slot.bucket ? bucketTooltip(slot.bucket) : t('channelMonitorV2.matrix.noTrafficAt', { time: formatBucketRange(slot.start) })"
                 :aria-label="slot.bucket ? bucketTooltip(slot.bucket) : t('channelMonitorV2.matrix.noTrafficAt', { time: formatBucketRange(slot.start) })"
                 @mouseenter="showTooltip($event, slot)"
-                @mousemove="moveTooltip($event)"
+                @click="showTooltip($event, slot)"
                 @mouseleave="hideTooltip"
                 @focus="showTooltip($event, slot)"
                 @blur="hideTooltip"
@@ -147,8 +148,8 @@
     <Teleport to="body">
       <div
         v-if="floatingTooltip.visible"
+        ref="tooltip"
         class="matrix-floating-tooltip"
-        :style="{ left: `${floatingTooltip.x}px`, top: `${floatingTooltip.y}px` }"
         role="tooltip"
       >
         <span
@@ -166,7 +167,8 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { useEventListener } from '@vueuse/core'
 import type {
   LatencyMetric,
   MonitorCoverage,
@@ -215,11 +217,10 @@ type AlignedSlot = { start: string; bucket?: MonitorMatrixBucket }
 
 const floatingTooltip = reactive({
   visible: false,
-  x: 0,
-  y: 0,
   lines: [] as string[],
 })
 
+const tooltip = ref<HTMLElement>()
 const scrollRef = ref<HTMLElement | null>(null)
 const zoom = ref<ZoomState>(resetZoom())
 const zoomed = computed(() => isZoomed(zoom.value))
@@ -303,7 +304,7 @@ const alignedRows = computed(() => {
     for (const bucket of row.buckets || []) {
       const key = new Date(bucket.bucket_start).toISOString()
       const index = indexByStart.get(key)
-      if (index != null) slots[index] = { start: starts[index], bucket }
+      if (index != null && hasSignal(bucket)) slots[index] = { start: starts[index], bucket }
     }
     return { row, slots }
   })
@@ -358,6 +359,12 @@ function rowKey(row: MonitorMatrixRow): string {
   return [row.platform, row.group_id || 0, row.model || ''].join(':')
 }
 
+function hasSignal({ health, metrics }: Pick<MonitorMatrixBucket, 'health' | 'metrics'>): boolean {
+  return health.overall !== 'unknown' || health.score != null || health.error_rate_score != null ||
+    health.ttft_score != null || health.cache_score != null || metrics.request_count > 0 ||
+    metrics.tpm > 0 || metrics.rpm > 0 || metrics.ttft.p50_ms != null || metrics.duration.p50_ms != null
+}
+
 function successRate(metrics: MonitorMetric): string {
   // Empty traffic: no request count and no throughput signal.
   // When throughput is hidden for privacy, still show success from error_rate.
@@ -402,33 +409,62 @@ function emptyTooltipLines(start: string): string[] {
   return [formatBucketRange(start), t('channelMonitorV2.matrix.noTraffic')]
 }
 
-function showTooltip(event: MouseEvent | FocusEvent, slot: AlignedSlot) {
-  floatingTooltip.lines = slot.bucket ? bucketTooltipLines(slot.bucket) : emptyTooltipLines(slot.start)
-  floatingTooltip.visible = true
-  positionTooltip(event)
+function stepBucket(event: KeyboardEvent) {
+  const track = event.currentTarget as HTMLElement
+  const cell = event.target as HTMLElement
+  if (event.altKey || event.ctrlKey || event.metaKey || cell.parentElement !== track) return
+  if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    const row = track.parentElement
+    const sibling = event.key === 'ArrowUp' ? row?.previousElementSibling : row?.nextElementSibling
+    const column = Array.from(track.children).indexOf(cell)
+    const destination = sibling?.querySelector('.pulse-track')?.children[column]
+    event.preventDefault()
+    if (destination instanceof HTMLElement) destination.focus()
+    return
+  }
+  const next = {
+    ArrowLeft: cell.previousElementSibling,
+    ArrowRight: cell.nextElementSibling,
+    Home: track.firstElementChild,
+    End: track.lastElementChild,
+  }[event.key]
+  if (next === undefined) return
+  event.preventDefault()
+  if (next instanceof HTMLElement) next.focus()
 }
 
-function moveTooltip(event: MouseEvent) {
-  if (!floatingTooltip.visible) return
-  positionTooltip(event)
+async function showTooltip(event: MouseEvent | FocusEvent, slot: AlignedSlot) {
+  const cell = event.currentTarget as HTMLElement
+  const track = cell.parentElement
+  const scroll = scrollRef.value
+  if (!track || !scroll) return
+  const rect = cell.getBoundingClientRect()
+  scroll.style.setProperty('--scan-x', `${rect.left - track.getBoundingClientRect().left}px`)
+  scroll.style.setProperty('--scan-width', `${rect.width}px`)
+  scroll.setAttribute('data-inspecting', '')
+  floatingTooltip.lines = slot.bucket ? bucketTooltipLines(slot.bucket) : emptyTooltipLines(slot.start)
+  floatingTooltip.visible = true
+  await nextTick()
+  const popup = tooltip.value
+  if (!popup || !floatingTooltip.visible) return
+  const margin = 12
+  const left = rect.left + (rect.width - popup.offsetWidth) / 2
+  const top = rect.top > popup.offsetHeight + margin * 2 ? rect.top - margin - popup.offsetHeight : rect.bottom + margin
+  popup.style.left = `${Math.max(margin, Math.min(left, window.innerWidth - popup.offsetWidth - margin))}px`
+  popup.style.top = `${Math.max(margin, Math.min(top, window.innerHeight - popup.offsetHeight - margin))}px`
 }
 
 function hideTooltip() {
   floatingTooltip.visible = false
+  scrollRef.value?.removeAttribute('data-inspecting')
 }
 
-function positionTooltip(event: MouseEvent | FocusEvent) {
-  if ('clientX' in event) {
-    floatingTooltip.x = Math.min(window.innerWidth - 12, Math.max(12, event.clientX))
-    floatingTooltip.y = Math.min(window.innerHeight - 12, Math.max(12, event.clientY)) - 12
-    return
-  }
-  const target = event.target as HTMLElement | null
-  const rect = target?.getBoundingClientRect()
-  if (!rect) return
-  floatingTooltip.x = rect.left + rect.width / 2
-  floatingTooltip.y = rect.top - 10
-}
+watch([alignedRows, () => props.healthMode, () => props.showThroughput, () => locale.value], hideTooltip)
+useEventListener('resize', hideTooltip)
+useEventListener('scroll', hideTooltip, true)
+useEventListener('pointerdown', event => {
+  if (!(event.target instanceof Element && scrollRef.value?.contains(event.target.closest('.pulse-cell')))) hideTooltip()
+})
 
 function latencyPrivacy(metric: LatencyMetric) {
   return formatLatencyPrivacy(metric.p50_ms, metric.p90_ms, metric.avg_ms, metric.p95_ms)
@@ -550,63 +586,20 @@ function formatBucketRange(value: string) {
   opacity: 0.55;
   cursor: default;
 }
-.pulse-cell.has-data:hover,
-.pulse-cell.has-data:focus-visible {
-  outline: 2px solid rgb(var(--color-primary-500, 99 102 241) / 0.55);
+.pulse-track { position: relative; }
+.pulse-track::after {
+  content: ''; pointer-events: none; position: absolute; top: -5px; bottom: -5px; left: 0;
+  width: var(--scan-width, 0px); transform: translateX(var(--scan-x, 0px)); opacity: 0;
+  border-block: 3px solid var(--link); border-radius: 2px; box-shadow: 0 0 0 1px var(--panel);
+}
+[data-inspecting] .pulse-track::after { opacity: 1; }
+.pulse-cell:hover,
+.pulse-cell:focus-visible {
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
-  z-index: 5;
+  z-index: 1;
 }
 
-/* CSS-only hover tooltip — no click modal, no absolute request counts.
-   Native title is also provided so dense/scrolling layouts can always show the
-   full content even when a browser clips transformed children. */
-.pulse-tooltip {
-  pointer-events: none;
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 50%;
-  z-index: 40;
-  min-width: 11.5rem;
-  max-width: 16rem;
-  transform: translateX(-50%) translateY(4px);
-  border-radius: 0.75rem;
-  border: 1px solid rgb(229 231 235);
-  background: rgb(255 255 255);
-  padding: 0.5rem 0.625rem;
-  box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.15);
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s;
-  white-space: nowrap;
-}
-:global(.dark) .pulse-tooltip {
-  border-color: rgb(55 65 81);
-  background: rgb(17 24 39);
-  color: rgb(229 231 235);
-}
-.pulse-tooltip-line {
-  display: block;
-  font-size: 11px;
-  line-height: 1.45;
-  color: rgb(75 85 99);
-}
-:global(.dark) .pulse-tooltip-line {
-  color: rgb(209 213 219);
-}
-.pulse-tooltip-title {
-  margin-bottom: 0.2rem;
-  font-weight: 600;
-  color: rgb(17 24 39);
-}
-:global(.dark) .pulse-tooltip-title {
-  color: rgb(243 244 246);
-}
-.pulse-cell:hover .pulse-tooltip,
-.pulse-cell:focus-visible .pulse-tooltip {
-  opacity: 1;
-  visibility: visible;
-  transform: translateX(-50%) translateY(0);
-}
 /* Keep semantic/test text in-cell, but render the visible tooltip through body
    Teleport so it cannot be clipped by the matrix viewport. */
 .pulse-tooltip {
@@ -616,49 +609,42 @@ function formatBucketRange(value: string) {
   pointer-events: none;
   position: fixed;
   z-index: 9999;
-  min-width: 11.5rem;
+  width: max-content;
+  min-width: min(11.5rem, calc(100vw - 1.5rem));
   max-width: min(18rem, calc(100vw - 1.5rem));
-  transform: translate(-50%, -100%);
+  overflow-wrap: anywhere;
   border-radius: 0.75rem;
-  border: 1px solid rgb(229 231 235);
-  background: rgb(255 255 255);
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--swell);
+  background: var(--panel);
   padding: 0.5rem 0.625rem;
   box-shadow: 0 18px 40px -12px rgb(0 0 0 / 0.28);
-  white-space: nowrap;
-}
-:global(.dark) .matrix-floating-tooltip {
-  border-color: rgb(55 65 81);
-  background: rgb(17 24 39);
-  color: rgb(229 231 235);
+  font-variant-numeric: tabular-nums;
 }
 .matrix-floating-tooltip-line {
   display: block;
   font-size: 11px;
   line-height: 1.45;
-  color: rgb(75 85 99);
-}
-:global(.dark) .matrix-floating-tooltip-line {
-  color: rgb(209 213 219);
+  color: var(--muted);
 }
 .matrix-floating-tooltip-title {
   margin-bottom: 0.2rem;
   font-weight: 600;
-  color: rgb(17 24 39);
+  color: var(--ink);
 }
-:global(.dark) .matrix-floating-tooltip-title {
-  color: rgb(243 244 246);
+@media (prefers-reduced-motion: no-preference) {
+  .pulse-track::after { transition: transform .13s var(--ease-tide), opacity .12s; }
+  .pulse-cell { transition: transform .15s var(--ease-tide); }
+  .pulse-cell.has-data:is(:hover, :focus-visible) { transform: scaleY(1.42); }
+  .pulse-cell.has-data:has(+ :hover), .pulse-cell:hover + .has-data { transform: scaleY(1.16); }
+  .matrix-floating-tooltip { animation: inspect-in .16s var(--ease-tide); }
+  @keyframes inspect-in { from { opacity: .35; transform: translateY(4px); } }
 }
 
 @media (max-width: 640px) {
-  .matrix-row {
-    grid-template-columns: minmax(88px, 1fr) minmax(48px, 0.45fr) minmax(54px, 0.5fr) minmax(96px, 2.6fr);
-    gap: 0.35rem;
-  }
-  .matrix-row > :nth-child(2) {
-    left: 0;
-  }
-  .matrix-row > :nth-child(3) {
-    left: 0;
-  }
+  .matrix-row { grid-template-columns: minmax(84px, 1fr) repeat(3, minmax(48px, auto)); gap: .35rem; padding: .45rem 0; }
+  .matrix-row--with-tps { grid-template-columns: minmax(76px, 1fr) repeat(4, minmax(44px, auto)); }
+  .pulse-track, .pulse-axis { grid-column: 1 / -1; }
+  .pulse-track { height: 24px !important; }
 }
 </style>

@@ -78,6 +78,8 @@ vi.mock('@/api', () => ({
   },
 }))
 
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isSimpleMode: false }) }))
+
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
     showError,
@@ -228,6 +230,7 @@ const mountView = async () => {
     global: {
       stubs: {
         AppLayout: AppLayoutStub,
+        RouterLink: { props: ['to'], template: '<a :href="JSON.stringify(to)"><slot /></a>' },
         TablePageLayout: TablePageLayoutStub,
         DataTable: DataTableStub,
         Pagination: PaginationStub,
@@ -276,6 +279,7 @@ describe('user KeysView column settings', () => {
     listKeys.mockReset()
     updateKey.mockReset()
     vi.mocked(keysAPI.create).mockReset()
+    vi.mocked(keysAPI.delete).mockReset()
     getPublicSettings.mockReset()
     getDashboardApiKeysUsage.mockReset()
     getAvailableGroups.mockReset()
@@ -298,6 +302,46 @@ describe('user KeysView column settings', () => {
     getAvailableGroups.mockResolvedValue([])
     getUserGroupRates.mockResolvedValue({})
     isCurrentStep.mockReturnValue(false)
+  })
+
+  it('links to usage by ID only and clears the no-group filter and selection', async () => {
+    const wrapper = await mountView()
+    expect(JSON.parse(wrapper.get('[data-test="usage"] a').attributes('href'))).toEqual({ name: 'Usage', query: { api_key_id: 1 } })
+    wrapper.findAllComponents(SelectStub)[0].vm.$emit('update:modelValue', 0)
+    await flushPromises()
+    const table = wrapper.findComponent({ name: 'DataTable' })
+    table.vm.$emit('update:selectedKeys', [1])
+    await nextTick()
+    await getButtonByText(wrapper, 'common.reset').trigger('click')
+    await flushPromises()
+    expect(listKeys.mock.calls.at(-1)?.[2]).not.toHaveProperty('group_id')
+    expect(table.props('selectedKeys')).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('cancels deletion, retries failure and prevents duplicate submissions', async () => {
+    const wrapper = await mountView()
+    const openDelete = () => wrapper.get('.key-delete').trigger('click')
+    await openDelete()
+    expect(wrapper.get('[role="dialog"]').text()).toContain('#1')
+    expect(wrapper.get('[role="dialog"]').text()).not.toContain(createApiKey().key)
+    await wrapper.get('[data-test="close-dialog"]').trigger('click')
+    expect(keysAPI.delete).not.toHaveBeenCalled()
+    await openDelete()
+    vi.mocked(keysAPI.delete).mockRejectedValueOnce(new Error('offline'))
+    await wrapper.get('[data-testid="delete-confirm"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('keys.failedToDelete')
+    let finish!: () => void
+    vi.mocked(keysAPI.delete).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ message: 'ok' }) }))
+    const confirm = wrapper.get('[data-testid="delete-confirm"]')
+    await confirm.trigger('click')
+    await confirm.trigger('click')
+    expect(keysAPI.delete).toHaveBeenCalledTimes(2)
+    finish()
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   describe('CC Switch default model selection', () => {
@@ -821,6 +865,32 @@ describe('user KeysView column settings', () => {
       getAvailableGroups.mockResolvedValue(availableGroups)
     })
 
+    it('hands the new key directly to copy and setup even if not in the refreshed page', async () => {
+      const wrapper = await openCreate()
+      await wrapper.get('[data-tour="key-form-name"]').setValue('Example')
+      await groupSelect(wrapper).vm.$emit('update:modelValue', 1)
+      const created = { ...createApiKey(), id: 22, name: 'Example', group_id: 1, key: 'sk-synthetic-key-example' }
+      vi.mocked(keysAPI.create).mockResolvedValue(created)
+      await wrapper.get('#key-form').trigger('submit')
+      await flushPromises()
+      const result = wrapper.get('[data-testid="created-key"]')
+      expect(result.text()).toContain('Example')
+      expect(result.html()).not.toContain(created.key)
+      expect(copyToClipboard).not.toHaveBeenCalled()
+      copyToClipboard.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+      await result.get('.btn-primary').trigger('click')
+      await flushPromises()
+      expect(result.text()).not.toContain('keys.copied')
+      await result.get('.btn-primary').trigger('click')
+      await flushPromises()
+      expect(copyToClipboard).toHaveBeenLastCalledWith(created.key, 'keys.copied')
+      expect(result.text()).toContain('keys.copied')
+      await result.get('.btn-secondary').trigger('click')
+      await flushPromises()
+      expect(wrapper.findComponent({ name: 'UseKeyModal' }).props()).toMatchObject({ show: true, apiKey: created.key, platform: availableGroups[0].platform })
+      wrapper.unmount()
+    })
+
     it('shows only configured rate counts for single and aggregate choices', async () => {
       getAvailableGroups.mockResolvedValue([
         { ...availableGroups[0], description: 'Original', model_rate_multiplier_count: 2 },
@@ -974,6 +1044,15 @@ describe('user KeysView column settings', () => {
   })
 
   describe('usage stats loading', () => {
+    it.each([{}, { stats: null }, { stats: { 1: {} } }])('keeps keys usable with unavailable amounts: %o', async (response) => {
+      getDashboardApiKeysUsage.mockResolvedValueOnce(response)
+      const wrapper = await mountView()
+      expect(wrapper.findComponent({ name: 'DataTable' }).props('data')).toHaveLength(1)
+      expect(wrapper.get('[data-test="usage"]').text()).toContain('—')
+      expect(wrapper.get('[data-test="usage"]').text()).not.toContain('$')
+      wrapper.unmount()
+    })
+
     it('renders the key list without waiting for slow usage stats', async () => {
       let resolveUsage!: (value: { stats: Record<string, unknown> }) => void
       getDashboardApiKeysUsage.mockReturnValue(new Promise((resolve) => { resolveUsage = resolve }))

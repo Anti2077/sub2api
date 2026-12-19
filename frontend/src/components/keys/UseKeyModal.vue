@@ -5,7 +5,7 @@
     width="wide"
     @close="emit('close')"
   >
-    <div class="space-y-4">
+    <div class="setup-flow space-y-4">
       <!-- No Group Assigned Warning -->
       <div v-if="!platform" class="flex items-start gap-3 p-4 rounded-lg bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800">
         <svg class="w-5 h-5 text-yellow-500 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
@@ -23,25 +23,15 @@
 
       <!-- Platform-specific content -->
       <template v-else>
-        <!-- Description -->
-        <p class="text-sm text-gray-600 dark:text-gray-400">
-          {{ platformDescription }}
-        </p>
-
         <!-- Client Tabs -->
-        <div v-if="clientTabs.length" class="overflow-x-auto border-b border-gray-200 dark:border-dark-700">
-          <nav class="-mb-px flex min-w-max gap-4 sm:gap-6" aria-label="Client">
+        <div v-if="clientTabs.length" class="setup-track overflow-x-auto">
+          <nav class="flex min-w-max gap-1" aria-label="Client">
             <button
               v-for="tab in clientTabs"
               :key="tab.id"
               type="button"
               @click="activeClientTab = tab.id"
-              :class="[
-                'whitespace-nowrap py-2.5 px-1 border-b-2 font-medium text-sm transition-colors',
-                activeClientTab === tab.id
-                  ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300'
-              ]"
+              :aria-pressed="activeClientTab === tab.id"
             >
               <span class="flex items-center gap-2">
                 <component :is="tab.icon" class="w-4 h-4" />
@@ -51,10 +41,12 @@
           </nav>
         </div>
 
+        <p class="setup-note" aria-live="polite">{{ platformDescription }}</p>
+
         <!-- Codex Authentication Mode -->
         <div
           v-if="showCodexAuthMode"
-          class="rounded-lg border border-gray-200 p-3 dark:border-dark-700"
+          class="setup-auth"
         >
           <div class="mb-2">
             <p class="text-sm font-medium text-gray-900 dark:text-white">
@@ -65,7 +57,7 @@
             </p>
           </div>
           <div
-            class="grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1 dark:bg-dark-700"
+            class="grid gap-1 rounded-lg bg-[var(--well)] p-1 sm:grid-cols-2"
             role="radiogroup"
             :aria-label="t('keys.useKeyModal.openai.authModeTitle')"
           >
@@ -111,19 +103,14 @@
         </div>
 
         <!-- OS/Shell Tabs -->
-        <div v-if="showShellTabs" class="overflow-x-auto border-b border-gray-200 dark:border-dark-700">
-          <nav class="-mb-px flex min-w-max gap-4" aria-label="Tabs">
+        <div v-if="showShellTabs" class="setup-track overflow-x-auto">
+          <nav class="flex min-w-max gap-1" aria-label="Tabs">
             <button
               v-for="tab in currentTabs"
               :key="tab.id"
               type="button"
               @click="activeTab = tab.id"
-              :class="[
-                'whitespace-nowrap py-2.5 px-1 border-b-2 font-medium text-sm transition-colors',
-                activeTab === tab.id
-                  ? 'border-primary-500 text-primary-600 dark:text-primary-400'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300'
-              ]"
+              :aria-pressed="activeTab === tab.id"
             >
               <span class="flex items-center gap-2">
                 <component :is="tab.icon" class="w-4 h-4" />
@@ -131,6 +118,17 @@
               </span>
             </button>
           </nav>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="tide-kicker">{{ t('keys.apiKey') }}</span>
+          <button
+            type="button"
+            data-testid="toggle-key-visibility"
+            class="btn btn-secondary btn-sm"
+            :aria-pressed="revealKey"
+            @click="revealKey = !revealKey"
+          >{{ revealKey ? t('keyUsage.conceal') : t('keyUsage.reveal') }}</button>
         </div>
 
         <!-- Code Blocks (Stacked for multi-file platforms) -->
@@ -145,13 +143,14 @@
               <Icon name="exclamationCircle" size="sm" class="flex-shrink-0" />
               {{ file.hint }}
             </p>
-            <div class="bg-gray-900 dark:bg-dark-900 rounded-xl overflow-hidden">
+            <div class="setup-code">
               <!-- Code Header -->
-              <div class="flex items-center justify-between px-4 py-2 bg-gray-800 dark:bg-dark-800 border-b border-gray-700 dark:border-dark-700">
-                <span class="min-w-0 truncate text-xs text-gray-400 font-mono">{{ file.path }}</span>
+              <div class="setup-file flex flex-wrap items-center justify-between gap-2 px-4 py-2">
+                <span class="min-w-0 break-all text-xs text-slate-100 font-mono">{{ file.path }}</span>
                 <button
                   type="button"
-                  @click="copyContent(file.content, index)"
+                  @click="copyContent(index)"
+                  aria-live="polite"
                   class="flex flex-shrink-0 items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg transition-colors"
                   :class="copiedIndex === index
                     ? 'bg-green-500/20 text-green-400'
@@ -167,7 +166,7 @@
                 </button>
               </div>
               <!-- Code Content -->
-              <pre class="p-4 text-sm font-mono text-gray-100 overflow-x-auto"><code v-if="file.highlighted" v-html="file.highlighted"></code><code v-else v-text="file.content"></code></pre>
+              <pre tabindex="0" :aria-label="file.path" class="p-4 text-sm font-mono text-gray-100 overflow-x-auto"><code v-if="file.highlighted" v-html="file.highlighted"></code><code v-else v-text="file.content"></code></pre>
             </div>
           </div>
         </div>
@@ -244,9 +243,9 @@
         </section>
 
         <!-- Usage Note -->
-        <div v-if="showPlatformNote" class="flex items-start gap-3 p-3 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-100 dark:border-blue-800">
+        <div v-if="showPlatformNote" class="setup-note flex items-start gap-3">
           <Icon name="infoCircle" size="md" class="text-blue-500 flex-shrink-0 mt-0.5" />
-          <p class="text-sm text-blue-700 dark:text-blue-300">
+          <p class="min-w-0">
             {{ platformNote }}
           </p>
         </div>
@@ -267,7 +266,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, h, watch, type Component } from 'vue'
+import { ref, computed, h, watch, onBeforeUnmount, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { saveAs } from 'file-saver'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -316,6 +315,20 @@ const { t } = useI18n()
 const { copyToClipboard: clipboardCopy } = useClipboard()
 
 const copiedIndex = ref<number | null>(null)
+const revealKey = ref(false)
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+let copySequence = 0
+
+const clearCopyFeedback = () => {
+  copySequence++
+  clearTimeout(copyTimer)
+  copiedIndex.value = null
+}
+
+watch([() => props.show, () => props.apiKey, () => props.platform], () => {
+  revealKey.value = false
+})
+onBeforeUnmount(clearCopyFeedback)
 const activeTab = ref<string>('unix')
 const activeClientTab = ref<string>('claude')
 type CodexAuthMode = 'legacy' | 'api-key'
@@ -736,9 +749,11 @@ const comment = (value: string) => wrapToken('text-slate-500', value)
 
 // Syntax highlighting helpers
 // Generate file configs based on platform and active tab
-const currentFiles = computed((): FileConfig[] => {
+const currentFiles = computed(() => generateFiles(revealKey.value ? props.apiKey : '••••••••'))
+watch(currentFiles, clearCopyFeedback)
+
+function generateFiles(apiKey: string): FileConfig[] {
   const baseUrl = props.baseUrl || window.location.origin
-  const apiKey = props.apiKey
   const baseRoot = baseUrl.replace(/\/v1\/?$/, '').replace(/\/+$/, '')
   const ensureV1 = (value: string) => {
     const trimmed = value.replace(/\/+$/, '')
@@ -835,7 +850,7 @@ const currentFiles = computed((): FileConfig[] => {
       }
       return generateAnthropicFiles(baseUrl, apiKey)
   }
-})
+}
 
 function generateSystemOneCurl(baseUrl: string, apiKey: string): FileConfig {
   const endpoint = `${baseUrl}/v1/systemone`
@@ -2102,13 +2117,46 @@ function generateOpenCodeConfig(platform: string, baseUrl: string, apiKey: strin
   }
 }
 
-const copyContent = async (content: string, index: number) => {
-  const success = await clipboardCopy(content, t('keys.copied'))
-  if (success) {
+const copyContent = async (index: number) => {
+  clearCopyFeedback()
+  const sequence = copySequence
+  const file = generateFiles(props.apiKey)[index]
+  if (!file) return
+  const success = await clipboardCopy(file.content, t('keys.copied'))
+  if (success && sequence === copySequence) {
     copiedIndex.value = index
-    setTimeout(() => {
-      copiedIndex.value = null
-    }, 2000)
+    copyTimer = setTimeout(clearCopyFeedback, 2000)
   }
 }
 </script>
+
+<style scoped>
+.setup-flow { color: var(--ink); overflow-wrap: anywhere; }
+.setup-track, .setup-note {
+  background: var(--well);
+  border-radius: var(--control-radius);
+  padding: .375rem;
+}
+.setup-track button {
+  padding: .625rem .875rem;
+  border-radius: calc(var(--control-radius) - .2rem);
+  font-size: .875rem;
+  color: var(--muted);
+  transition: background-color .2s var(--ease-tide);
+}
+.setup-track button:hover, .setup-track [aria-pressed="true"] { background: var(--panel); color: var(--link); }
+.setup-track [aria-pressed="true"] { box-shadow: inset 0 -2px var(--link); font-weight: 650; }
+.setup-note {
+  padding: .875rem 1rem;
+  border-inline-start: 3px solid var(--swell);
+  color: var(--muted);
+  font-size: .875rem;
+  line-height: 1.65;
+}
+.setup-auth { border: 1px solid var(--line); border-radius: var(--control-radius); padding: 1rem; }
+.setup-code { background: #102637; border-radius: var(--control-radius); overflow: hidden; }
+.setup-file { background: #203e53; }
+.setup-file button { min-height: 2.25rem; }
+.setup-code pre { max-height: 52dvh; line-height: 1.65; }
+.setup-code :is(pre, button):focus-visible { outline: 2px solid var(--foam); outline-offset: -3px; }
+</style>

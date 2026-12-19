@@ -1,11 +1,9 @@
 <template>
   <AppLayout>
-    <TablePageLayout>
-      <!-- Single Row: Search, Filters, and Actions -->
+    <AdminListLayout :title="t('nav.users')" :total="pagination.total" :loading="loading || pendingSearch"
+      :fields="filterFields" :failed="failed" @reset="resetFilters" @retry="loadUsers">
       <template #filters>
-        <div class="flex flex-wrap items-center gap-3">
-          <!-- Left: Search + Active Filters -->
-          <div class="flex min-w-0 basis-full flex-wrap items-center gap-3 md:basis-auto md:flex-1">
+        <div class="admin-fields">
             <!-- Search Box -->
             <div class="relative w-full md:w-64">
               <Icon
@@ -15,6 +13,7 @@
               />
               <input
                 v-model="searchQuery"
+                :aria-label="t('admin.users.searchUsers')"
                 type="text"
                 :placeholder="t('admin.users.searchUsers')"
                 class="input pl-10"
@@ -122,7 +121,8 @@
               </div>
             </template>
           </div>
-
+      </template>
+      <template #tools>
           <!-- Right: Actions and Settings -->
           <div class="flex w-full flex-wrap items-center justify-start gap-2 md:w-auto md:justify-end">
             <!-- Mobile: Secondary buttons (icon only) -->
@@ -139,7 +139,8 @@
               <!-- Filter Settings Dropdown -->
               <div class="relative" ref="filterDropdownRef">
                 <button
-                  @click="showFilterDropdown = !showFilterDropdown"
+                  :aria-expanded="showFilterDropdown"
+                  @click="showFilterDropdown = !showFilterDropdown; showColumnDropdown = false"
                   class="btn btn-secondary px-2 md:px-3"
                   :title="t('admin.users.filterSettings')"
                 >
@@ -193,7 +194,8 @@
               <!-- Column Settings Dropdown -->
               <div class="relative" ref="columnDropdownRef">
                 <button
-                  @click="showColumnDropdown = !showColumnDropdown"
+                  :aria-expanded="showColumnDropdown"
+                  @click="showColumnDropdown = !showColumnDropdown; showFilterDropdown = false"
                   class="btn btn-secondary px-2 md:px-3"
                   :title="t('admin.users.columnSettings')"
                 >
@@ -242,10 +244,25 @@
               </button>
             </div>
 
+            <!-- Create User Button (full width on mobile, auto width on desktop) -->
+            <button @click="showCreateModal = true" class="btn btn-primary flex-1 whitespace-nowrap md:flex-initial">
+              <Icon name="plus" size="md" class="mr-2 shrink-0" />
+              {{ t('admin.users.createUser') }}
+            </button>
+          </div>
+      </template>
+
+      <template #selection>
+        <div v-if="selectedCount || bulkDeleting" class="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-[var(--well)] px-3 py-2 text-sm">
+          <span role="status" class="mr-auto font-medium text-[var(--link)]">
+            {{ t(bulkDeleting ? 'admin.workbench.processing' : 'admin.workbench.selected', { count: bulkDeleting ? remainingDeletes : selectedCount }) }}
+          </span>
+          <button type="button" class="btn btn-secondary" :disabled="bulkDeleting" @click="clearSelection">{{ t('admin.workbench.clearSelection') }}</button>
             <button
               v-if="selectedCount > 0"
               class="btn btn-secondary flex-1 md:flex-initial"
               data-test="bulk-edit-limits"
+              :disabled="bulkDeleting || loading || pendingSearch || failed"
               @click="showBulkEditModal = true"
             >
               <Icon name="users" size="md" class="mr-2" />
@@ -256,24 +273,21 @@
               v-if="selectedCount > 0"
               class="btn btn-danger flex-1 md:flex-initial"
               data-test="bulk-delete-users"
-              :disabled="bulkDeleting"
+              :disabled="bulkDeleting || loading || pendingSearch || failed"
               @click="bulkDeleteIds = [...selectedIds]"
             >
               <Icon name="trash" size="md" class="mr-2" />
               {{ t('admin.users.bulkDelete.action', { count: selectedCount }) }}
             </button>
 
-            <!-- Create User Button (full width on mobile, auto width on desktop) -->
-            <button @click="showCreateModal = true" class="btn btn-primary flex-1 whitespace-nowrap md:flex-initial">
-              <Icon name="plus" size="md" class="mr-2 shrink-0" />
-              {{ t('admin.users.createUser') }}
-            </button>
-          </div>
         </div>
+        <p v-if="failedUserIds.length" role="alert" class="mt-2 break-words text-sm text-amber-800 dark:text-amber-300">
+          {{ t('admin.workbench.failedUsers', { ids: failedUserIds.join(', ') }) }}
+        </p>
       </template>
-
       <!-- Users Table -->
       <template #table>
+        <div class="contents" :inert="pendingSearch || failed || loading || deleting">
         <DataTable
           :columns="columns"
           :data="users"
@@ -651,13 +665,16 @@
 
           <template #empty>
             <EmptyState
+              v-if="!failed && !hasFilters"
               :title="t('admin.users.noUsersYet')"
               :description="t('admin.users.createFirstUser')"
               :action-text="t('admin.users.createUser')"
               @action="showCreateModal = true"
             />
+            <button v-else-if="!failed" class="btn btn-secondary" @click="resetFilters">{{ t('admin.workbench.reset') }}</button>
           </template>
         </DataTable>
+        </div>
       </template>
 
       <!-- Pagination -->
@@ -671,7 +688,7 @@
         @update:pageSize="handlePageSizeChange"
       />
       </template>
-    </TablePageLayout>
+    </AdminListLayout>
 
     <!-- Action Menu (Teleported) -->
     <Teleport to="body">
@@ -767,7 +784,9 @@
       danger
       @confirm="confirmBulkDelete"
       @cancel="bulkDeleteIds = []"
-    />
+    >
+      <p class="max-h-32 overflow-auto break-words text-sm">{{ t('admin.workbench.checkTargets', { ids: bulkDeleteIds.join(', ') }) }}</p>
+    </ConfirmDialog>
     <UserCreateModal :show="showCreateModal" @close="showCreateModal = false" @success="loadUsers" />
     <UserEditModal :show="showEditModal" :user="editingUser" @close="closeEditModal" @success="loadUsers" />
     <BulkEditUserModal
@@ -792,7 +811,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
@@ -808,7 +827,7 @@ import type { PlatformQuotaItem } from '@/api/admin/users'
 import type { Column } from '@/components/common/types'
 import type { SelectOption } from '@/components/common/Select.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import AdminListLayout from '@/components/admin/AdminListLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
@@ -1034,6 +1053,10 @@ const columns = computed<Column[]>(() =>
 
 const users = ref<AdminUser[]>([])
 const loading = ref(false)
+const failed = ref(false)
+const pendingSearch = ref(false)
+const remainingDeletes = ref(0)
+const failedUserIds = ref<number[]>([])
 const searchQuery = ref('')
 const USER_SORT_STORAGE_KEY = 'admin-users-table-sort'
 const loadInitialSortState = (): { sort_by: string; sort_order: 'asc' | 'desc' } => {
@@ -1314,6 +1337,7 @@ const showAttributesModal = ref(false)
 const showPlatformQuotaModal = ref(false)
 const editingUser = ref<AdminUser | null>(null)
 const deletingUser = ref<AdminUser | null>(null)
+const deleting = ref(false)
 const viewingUser = ref<AdminUser | null>(null)
 const platformQuotaUser = ref<AdminUser | null>(null)
 
@@ -1546,7 +1570,26 @@ const handleAttributesModalClose = async () => {
   loadUsers()
 }
 
+const filterFields = computed(() => [searchQuery.value, ...Object.values(filters), ...Object.values(activeAttributeFilters)])
+const hasFilters = computed(() => filterFields.value.some(value => value != null && value !== ''))
+watch(filterFields, () => {
+  clearSelection()
+  failedUserIds.value = []
+  bulkDeleteIds.value = []
+  pagination.page = 1
+  closeActionMenu()
+}, { flush: 'sync' })
+
+function resetFilters() {
+  searchQuery.value = ''
+  Object.assign(filters, { role: '', status: '', group: '', apiKeyGroup: null })
+  for (const key of Object.keys(activeAttributeFilters)) activeAttributeFilters[Number(key)] = ''
+  applyFilter()
+}
+
 const loadUsers = async () => {
+  clearTimeout(searchTimeout)
+  pendingSearch.value = false
   abortController?.abort()
   const currentAbortController = new AbortController()
   abortController = currentAbortController
@@ -1581,6 +1624,7 @@ const loadUsers = async () => {
     if (signal.aborted) {
       return
     }
+    failed.value = false
     users.value = response.items
     pagination.total = response.total
     pagination.pages = response.pages
@@ -1602,6 +1646,9 @@ const loadUsers = async () => {
     if (errorInfo?.name === 'AbortError' || errorInfo?.name === 'CanceledError' || errorInfo?.code === 'ERR_CANCELED') {
       return
     }
+    if (signal.aborted) return
+    failed.value = true
+    closeActionMenu()
     const message = error.response?.data?.detail || error.message || t('admin.users.failedToLoad')
     appStore.showError(message)
     console.error('Error loading users:', error)
@@ -1619,6 +1666,8 @@ const handleBulkLimitsSuccess = async () => {
 
 let searchTimeout: ReturnType<typeof setTimeout>
 const handleSearch = () => {
+  pendingSearch.value = true
+  abortController?.abort()
   clearTimeout(searchTimeout)
   searchTimeout = setTimeout(() => {
     pagination.page = 1
@@ -1688,6 +1737,7 @@ const toggleAttributeFilter = (attr: UserAttributeDefinition) => {
 
 const updateAttributeFilter = (attrId: number, value: string) => {
   activeAttributeFilters[attrId] = value
+  handleSearch()
 }
 
 // Apply filter and save to localStorage
@@ -1764,14 +1814,18 @@ const closeGroupReplaceModal = () => {
 }
 
 const handleDelete = (user: AdminUser) => {
+  if (deleting.value || bulkDeleting.value) return
   deletingUser.value = user
   showDeleteDialog.value = true
 }
 
 const confirmDelete = async () => {
-  if (!deletingUser.value) return
+  if (!deletingUser.value || deleting.value || bulkDeleting.value || !showDeleteDialog.value) return
+  deleting.value = true
   try {
-    await adminAPI.users.delete(deletingUser.value.id)
+    const userId = deletingUser.value.id
+    await adminAPI.users.delete(userId)
+    removeSelectedIds([userId])
     appStore.showSuccess(t('common.success'))
     showDeleteDialog.value = false
     deletingUser.value = null
@@ -1779,11 +1833,16 @@ const confirmDelete = async () => {
   } catch (error: any) {
     appStore.showError(error.response?.data?.detail || t('admin.users.failedToDelete'))
     console.error('Error deleting user:', error)
+  } finally {
+    deleting.value = false
   }
 }
 
 const confirmBulkDelete = async () => {
-  const ids = bulkDeleteIds.value
+  if (deleting.value || bulkDeleting.value || !bulkDeleteIds.value.length || failed.value || loading.value || pendingSearch.value) return
+  const ids = [...bulkDeleteIds.value]
+  remainingDeletes.value = ids.length
+  failedUserIds.value = []
   bulkDeleteIds.value = []
   bulkDeleting.value = true
   const deletedIds: number[] = []
@@ -1793,17 +1852,19 @@ const confirmBulkDelete = async () => {
       deletedIds.push(id)
     } catch (error) {
       console.error('Error deleting user:', error)
+    } finally {
+      remainingDeletes.value--
     }
   }
+  const removed = new Set(deletedIds)
+  failedUserIds.value = ids.filter(id => !removed.has(id))
   removeSelectedIds(deletedIds)
   if (deletedIds.length > 0) {
     appStore.showSuccess(t('admin.users.bulkDelete.success', { count: deletedIds.length }))
     pagination.page = 1
   }
-  const failed = ids.length - deletedIds.length
-  if (failed > 0) appStore.showError(t('admin.users.bulkDelete.failed', { count: failed }))
-  await loadUsers()
-  bulkDeleting.value = false
+  if (failedUserIds.value.length) appStore.showError(t('admin.users.bulkDelete.failed', { count: failedUserIds.value.length }))
+  try { await loadUsers() } finally { bulkDeleting.value = false }
 }
 
 const handleDeposit = (user: AdminUser) => {

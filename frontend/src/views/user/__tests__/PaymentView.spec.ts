@@ -320,6 +320,29 @@ describe('PaymentView help text', () => {
     return wrapper
   }
 
+  it('opens redemption without a checkout form, payment help or an order', async () => {
+    routeState.query = { tab: 'redeem' }
+    const wrapper = await mountHelp('Payment instructions')
+    const buttons = wrapper.findAll('.tide-choice button')
+    expect(buttons.map(button => button.text())).toEqual(['payment.tabTopUp', 'payment.tabSubscribe', 'rewards.redeemAction'])
+    expect(buttons[2].attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('redeem-view-stub[embedded]').exists()).toBe(true)
+    expect(wrapper.findComponent(AmountInput).exists()).toBe(false)
+    expect(wrapper.find('.markdown-body').exists()).toBe(false)
+    await buttons[0].trigger('click')
+    expect(routerReplace).toHaveBeenCalledWith({ path: '/purchase', query: { tab: 'recharge' } })
+    expect(createOrder).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('opens redemption from the recharge switcher without starting a payment', async () => {
+    const wrapper = await mountHelp('')
+    await wrapper.get('.tide-choice button:last-child').trigger('click')
+    expect(routerReplace).toHaveBeenCalledWith({ path: '/purchase', query: { tab: 'redeem' } })
+    expect(createOrder).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('renders headings, emphasis, links, and lists in payment help without starting checkout', async () => {
     const wrapper = await mountHelp('## Recharge help\n\n**Read first**\n\n- [Contact support](https://example.com/help)')
     const help = wrapper.get('.markdown-body')
@@ -412,6 +435,17 @@ describe('PaymentView recharge rate preview', () => {
 })
 
 describe('PaymentView subscription confirmation amounts', () => {
+  it('does not silently move a renewal to another group', async () => {
+    const wrapper = await mountSubscriptionConfirm({ plan: { group_id: 4 } })
+    expect(wrapper.text()).toContain('dashboard.renewUnavailable')
+    expect(wrapper.find('subscription-plan-card-stub').exists()).toBe(false)
+    const browse = wrapper.findAll('button').find(button => button.text().includes('dashboard.browsePlans'))
+    await browse!.trigger('click')
+    expect(wrapper.findAll('subscription-plan-card-stub')).toHaveLength(1)
+    expect(createOrder).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('shows converted CNY pay amount using the subscription rate, not the balance multiplier', async () => {
     const wrapper = await mountSubscriptionConfirm({
       checkout: {
@@ -839,11 +873,12 @@ describe('PaymentView subscription feature flag', () => {
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(2)
   })
 
-  it('drops the subscribe tab, hides the switcher and ignores ?tab=subscription when subscriptions are disabled', async () => {
+  it('keeps recharge and redemption when subscriptions are disabled', async () => {
     appStoreState.setPublicSettings({ subscription_enabled: false })
     const wrapper = await mountSubscriptionPlanList(2)
 
-    expect(tabLabels(wrapper)).toEqual([])
+    expect(tabLabels(wrapper)).toEqual(['payment.tabTopUp'])
+    expect(wrapper.text()).toContain('rewards.redeemAction')
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(0)
     expect(wrapper.text()).toContain('payment.rechargeAccount')
   })
@@ -867,7 +902,7 @@ describe('PaymentView subscription feature flag', () => {
     appStoreState.setPublicSettings({ subscription_enabled: false })
     await flushPromises()
 
-    expect(tabLabels(wrapper)).toEqual([])
+    expect(tabLabels(wrapper)).toEqual(['payment.tabTopUp'])
     expect(wrapper.findAllComponents(SubscriptionPlanCard)).toHaveLength(0)
     expect(wrapper.text()).toContain('payment.rechargeAccount')
     wrapper.unmount()

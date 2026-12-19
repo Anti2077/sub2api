@@ -34,7 +34,7 @@
           <button
             type="button"
             class="btn btn-primary"
-            :disabled="uploading"
+            :disabled="uploading || loading || busyID !== null"
             @click="fileInput?.click()"
           >
             <Icon name="upload" size="sm" />
@@ -43,7 +43,7 @@
           <button
             type="button"
             class="btn btn-secondary"
-            :disabled="loading"
+            :disabled="loading || busyID !== null || uploading"
             :title="t('common.refresh')"
             @click="loadPlugins"
           >
@@ -64,6 +64,15 @@
         <p class="mt-1">{{ t("admin.plugins.menuNotice") }}</p>
       </div>
 
+      <div class="tide-enter flex flex-wrap items-center gap-2 rounded-2xl bg-[var(--well)] p-3">
+        <input v-model.trim="search" class="input min-w-0 flex-1 basis-56" type="search"
+          :aria-label="t('admin.workbench.pluginSearch')" :placeholder="t('admin.workbench.pluginSearch')" />
+        <button type="button" class="btn btn-sm" :class="issuesOnly ? 'btn-primary' : 'btn-secondary'"
+          :aria-pressed="issuesOnly" @click="issuesOnly = !issuesOnly">{{ t('admin.workbench.focusIssues') }} · {{ issueCount }}</button>
+        <button v-if="search || issuesOnly" type="button" class="btn btn-secondary btn-sm" @click="search = ''; issuesOnly = false">{{ t('admin.workbench.reset') }}</button>
+        <span v-if="!loading && !failed" role="status" class="text-sm tabular-nums">{{ t('admin.workbench.matches', { count: visiblePlugins.length }) }}</span>
+      </div>
+      <RecoveryNotice v-if="failed" :message="t('admin.workbench.loadFailed')" retryable :busy="loading" @retry="loadPlugins" />
       <div
         v-if="loading"
         class="flex min-h-48 items-center justify-center text-sm text-gray-500"
@@ -72,7 +81,7 @@
       </div>
 
       <div
-        v-else-if="plugins.length === 0"
+        v-else-if="!failed && plugins.length === 0"
         class="flex min-h-56 flex-col items-center justify-center border border-dashed border-gray-300 px-6 text-center dark:border-dark-600"
       >
         <Icon name="cube" size="xl" class="text-gray-400" />
@@ -84,9 +93,10 @@
         </p>
       </div>
 
-      <div v-else class="grid grid-cols-1 gap-4 xl:grid-cols-2">
+      <p v-else-if="!failed && !visiblePlugins.length" role="status" class="py-10 text-center text-sm">{{ t('admin.workbench.noResults') }}</p>
+      <div v-else class="grid grid-cols-1 gap-4 xl:grid-cols-2" :inert="failed || busyID !== null || uploading">
         <article
-          v-for="plugin in plugins"
+          v-for="plugin in visiblePlugins"
           :key="plugin.id"
           class="card overflow-hidden border border-gray-200 dark:border-dark-700"
         >
@@ -225,6 +235,7 @@
               <input
                 :value="rolloutValues[plugin.id] ?? currentRollout(plugin)"
                 type="range"
+                :aria-label="`${plugin.name} · ${t('admin.plugins.rollout')}`"
                 min="1"
                 max="100"
                 step="1"
@@ -247,43 +258,26 @@
               <Icon name="beaker" size="sm" />
               {{ t("admin.plugins.test") }}
             </button>
-            <button
-              v-if="hasEnabledBinding(plugin)"
-              type="button"
-              class="btn btn-secondary btn-sm"
-              :disabled="busyID === plugin.id"
-              @click="disablePlugin(plugin)"
-            >
-              <Icon name="ban" size="sm" />
-              {{ t("admin.plugins.disable") }}
-            </button>
-            <button
-              v-else
-              type="button"
-              class="btn btn-primary btn-sm"
-              :disabled="
-                busyID === plugin.id ||
-                plugin.state === 'starting' ||
-                !plugin.compatibility.compatible
-              "
-              @click="enablePlugin(plugin)"
-            >
-              <Icon name="play" size="sm" />
-              {{ t("admin.plugins.enable") }}
-            </button>
-            <button
-              type="button"
-              class="btn btn-danger btn-sm"
-              :disabled="busyID === plugin.id || hasEnabledBinding(plugin)"
-              @click="uninstallPlugin(plugin)"
-            >
-              <Icon name="trash" size="sm" />
-              {{ t("admin.plugins.uninstall") }}
-            </button>
+            <RowActions :label="`${plugin.name} · v${plugin.version}`">
+              <button v-if="hasEnabledBinding(plugin)" type="button" data-danger @click="pending = { plugin, action: 'disable' }">
+                <Icon name="ban" size="sm" />{{ t('admin.plugins.disable') }}
+              </button>
+              <button v-else type="button" :disabled="plugin.state === 'starting' || !plugin.compatibility.compatible" @click="enablePlugin(plugin)">
+                <Icon name="play" size="sm" />{{ t('admin.plugins.enable') }}
+              </button>
+              <button type="button" data-danger :disabled="hasEnabledBinding(plugin)" @click="pending = { plugin, action: 'uninstall' }">
+                <Icon name="trash" size="sm" />{{ t('admin.plugins.uninstall') }}
+              </button>
+            </RowActions>
           </div>
         </article>
       </div>
 
+      <ConfirmDialog v-if="pending" :show="true" :title="t(`admin.plugins.${pending.action}`)"
+        :message="t(pending.action === 'disable' ? 'admin.plugins.confirmDisable' : 'admin.plugins.confirmUninstall')"
+        :confirm-text="t(`admin.plugins.${pending.action}`)" danger @cancel="pending = null" @confirm="confirmChange">
+        <strong class="block break-words">{{ pending.plugin.name }} · v{{ pending.plugin.version }} · #{{ pending.plugin.id }}</strong>
+      </ConfirmDialog>
       <BaseDialog
         :show="configPlugin !== null"
         :title="
@@ -333,7 +327,10 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import ConfirmDialog from "@/components/common/ConfirmDialog.vue";
+import RecoveryNotice from "@/components/admin/RecoveryNotice.vue";
+import RowActions from "@/components/admin/RowActions.vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   adminAPI,
@@ -368,6 +365,26 @@ const appStore = useAppStore();
 const pluginStepUp = useStepUp();
 const plugins = ref<PluginInstallation[]>([]);
 const loading = ref(false);
+const failed = ref(false);
+const issuesOnly = ref(false);
+const search = ref("");
+const pending = ref<{ plugin: PluginInstallation; action: "disable" | "uninstall" } | null>(null);
+const searchedPlugins = computed(() => plugins.value.filter(plugin =>
+  [plugin.name, plugin.plugin_key, plugin.version].join(" ").toLowerCase().includes(search.value.toLowerCase()),
+));
+const issuePlugins = computed(() => searchedPlugins.value.filter(plugin =>
+  plugin.state === "error" || !plugin.compatibility.compatible || (plugin.state === "enabled" && !plugin.runtime_healthy),
+));
+const issueCount = computed(() => issuePlugins.value.length);
+const visiblePlugins = computed(() => issuesOnly.value ? issuePlugins.value : searchedPlugins.value);
+
+function confirmChange() {
+  const target = pending.value;
+  pending.value = null;
+  if (!target || loading.value || failed.value || busyID.value !== null) return;
+  if (target.action === "disable") void disablePlugin(target.plugin);
+  else if (!hasEnabledBinding(target.plugin)) void uninstallPlugin(target.plugin);
+}
 const uploading = ref(false);
 const busyID = ref<number | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -408,10 +425,12 @@ async function loadPlugins(): Promise<void> {
   loading.value = true;
   try {
     plugins.value = await adminAPI.plugins.list();
+    failed.value = false;
     for (const plugin of plugins.value) {
       rolloutValues.value[plugin.id] = currentRollout(plugin);
     }
   } catch (error: unknown) {
+    failed.value = true;
     appStore.showError(errorMessage(error));
   } finally {
     loading.value = false;
@@ -480,7 +499,6 @@ async function enablePlugin(plugin: PluginInstallation): Promise<void> {
 }
 
 async function disablePlugin(plugin: PluginInstallation): Promise<void> {
-  if (!window.confirm(t("admin.plugins.confirmDisable"))) return;
   busyID.value = plugin.id;
   try {
     await pluginStepUp.run(() => adminAPI.plugins.disable(plugin.id));
@@ -494,7 +512,6 @@ async function disablePlugin(plugin: PluginInstallation): Promise<void> {
 }
 
 async function uninstallPlugin(plugin: PluginInstallation): Promise<void> {
-  if (!window.confirm(t("admin.plugins.confirmUninstall"))) return;
   busyID.value = plugin.id;
   try {
     await pluginStepUp.run(() => adminAPI.plugins.remove(plugin.id));

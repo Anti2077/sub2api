@@ -84,6 +84,7 @@ function metrics(requestCount: number): MonitorMetric {
 describe('RelayPulseMatrix', () => {
   it('shows privacy-safe hover tooltips and multi-band colors without click modal', async () => {
     const wrapper = mount(RelayPulseMatrix, {
+      attachTo: document.body,
       props: {
         rows: [{
           platform: 'openai',
@@ -139,6 +140,39 @@ describe('RelayPulseMatrix', () => {
     // No click-to-open modal
     await cells[0].trigger('click')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    const popup = () => document.querySelector('.matrix-floating-tooltip')
+    expect(popup()?.textContent).toContain('90.0%')
+    expect(wrapper.findAll('.pulse-cell[tabindex="0"]')).toHaveLength(1)
+    await cells[0].trigger('keydown', { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(cells[1].element)
+    await cells[1].trigger('keydown', { key: 'End' })
+    expect(document.activeElement).toBe(cells[2].element)
+    expect(popup()?.textContent).toContain('无流量')
+    await cells[2].trigger('keydown', { key: 'Home' })
+    expect(document.activeElement).toBe(cells[0].element)
+    await cells[0].trigger('keydown', { key: 'Escape' })
+    expect(popup()).toBeNull()
+    await wrapper.setProps({ showThroughput: false })
+    await cells[1].trigger('mouseenter')
+    expect(popup()?.textContent).not.toContain('RPM')
+    expect(popup()?.textContent).not.toContain('每秒 Token')
+    expect(wrapper.get('.matrix-scroll').attributes('data-inspecting')).toBeDefined()
+    await cells[1].trigger('mouseleave')
+    expect(popup()).toBeNull()
+    const firstRow = wrapper.props('rows')[0]
+    const blank = { ...metrics(0), rpm: 0, tpm: 0, token_count: 0, cache_rate: 0,
+      ttft: { ...metrics(0).ttft, p50_ms: null }, duration: { ...metrics(0).duration, p50_ms: null } }
+    const unknown = { ...health, overall: 'unknown' as const, score: null, error_rate_score: null, ttft_score: null, cache_score: null }
+    await wrapper.setProps({ rows: [firstRow, { ...firstRow, group_id: 8, health: unknown, metrics: blank,
+      buckets: firstRow.buckets.map(bucket => ({ ...bucket, health: unknown, metrics: blank })) }] })
+    await cells[1].trigger('keydown', { key: 'ArrowDown' })
+    const other = wrapper.findAll('.pulse-cell')[4]
+    expect(document.activeElement).toBe(other.element)
+    expect(other.attributes('aria-label')).toContain('无流量')
+    expect(popup()?.textContent).not.toContain('100%')
+    await other.trigger('keydown', { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(cells[1].element)
+    wrapper.unmount()
   })
 })
 

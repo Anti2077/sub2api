@@ -1,4 +1,32 @@
 export default {
+  checkoutUX: {
+    unavailable: '暂时无法读取充值与订阅选项，请重试。',
+    failed: '订单读取失败，请重试。',
+    keeping: '暂时无法更新，以下是上次读取的订单。',
+    keep: '保留订单',
+    cancelled: '订单已取消',
+    paid: '已收到付款，未取消订单。请查看最新状态。',
+    review: '核对金额',
+    requested: '退款申请已提交，请在订单中查看进度。',
+    refund: '仅支持全额申请。余额需要覆盖订单额度（含赠送），此额度不代表现金退款额。',
+    plan: '套餐标价',
+    credit: '充值额度',
+    gateway: '支付金额',
+    fulfilling: '已付款，正在处理订单。请勿重复支付。',
+    paused: '自动查询已结束。请在订单中核对进度，勿重复支付。',
+    unknown: '暂未确认订单结果',
+    check: '若已付款，请先查看订单或联系支持，不要重复支付。',
+  },
+  accessPanel: {
+    pauseArt: '暂停背景动效',
+    playArt: '播放背景动效',
+    unavailable: '暂时无法读取验证设置，请重新加载。',
+    editEmail: '修改邮箱',
+    home: '返回首页',
+    subtitle: '模型接入与用量管理',
+    password: '显示密码',
+    confirmation: '显示确认密码',
+  },
 
   // Subscription Progress (Header component)
   subscriptionProgress: {
@@ -118,6 +146,9 @@ export default {
 
   // User Subscriptions Page
   userSubscriptions: {
+    left: '剩余 {amount}',
+    missingQuota: '未获取到分组额度，请刷新后核对。',
+    refreshQuota: '周期已结束，请刷新核对额度',
     title: '我的订阅',
     description: '查看您的订阅计划和用量',
     noActiveSubscriptions: '暂无有效订阅',
@@ -126,6 +157,7 @@ export default {
     status: {
       active: '有效',
       expired: '已过期',
+      suspended: '已暂停',
       revoked: '已撤销'
     },
     usage: '用量',

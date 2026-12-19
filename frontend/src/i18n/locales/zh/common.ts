@@ -120,6 +120,9 @@ export default {
   },
 
   leaderboard: {
+    myRank: '我的排名',
+    outsideTop: '本期未进前 20',
+    relative: '距榜首的相对用量',
     title: 'Token 排行',
     description: '按总 Token 统计前 20 名，展示用户名或匿名用户',
     heading: '用户排行',
@@ -346,6 +349,17 @@ export default {
 
   // Navigation
   nav: {
+    primary: '主导航',
+    adminWorkspace: '管理工作区',
+    personalWorkspace: '个人工作区',
+    modelTools: '模型与渠道',
+    billingTools: '账单与权益',
+    skipToContent: '跳至主要内容',
+    findEntry: '搜索菜单',
+    noEntry: '没有匹配的菜单项',
+    locatePage: '定位当前页',
+    jumpAdmin: '跳至管理菜单',
+    jumpPersonal: '跳至个人菜单',
     dashboard: '仪表盘',
     modelIdentity: '模型身份',
     personalDashboard: '个人仪表盘',

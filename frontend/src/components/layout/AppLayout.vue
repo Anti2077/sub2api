@@ -1,21 +1,13 @@
 <template>
-  <div class="min-h-screen bg-canvas-100 dark:bg-dark-950">
-    <!-- Background Decoration -->
-    <div class="pointer-events-none fixed inset-0 bg-mesh-gradient"></div>
-
-    <!-- Sidebar -->
-    <AppSidebar />
-
-    <!-- Main Content Area -->
-    <div
-      class="relative min-h-screen transition-all duration-300"
-      :class="[sidebarCollapsed ? 'lg:ml-[72px]' : 'lg:ml-64']"
-    >
-      <!-- Header -->
-      <AppHeader />
-
-      <!-- Main Content -->
-      <main class="p-4 md:p-6 lg:p-8">
+  <div class="chart-shell" :style="{ '--rail-width': horizontal ? '0px' : sidebarCollapsed ? '72px' : '256px' }">
+    <SmokeBackdrop :suspended="drawerOpen" />
+    <a href="#workspace-content" class="skip-content" :inert="drawerOpen || undefined" @click.prevent="content?.focus()">
+      {{ $t('nav.skipToContent') }}
+    </a>
+    <AppSidebar :mobile="!desktop" :horizontal="horizontal" />
+    <div class="chart-page" :inert="drawerOpen || undefined">
+      <AppHeader ref="header" :horizontal="horizontal" @toggle-navigation="toggleNavigation" />
+      <main id="workspace-content" ref="content" tabindex="-1" class="p-4 md:p-6 lg:p-8">
         <slot />
       </main>
     </div>
@@ -24,17 +16,49 @@
 
 <script setup lang="ts">
 import '@/styles/onboarding.css'
-import { computed, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import { useAppStore } from '@/stores'
 import { useAuthStore } from '@/stores/auth'
 import { useOnboardingTour } from '@/composables/useOnboardingTour'
 import { useOnboardingStore } from '@/stores/onboarding'
+import SmokeBackdrop from '@/components/common/SmokeBackdrop.vue'
 import AppSidebar from './AppSidebar.vue'
 import AppHeader from './AppHeader.vue'
 
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
+const desktop = useMediaQuery('(min-width: 1024px)')
+const sidebarMode = ref(false)
+try { sidebarMode.value = localStorage.getItem('admin-navigation') === 'rail' } catch { sidebarMode.value = false }
+const horizontal = computed(() => desktop.value && (authStore.isAdmin ? !sidebarMode.value : !appStore.backendModeEnabled))
+function toggleNavigation() {
+  sidebarMode.value = !sidebarMode.value
+  try { localStorage.setItem('admin-navigation', sidebarMode.value ? 'rail' : 'bar') } catch { return }
+}
+const drawerOpen = computed(() => !desktop.value && appStore.mobileOpen)
+const header = ref<InstanceType<typeof AppHeader> | null>(null)
+const content = ref<HTMLElement | null>(null)
+
+watch(desktop, (wide) => {
+  if (wide && appStore.mobileOpen) appStore.setMobileOpen(false)
+})
+
+watch(drawerOpen, (open, wasOpen, onCleanup) => {
+  if (open) {
+    const previous = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    onCleanup(() => { document.body.style.overflow = previous })
+  } else if (wasOpen && !desktop.value) {
+    header.value?.focusMenu()
+  }
+}, { immediate: true, flush: 'post' })
+
+onBeforeUnmount(() => {
+  if (drawerOpen.value) appStore.setMobileOpen(false)
+})
+
 const isAdmin = computed(() => authStore.user?.role === 'admin')
 
 const { replayTour } = useOnboardingTour({
@@ -50,3 +74,36 @@ onMounted(() => {
 
 defineExpose({ replayTour })
 </script>
+
+<style scoped>
+.chart-shell {
+  min-height: 100vh;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.chart-page {
+  position: relative;
+  min-height: 100vh;
+  transition: margin-left .24s var(--ease-tide);
+}
+
+@media (min-width: 1024px) {
+  .chart-page { margin-left: var(--rail-width); }
+}
+
+.skip-content {
+  position: fixed;
+  z-index: 41;
+  left: .75rem;
+  top: .75rem;
+  transform: translateY(-160%);
+  padding: .5rem .875rem;
+  border-radius: var(--control-radius);
+  background: var(--panel);
+  color: var(--link);
+}
+
+.skip-content:focus { transform: none; }
+#workspace-content { scroll-margin-top: 64px; }
+</style>

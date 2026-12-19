@@ -2,17 +2,17 @@
   <AuthLayout>
     <div class="space-y-6">
       <!-- Title -->
-      <div class="text-center">
+      <div class="access-heading">
         <h2 class="text-2xl font-bold text-gray-900 dark:text-white">
           {{ t('auth.resetPasswordTitle') }}
         </h2>
-        <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
+        <p v-if="!isSuccess && !isInvalidLink" class="mt-2 text-sm text-gray-500 dark:text-dark-400">
           {{ t('auth.resetPasswordHint') }}
         </p>
       </div>
 
       <!-- Invalid Link State -->
-      <div v-if="isInvalidLink" class="space-y-6">
+      <div v-if="isInvalidLink" role="alert" class="space-y-6">
         <div class="rounded-xl border border-amber-200 bg-amber-50 p-6 dark:border-amber-800/50 dark:bg-amber-900/20">
           <div class="flex flex-col items-center gap-4 text-center">
             <div class="flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-800/50">
@@ -40,7 +40,7 @@
       </div>
 
       <!-- Success State -->
-      <div v-else-if="isSuccess" class="space-y-6">
+      <div v-else-if="isSuccess" role="status" class="space-y-6">
         <div class="rounded-xl border border-green-200 bg-green-50 p-6 dark:border-green-800/50 dark:bg-green-900/20">
           <div class="flex flex-col items-center gap-4 text-center">
             <div class="flex h-12 w-12 items-center justify-center rounded-full bg-green-100 dark:bg-green-800/50">
@@ -69,7 +69,7 @@
       </div>
 
       <!-- Form State -->
-      <form v-else @submit.prevent="handleSubmit" class="space-y-5">
+      <form ref="accessForm" novalidate :aria-busy="isLoading" @input="errorMessage = ''" v-else @submit.prevent="handleSubmit" class="space-y-5">
         <!-- Email (readonly) -->
         <div>
           <label for="email" class="input-label">
@@ -101,6 +101,9 @@
             </div>
             <input
               id="password"
+              :aria-invalid="!!(errors.password)"
+              :aria-describedby="(errors.password) ? 'access-password-error' : undefined"
+              @input="errors.password = ''"
               v-model="formData.password"
               :type="showPassword ? 'text' : 'password'"
               required
@@ -113,12 +116,16 @@
             <button
               type="button"
               @click="showPassword = !showPassword"
+              :aria-label="t('accessPanel.password')"
+              :aria-pressed="showPassword"
+              aria-controls="password"
               class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-dark-300"
             >
               <Icon v-if="showPassword" name="eyeOff" size="md" />
               <Icon v-else name="eye" size="md" />
             </button>
           </div>
+          <p v-if="errors.password" id="access-password-error" class="input-error-text">{{ errors.password }}</p>
         </div>
 
         <!-- Confirm Password Input -->
@@ -132,6 +139,9 @@
             </div>
             <input
               id="confirmPassword"
+              :aria-invalid="!!(errors.confirmPassword)"
+              :aria-describedby="(errors.confirmPassword) ? 'access-confirmPassword-error' : undefined"
+              @input="errors.confirmPassword = ''"
               v-model="formData.confirmPassword"
               :type="showConfirmPassword ? 'text' : 'password'"
               required
@@ -144,13 +154,19 @@
             <button
               type="button"
               @click="showConfirmPassword = !showConfirmPassword"
+              :aria-label="t('accessPanel.confirmation')"
+              :aria-pressed="showConfirmPassword"
+              aria-controls="confirmPassword"
               class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-dark-300"
             >
               <Icon v-if="showConfirmPassword" name="eyeOff" size="md" />
               <Icon v-else name="eye" size="md" />
             </button>
           </div>
+          <p v-if="errors.confirmPassword" id="access-confirmPassword-error" class="input-error-text">{{ errors.confirmPassword }}</p>
         </div>
+
+        <p v-if="errorMessage" role="alert" class="access-error">{{ errorMessage }}</p>
 
         <!-- Submit Button -->
         <button
@@ -185,7 +201,7 @@
     </div>
 
     <!-- Footer -->
-    <template #footer>
+    <template v-if="!isSuccess" #footer>
       <p class="text-gray-500 dark:text-dark-400">
         {{ t('auth.rememberedPassword') }}
         <router-link
@@ -200,7 +216,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { AuthLayout } from '@/components/layout'
@@ -219,13 +235,15 @@ const appStore = useAppStore()
 
 const isLoading = ref<boolean>(false)
 const isSuccess = ref<boolean>(false)
+const accessForm = ref<HTMLFormElement | null>(null)
 const errorMessage = ref<string>('')
 const showPassword = ref<boolean>(false)
 const showConfirmPassword = ref<boolean>(false)
 
 // URL parameters
-const email = ref<string>('')
-const token = ref<string>('')
+const email = computed(() => typeof route.query.email === 'string' ? route.query.email.trim() : '')
+const token = computed(() => typeof route.query.token === 'string' ? route.query.token.trim() : '')
+const expired = ref(false)
 
 const formData = reactive({
   password: '',
@@ -248,18 +266,22 @@ watch(validationToastMessage, (value, previousValue) => {
 })
 
 // Check if the reset link is valid (has email and token)
-const isInvalidLink = computed(() => !email.value || !token.value)
+const isInvalidLink = computed(() => expired.value || !email.value || !token.value)
 
-// ==================== Lifecycle ====================
+function clearPasswords() {
+  formData.password = ''
+  formData.confirmPassword = ''
+  errors.password = ''
+  errors.confirmPassword = ''
+  showPassword.value = false
+  showConfirmPassword.value = false
+}
 
-onMounted(() => {
-  // Get email and token from URL query parameters
-  email.value = (route.query.email as string) || ''
-  token.value = (route.query.token as string) || ''
-
-  if (!email.value || !token.value) {
-    appStore.showError(t('auth.invalidResetLink'))
-  }
+watch([email, token], () => {
+  clearPasswords()
+  expired.value = false
+  isSuccess.value = false
+  errorMessage.value = ''
 })
 
 // ==================== Validation ====================
@@ -294,9 +316,15 @@ function validateForm(): boolean {
 // ==================== Form Handlers ====================
 
 async function handleSubmit(): Promise<void> {
+  if (isLoading.value || isInvalidLink.value || isSuccess.value) return
+  const requestedToken = token.value
+  const requestedEmail = email.value
+  const stillCurrent = () => token.value === requestedToken && email.value === requestedEmail
   errorMessage.value = ''
 
   if (!validateForm()) {
+    await nextTick()
+    accessForm.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
     return
   }
 
@@ -309,13 +337,18 @@ async function handleSubmit(): Promise<void> {
       new_password: formData.password
     })
 
+    if (!stillCurrent()) return
+    clearPasswords()
     isSuccess.value = true
     appStore.showSuccess(t('auth.passwordResetSuccess'))
   } catch (error: unknown) {
-    const err = error as { message?: string; response?: { data?: { detail?: string; code?: string } } }
+    if (!stillCurrent()) return
+    const err = error as { reason?: string; message?: string; response?: { data?: { detail?: string; code?: string } } }
 
     // Check for invalid/expired token error
-    if (err.response?.data?.code === 'INVALID_RESET_TOKEN') {
+    if (err.reason === 'INVALID_RESET_TOKEN' || err.response?.data?.code === 'INVALID_RESET_TOKEN') {
+      expired.value = true
+      clearPasswords()
       errorMessage.value = t('auth.invalidOrExpiredToken')
     } else if (err.response?.data?.detail) {
       errorMessage.value = err.response.data.detail

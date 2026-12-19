@@ -5,10 +5,11 @@
       <span class="w-10 shrink-0 pt-2 text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-dark-500">
         {{ t('modelPlaza.filters.platformLabel') }}
       </span>
-      <div class="flex flex-wrap items-center gap-2">
+      <div v-tide-track class="tide-choice flex min-w-0 flex-wrap items-center gap-2">
         <button
           v-for="p in ['all', ...platforms]"
           :key="`platform-${p}`"
+          :aria-pressed="platform === p"
           type="button"
           class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 disabled:grayscale"
           :class="p === 'all' ? chipClass(platform === 'all') : platform === p ? 'chip-tinted-active' : 'chip-tinted'"
@@ -27,11 +28,12 @@
       <span class="w-10 shrink-0 pt-2 text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-dark-500">
         {{ t('modelPlaza.filters.groupLabel') }}
       </span>
-      <div class="flex flex-wrap items-center gap-2">
+      <div v-tide-track class="tide-choice flex min-w-0 flex-wrap items-center gap-2">
         <button
           type="button"
           class="rounded-lg px-3 py-1.5 text-sm font-medium transition"
           :class="chipClass(groupId === 'all')"
+          :aria-pressed="groupId === 'all'"
           @click="$emit('update:groupId', 'all')"
         >
           {{ t('modelPlaza.filters.all') }}
@@ -39,6 +41,7 @@
         <button
           v-for="g in groups"
           :key="`group-${g.id}`"
+          :aria-pressed="groupId === g.id"
           type="button"
           class="rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 disabled:grayscale"
           :class="groupId === g.id ? 'chip-tinted-active' : 'chip-tinted'"
@@ -56,11 +59,12 @@
       <span class="w-10 shrink-0 pt-2 text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-dark-500">
         {{ t('modelPlaza.filters.rateLabel') }}
       </span>
-      <div class="flex flex-wrap items-center gap-2">
+      <div v-tide-track class="tide-choice flex min-w-0 flex-wrap items-center gap-2">
         <button
           type="button"
           class="rounded-lg px-3 py-1.5 text-sm font-medium transition"
           :class="chipClass(rate === 'all')"
+          :aria-pressed="rate === 'all'"
           @click="$emit('update:rate', 'all')"
         >
           {{ t('modelPlaza.filters.all') }}
@@ -68,6 +72,7 @@
         <button
           v-for="r in rates"
           :key="`rate-${r}`"
+          :aria-pressed="rate === r"
           type="button"
           class="rounded-lg px-3 py-1.5 font-mono text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 disabled:grayscale"
           :class="chipClass(rate === r)"
@@ -84,26 +89,31 @@
       <span class="w-10 shrink-0 pt-2 text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-dark-500">
         {{ t('modelPlaza.filters.modelLabel') }}
       </span>
-      <div class="relative w-full sm:w-72">
+      <div class="tide-halo relative w-full rounded-lg sm:w-72" @keydown.esc="handleSearchEscape">
         <Icon
           name="search"
           size="sm"
-          class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-dark-500"
+          aria-hidden="true"
+          class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]"
         />
         <input
+          ref="searchInput"
           :value="search"
+          :aria-label="t('modelPlaza.filters.searchPlaceholder')"
           type="text"
           :placeholder="t('modelPlaza.filters.searchPlaceholder')"
-          class="input rounded-lg py-1.5 pl-9 pr-9"
+          class="input block rounded-lg py-1.5 pl-9 pr-[52px]"
           @input="$emit('update:search', ($event.target as HTMLInputElement).value)"
         />
         <button
           v-if="search"
+          :aria-label="t('common.clear')"
           type="button"
-          class="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 transition-colors hover:text-gray-600 dark:text-dark-500 dark:hover:text-gray-300"
-          @click="$emit('update:search', '')"
+          class="absolute right-0 top-0 inline-flex h-full w-[44px] items-center justify-center rounded-lg text-[var(--muted)] transition-colors hover:text-[var(--link)] focus-visible:text-[var(--link)]"
+          @mousedown.prevent
+          @click="clearSearch"
         >
-          <Icon name="x" size="xs" class="h-3.5 w-3.5" />
+          <Icon name="x" size="sm" aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -111,7 +121,9 @@
 </template>
 
 <script setup lang="ts">
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { vTideTrack } from '@/components/common/tideTrack'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformAccentColor } from '@/utils/platformColors'
@@ -131,7 +143,7 @@ const props = defineProps<{
   search: string
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   'update:platform': [value: string]
   'update:groupId': [value: number | 'all']
   'update:rate': [value: number | 'all']
@@ -139,6 +151,19 @@ defineEmits<{
 }>()
 
 const { t } = useI18n()
+const searchInput = ref<HTMLInputElement | null>(null)
+
+function clearSearch() {
+  emit('update:search', '')
+  searchInput.value?.focus({ preventScroll: true })
+}
+
+function handleSearchEscape(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229 || !props.search) return
+  event.preventDefault()
+  event.stopPropagation()
+  clearSearch()
+}
 
 /**
  * 三个维度互为约束(faceted):某选项可点 ⟺ 在「其他两维」当前选择下仍有分组命中。
@@ -177,6 +202,10 @@ function chipClass(active: boolean): string {
 </script>
 
 <style scoped>
+.tide-choice button { max-width: 100%; overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  .tide-choice button, .tide-halo input { min-height: 44px; }
+}
 /* 平台/分组 chip 的配色统一从 --chip-accent(平台主色)派生,新增平台无需扩展样式。
    激活态与非激活态在模板上互斥挂载,避免选择器优先级互相覆盖。 */
 .chip-tinted {

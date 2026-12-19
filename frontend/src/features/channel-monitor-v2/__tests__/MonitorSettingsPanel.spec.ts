@@ -138,6 +138,10 @@ describe('MonitorSettingsPanel platform configuration', () => {
     )
     expect(wrapper.findAll('input[type="text"]')).toHaveLength(2)
     expect(button(wrapper, 'save').attributes('disabled')).toBeDefined()
+    await wrapper.get('[role="alert"] button').trigger('click')
+    expect(wrapper.findAll('input[type="text"]')).toHaveLength(3)
+    expect(button(wrapper, 'save').attributes('disabled')).toBeUndefined()
+    expect(mocks.updateConfig).toHaveBeenCalledOnce()
     wrapper.unmount()
   })
 

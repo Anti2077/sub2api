@@ -19,7 +19,6 @@ const isVisible = computed(() => isLoading.value)
       class="navigation-progress"
       role="progressbar"
       aria-label="Loading"
-      aria-valuenow="0"
       aria-valuemin="0"
       aria-valuemax="100"
     >
@@ -46,12 +45,12 @@ const isVisible = computed(() => isLoading.value)
   background: linear-gradient(
     90deg,
     transparent 0%,
-    theme('colors.primary.400') 20%,
-    theme('colors.primary.500') 50%,
-    theme('colors.primary.400') 80%,
+    var(--ocean) 32%,
+    var(--swell) 58%,
+    var(--foam) 76%,
     transparent 100%
   );
-  animation: progress-slide 1.5s ease-in-out infinite;
+  animation: progress-slide 1.35s var(--ease-tide) infinite;
 }
 
 /* 暗色模式下的进度条颜色 */

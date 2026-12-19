@@ -10,6 +10,33 @@ vi.mock('vue-i18n', () => ({
 }))
 
 describe('AccountBulkActionsBar', () => {
+  it('separates the edit scopes and restores focus on Escape without executing an action', async () => {
+    const wrapper = mount(AccountBulkActionsBar, {
+      attachTo: document.body,
+      props: { selectedIds: [4], totalResults: 17, selectingAll: false, allResultsSelected: false }
+    })
+    try {
+      for (const [label, event] of [['editSelected', 'edit-selected'], ['editMatching', 'edit-filtered']]) {
+        await wrapper.findAll('button').find(button => button.text().includes(label))!.trigger('click')
+        expect(wrapper.emitted(event)).toHaveLength(1)
+      }
+      const trigger = wrapper.get('button[aria-expanded]')
+      await trigger.trigger('keydown', { key: 'ArrowDown' })
+      const first = wrapper.get('.batch-menu button')
+      expect(document.activeElement).toBe(first.element)
+      await first.trigger('keydown', { key: 'Escape' })
+      expect(trigger.attributes('aria-expanded')).toBe('false')
+      expect(document.activeElement).toBe(trigger.element)
+      const onEscape = vi.fn()
+      document.addEventListener('keydown', onEscape, { once: true })
+      await trigger.trigger('keydown', { key: 'Escape' })
+      expect(onEscape).toHaveBeenCalledOnce()
+      expect(wrapper.emitted('delete')).toBeUndefined()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('allows selecting all results before any row is selected', async () => {
     const wrapper = mount(AccountBulkActionsBar, {
       props: {

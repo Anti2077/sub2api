@@ -2,8 +2,8 @@
   <AppLayout>
     <div class="space-y-6">
       <!-- Header with Day Switcher -->
-      <div class="flex items-center justify-end">
-        <div class="flex items-center gap-2">
+      <div class="card tide-enter flex flex-wrap items-center justify-between gap-3 p-3">
+        <div class="flex flex-wrap items-center gap-2" role="group" :aria-label="t('admin.workbench.period')">
           <div class="flex rounded-lg border border-gray-200 dark:border-dark-600">
             <button
               v-for="d in DAYS_OPTIONS"
@@ -13,23 +13,32 @@
               :class="days === d
                 ? 'bg-primary-600 text-white'
                 : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700'"
-              @click="days = d"
+              :aria-pressed="days === d" :disabled="loading" @click="days = d"
             >
               {{ d }}{{ t('payment.admin.daySuffix') }}
             </button>
           </div>
           <button @click="loadDashboard" :disabled="loading" class="btn btn-secondary" :title="t('common.refresh')">
-            <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
+            <Icon name="refresh" size="md" :class="loading ? 'motion-safe:animate-spin' : ''" />
           </button>
         </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span role="status" class="text-xs tide-number">{{ loading ? t('common.loading') : synced ? t('admin.workbench.synced', { time: synced }) : '' }}</span>
+          <RouterLink class="btn btn-secondary" to="/admin/orders">{{ t('nav.orderManagement') }}</RouterLink>
+          <RouterLink class="btn btn-secondary" to="/admin/orders/plans">{{ t('nav.paymentPlans') }}</RouterLink>
+        </div>
+      </div>
+      <div v-if="failed" role="alert" class="card flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
+        {{ t('admin.workbench.retryRead') }} {{ stats ? t('admin.workbench.lastSnapshot') : '' }}
+        <button class="btn btn-secondary" @click="loadDashboard">{{ t('common.tryAgain') }}</button>
       </div>
 
       <!-- Dashboard Content -->
-      <div v-if="loading" class="flex items-center justify-center py-12">
+      <div v-if="loading && !stats" class="flex items-center justify-center py-12">
         <LoadingSpinner />
       </div>
       <template v-else-if="stats">
-        <OrderStatsCards :stats="stats" />
+        <OrderStatsCards class="tide-enter tide-number" :key="synced" :stats="stats" />
         <DailyRevenueChart :data="stats.daily_series || []" :loading="loading" />
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <div class="card p-4">
@@ -54,8 +63,8 @@
             <div v-else class="space-y-2">
               <div v-for="[currency, users] in sortedTopUsers(stats.top_users)" :key="currency" class="space-y-2">
                 <p class="text-xs font-semibold text-gray-500 dark:text-gray-400">{{ currency }}</p>
-                <div v-for="(user, idx) in users" :key="user.user_id" class="flex items-center justify-between rounded-lg px-3 py-2 hover:bg-gray-50 dark:hover:bg-dark-700">
-                  <div class="flex items-center gap-3">
+                <div v-for="(user, idx) in users" :key="user.user_id" class="flex flex-wrap items-center justify-between gap-2 rounded-lg px-3 py-2 hover:bg-gray-50 dark:hover:bg-dark-700">
+                  <div class="flex min-w-0 items-center gap-3 break-all">
                     <span :class="['flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold', rankClass(idx)]">{{ idx + 1 }}</span>
                     <span class="text-sm text-gray-700 dark:text-gray-300">{{ user.email }}</span>
                   </div>
@@ -89,6 +98,9 @@ const appStore = useAppStore()
 const DAYS_OPTIONS = [7, 30, 90] as const
 const days = ref<number>(30)
 const loading = ref(false)
+const synced = ref('')
+const failed = ref(false)
+const lastDays = ref(30)
 const stats = ref<DashboardStats | null>(null)
 
 function methodColor(type: string): string {
@@ -124,11 +136,20 @@ function formatMoney(currency: string, amount: number): string {
 }
 
 async function loadDashboard() {
+  if (loading.value) return
   loading.value = true
+  failed.value = false
   try {
     const res = await adminPaymentAPI.getDashboard(days.value)
     stats.value = res.data
+    lastDays.value = days.value
+    synced.value = new Date().toLocaleTimeString()
   } catch (err: unknown) {
+    failed.value = true
+    if (lastDays.value !== days.value) {
+      stats.value = null
+      synced.value = ''
+    }
     appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
   } finally {
     loading.value = false

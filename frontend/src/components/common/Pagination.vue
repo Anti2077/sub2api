@@ -1,6 +1,6 @@
 <template>
   <div
-    class="flex items-center justify-between border-t border-gray-200 bg-white px-4 py-3 dark:border-dark-700 dark:bg-dark-800 sm:px-6"
+    class="tide-pager flex items-center justify-between"
   >
     <div class="flex flex-1 items-center justify-between sm:hidden">
       <!-- Mobile pagination -->
@@ -23,9 +23,9 @@
       </button>
     </div>
 
-    <div class="hidden sm:flex sm:flex-1 sm:items-center sm:justify-between">
+    <div class="hidden flex-wrap gap-3 sm:flex sm:flex-1 sm:items-center sm:justify-between">
       <!-- Desktop pagination info -->
-      <div class="flex items-center space-x-4">
+      <div class="flex flex-wrap items-center gap-3">
         <p class="text-sm text-gray-700 dark:text-gray-300">
           {{ t('pagination.showing') }}
           <span class="font-medium">{{ fromItem }}</span>
@@ -54,6 +54,7 @@
           <span class="text-sm text-gray-700 dark:text-gray-300">{{ t('pagination.jumpTo') }}</span>
           <input
             v-model="jumpPage"
+            :aria-label="t('pagination.jumpTo')"
             type="number"
             min="1"
             :max="totalPages"
@@ -69,7 +70,7 @@
 
       <!-- Desktop pagination buttons -->
       <nav
-        class="relative z-0 inline-flex -space-x-px rounded-md shadow-sm"
+        class="relative z-0 inline-flex flex-wrap gap-1"
         aria-label="Pagination"
       >
         <!-- Previous button -->
@@ -241,6 +242,35 @@ const submitJump = () => {
 </script>
 
 <style scoped>
+.tide-pager {
+  container-type: inline-size;
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  padding: .625rem 1rem;
+  font-variant-numeric: tabular-nums;
+}
+.tide-pager nav > button {
+  min-width: 2.15rem;
+  justify-content: center;
+  padding: .4rem .55rem;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  border-radius: var(--control-radius);
+  transition: color .18s, background-color .18s;
+}
+.tide-pager nav > button:enabled:hover { background: var(--well); color: var(--ink); }
+.tide-pager nav > button[aria-current='page'],
+.tide-pager nav > button[aria-current='page']:hover { background: var(--ocean); color: white; }
+@container (max-width: 32rem) {
+  .tide-pager > div:first-child { display: flex; gap: .35rem; }
+  .tide-pager > div:first-child button { min-height: 44px; padding-inline: .6rem; margin: 0; }
+  .tide-pager > div:first-child span { text-align: center; font-size: .8rem; }
+  .tide-pager > div:last-child { display: none; }
+}
+
 .page-size-select :deep(.select-trigger) {
   @apply px-3 py-1.5 text-sm;
 }

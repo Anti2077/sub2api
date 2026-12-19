@@ -67,7 +67,7 @@ describe('PromptAuditView', () => {
     mocks.listEvents.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 0 })
     mocks.updateConfig.mockImplementation(async () => ({ ...baseConfig(), config_version: 8 }))
     mocks.probeEndpoint.mockResolvedValue({ ok: true, status: 'healthy', message: 'ok', latency_ms: 2, http_status: 200, retryable: false, checked_at: '2026-07-16T00:00:00Z', token_applied: true })
-    mocks.previewDelete.mockResolvedValue({ matched_count: 2, filter_summary: {}, snapshot_max_id: 10, filter_hash: 'a'.repeat(64), confirmation_token: 'opaque-confirmation', expires_at: '2026-07-16T00:05:00Z' })
+    mocks.previewDelete.mockResolvedValue({ matched_count: 2, filter_summary: {}, snapshot_max_id: 10, filter_hash: 'a'.repeat(64), confirmation_token: 'opaque-confirmation', expires_at: new Date(Date.now() + 60000).toISOString() })
     mocks.deleteEventsByFilter.mockResolvedValue({ deleted_events: 2, deleted_jobs: 2 })
     mocks.deleteEvent.mockResolvedValue({ deleted_events: 1, deleted_jobs: 1 })
     mocks.batchDeleteEvents.mockResolvedValue({ deleted_events: 2, deleted_jobs: 2 })
@@ -216,26 +216,35 @@ describe('PromptAuditView', () => {
     expect(wrapper.find('[data-test="filter-delete-dialog"]').exists()).toBe(false)
   })
 
-  it('mints the confirmation token on the fly for one-click filter deletion without a manual preview', async () => {
+  it('discards an expired snapshot instead of submitting or silently renewing it', async () => {
     const wrapper = mountView()
     await flushPromises()
-
+    mocks.previewDelete.mockResolvedValueOnce({ matched_count: 2, expires_at: new Date(Date.now() - 1000).toISOString() })
     await wrapper.get('[data-test="preview"]').trigger('click')
+    await wrapper.get('[data-test="dialog-preview"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-test="filter-delete-dialog"]').exists()).toBe(true)
-    expect(mocks.previewDelete).not.toHaveBeenCalled()
-
     await wrapper.get('[data-test="dialog-confirm"]').trigger('click')
-    await flushPromises()
     expect(mocks.previewDelete).toHaveBeenCalledOnce()
-    expect(mocks.previewDelete).toHaveBeenCalledWith(expect.objectContaining({ start_at: '2026-07-15T00:00', end_at: '2026-07-16T00:00' }))
-    expect(mocks.deleteEventsByFilter).toHaveBeenCalledWith(expect.objectContaining({
-      start_at: '2026-07-15T00:00',
-      end_at: '2026-07-16T00:00',
-    }), expect.objectContaining({
-      snapshot_max_id: 10,
-      confirmation_token: 'opaque-confirmation',
-    }))
-    expect(wrapper.find('[data-test="filter-delete-dialog"]').exists()).toBe(false)
+    expect(mocks.deleteEventsByFilter).not.toHaveBeenCalled()
+    expect(mocks.showError).toHaveBeenCalledWith('admin.workbench.previewExpired')
+    expect(wrapper.get('[data-test="dialog-preview-state"]').text()).toBe('none')
+  })
+
+  it('rejects deletion without a reviewed snapshot and ignores obsolete previews', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-test="preview"]').trigger('click')
+    await wrapper.get('[data-test="dialog-confirm"]').trigger('click')
+    expect(mocks.previewDelete).not.toHaveBeenCalled()
+    expect(mocks.deleteEventsByFilter).not.toHaveBeenCalled()
+    let finish!: (value: object) => void
+    mocks.previewDelete.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    await wrapper.get('[data-test="dialog-preview"]').trigger('click')
+    await wrapper.get('[data-test="change-filter"]').trigger('click')
+    finish({ matched_count: 9, expires_at: new Date(Date.now() + 60000).toISOString() })
+    await flushPromises()
+    expect(wrapper.get('[data-test="dialog-preview-state"]').text()).toBe('none')
+    await wrapper.get('[data-test="dialog-confirm"]').trigger('click')
+    expect(mocks.deleteEventsByFilter).not.toHaveBeenCalled()
   })
 })

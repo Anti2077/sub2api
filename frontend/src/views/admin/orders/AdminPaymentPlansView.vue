@@ -1,16 +1,23 @@
 <template>
   <AppLayout>
-    <div class="space-y-4">
-      <!-- Actions -->
-      <div class="flex items-center justify-end gap-2">
-        <button @click="loadPlans" :disabled="plansLoading" class="btn btn-secondary" :title="t('common.refresh')">
-          <Icon name="refresh" size="md" :class="plansLoading ? 'animate-spin' : ''" />
+    <AdminListLayout :title="t('nav.paymentPlans')" :total="filteredPlans.length" :loading="plansLoading"
+      :fields="[search.trim(), sale]" :failed="failed" :busy="saving" @retry="loadPlans" @reset="search = ''; sale = ''">
+      <template #tools>
+        <button type="button" class="btn btn-secondary" :disabled="plansLoading || saving" @click="loadPlans">
+          <Icon name="refresh" size="sm" :class="{ 'motion-safe:animate-spin': plansLoading }" />{{ t('common.refresh') }}
         </button>
-        <button @click="openPlanEdit(null)" class="btn btn-primary">{{ t('payment.admin.createPlan') }}</button>
-      </div>
-
-      <!-- Plans Table -->
-      <DataTable :columns="planColumns" :data="plans" :loading="plansLoading">
+        <button class="btn btn-primary" :disabled="saving" @click="openPlanEdit(null)">{{ t('payment.admin.createPlan') }}</button>
+      </template>
+      <template #filters>
+        <input v-model="search" type="search" class="input sm:max-w-xs" :aria-label="t('payment.admin.planName')" :placeholder="t('payment.admin.planName')" />
+        <select v-model="sale" class="input sm:max-w-48" :aria-label="t('payment.admin.forSale')">
+          <option value="">{{ t('rewards.all') }}</option>
+          <option value="on">{{ t('admin.workbench.onSale') }}</option>
+          <option value="off">{{ t('admin.workbench.offSale') }}</option>
+        </select>
+      </template>
+      <template #table>
+      <DataTable :columns="planColumns" :data="filteredPlans" :loading="plansLoading">
         <template #cell-name="{ value, row }">
           <span class="text-sm font-medium" :class="getPlanNameClass(row.group_id)">{{ value }}</span>
         </template>
@@ -37,40 +44,32 @@
         <template #cell-validity_days="{ value, row }">
           <span class="text-sm">{{ value }} {{ t('payment.admin.' + (row.validity_unit || 'days')) }}</span>
         </template>
-        <template #cell-for_sale="{ value, row }">
-          <button
-            type="button"
-            :class="[
-              'relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
-              value ? 'bg-primary-500' : 'bg-gray-300 dark:bg-dark-600'
-            ]"
-            @click="toggleForSale(row)"
-          >
-            <span :class="[
-              'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
-              value ? 'translate-x-4' : 'translate-x-0'
-            ]" />
-          </button>
+        <template #cell-for_sale="{ value }">
+          <span class="badge" :class="value ? 'badge-success' : 'badge-gray'">{{ t(value ? 'admin.workbench.onSale' : 'admin.workbench.offSale') }}</span>
         </template>
         <template #cell-actions="{ row }">
           <div class="flex items-center gap-2">
-            <button @click="openPlanEdit(row)" class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400">
-              <Icon name="edit" size="sm" />
-              <span class="text-xs">{{ t('common.edit') }}</span>
-            </button>
-            <button @click="confirmDeletePlan(row)" class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400">
-              <Icon name="trash" size="sm" />
-              <span class="text-xs">{{ t('common.delete') }}</span>
-            </button>
+            <button type="button" class="btn btn-secondary btn-sm" :disabled="saving || plansLoading || failed" @click="openPlanEdit(row)">{{ t('common.edit') }}</button>
+            <RowActions :label="`#${row.id} · ${row.name}`">
+              <button type="button" class="btn" :disabled="saving || plansLoading || failed" @click="prepare(row, 'sale')">{{ t(row.for_sale ? 'admin.workbench.unlistPlan' : 'admin.workbench.listPlan') }}</button>
+              <button type="button" class="btn text-red-600 dark:text-red-300" :disabled="saving || plansLoading || failed" @click="prepare(row, 'delete')"><Icon name="trash" size="sm" />{{ t('common.delete') }}</button>
+            </RowActions>
           </div>
         </template>
       </DataTable>
-    </div>
+      </template>
+    </AdminListLayout>
 
     <!-- Plan Edit Dialog -->
     <PlanEditDialog :show="showPlanDialog" :plan="editingPlan" :groups="groups" :payment-config="paymentConfig" @close="showPlanDialog = false" @saved="loadPlans" />
 
-    <ConfirmDialog :show="showDeletePlanDialog" :title="t('payment.admin.deletePlan')" :message="t('payment.admin.deletePlanConfirm')" :confirm-text="t('common.delete')" danger @confirm="handleDeletePlan" @cancel="showDeletePlanDialog = false" />
+    <ConfirmDialog :show="!!pending" :title="actionTitle" :message="actionHint" :confirm-text="actionTitle"
+      :busy="saving" :danger="pending?.action === 'delete' || !!pending?.plan.for_sale" @confirm="applyAction" @cancel="pending = null">
+      <p v-if="pending" class="break-words rounded-lg bg-[var(--well)] p-3 font-semibold tide-number">
+        #{{ pending.plan.id }} · {{ pending.plan.name }} · {{ pending.plan.price.toFixed(2) }} {{ pending.plan.currency || 'USD' }}
+      </p>
+      <p v-if="actionError" role="alert" class="text-red-600 dark:text-red-300">{{ actionError }}</p>
+    </ConfirmDialog>
   </AppLayout>
 </template>
 
@@ -85,6 +84,8 @@ import adminAPI from '@/api/admin'
 import type { SubscriptionPlan } from '@/types/payment'
 import type { AdminGroup } from '@/types'
 import type { Column } from '@/components/common/types'
+import AdminListLayout from '@/components/admin/AdminListLayout.vue'
+import RowActions from '@/components/admin/RowActions.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
@@ -138,9 +139,22 @@ function getPlanNameClass(groupId: number): string {
 const plansLoading = ref(false)
 const plans = ref<SubscriptionPlan[]>([])
 const showPlanDialog = ref(false)
-const showDeletePlanDialog = ref(false)
+const search = ref('')
+const sale = ref('')
+const failed = ref(false)
+const saving = ref(false)
+const actionError = ref('')
+const filteredPlans = computed(() => plans.value.filter(plan =>
+  (!sale.value || plan.for_sale === (sale.value === 'on')) &&
+  plan.name.toLowerCase().includes(search.value.trim().toLowerCase())
+))
 const editingPlan = ref<SubscriptionPlan | null>(null)
-const deletingPlanId = ref<number | null>(null)
+type PlanAction = 'delete' | 'sale'
+const pending = ref<{ plan: SubscriptionPlan; action: PlanAction } | null>(null)
+const actionTitle = computed(() => pending.value?.action === 'delete' ? t('payment.admin.deletePlan')
+  : t(pending.value?.plan.for_sale ? 'admin.workbench.unlistPlan' : 'admin.workbench.listPlan'))
+const actionHint = computed(() => pending.value?.action === 'delete' ? t('payment.admin.deletePlanConfirm')
+  : t(pending.value?.plan.for_sale ? 'admin.workbench.unlistingHint' : 'admin.workbench.listingHint'))
 
 const planColumns = computed((): Column[] => [
   { key: 'id', label: 'ID' },
@@ -154,7 +168,9 @@ const planColumns = computed((): Column[] => [
 ])
 
 async function loadPlans() {
+  if (plansLoading.value) return
   plansLoading.value = true
+  failed.value = false
   try {
     const res = await adminPaymentAPI.getPlans()
     // Backend returns features as newline-separated string; parse to array
@@ -165,7 +181,7 @@ async function loadPlans() {
         : (p.features || []),
     }))
   }
-  catch (err: unknown) { appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))) }
+  catch (err: unknown) { failed.value = true; appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))) }
   finally { plansLoading.value = false }
 }
 
@@ -175,21 +191,28 @@ function openPlanEdit(plan: SubscriptionPlan | null) {
 }
 
 
-/** Quick toggle for_sale from the list */
-async function toggleForSale(plan: SubscriptionPlan) {
-  try {
-    await adminPaymentAPI.updatePlan(plan.id, { for_sale: !plan.for_sale })
-    plan.for_sale = !plan.for_sale
-  } catch (err: unknown) {
-    appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
-  }
+function prepare(plan: SubscriptionPlan, action: PlanAction) {
+  if (saving.value || failed.value || plansLoading.value) return
+  pending.value = { plan: { ...plan }, action }
+  actionError.value = ''
 }
 
-function confirmDeletePlan(plan: SubscriptionPlan) { deletingPlanId.value = plan.id; showDeletePlanDialog.value = true }
-async function handleDeletePlan() {
-  if (!deletingPlanId.value) return
-  try { await adminPaymentAPI.deletePlan(deletingPlanId.value); appStore.showSuccess(t('common.deleted')); showDeletePlanDialog.value = false; loadPlans() }
-  catch (err: unknown) { appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error'))) }
+async function applyAction() {
+  if (!pending.value || saving.value) return
+  const { plan, action } = pending.value
+  saving.value = true
+  actionError.value = ''
+  try {
+    if (action === 'delete') await adminPaymentAPI.deletePlan(plan.id)
+    else await adminPaymentAPI.updatePlan(plan.id, { for_sale: !plan.for_sale })
+    pending.value = null
+    appStore.showSuccess(t(action === 'delete' ? 'common.deleted' : 'rewards.success'))
+    await loadPlans()
+  } catch (error) {
+    actionError.value = extractI18nErrorMessage(error, t, 'payment.errors', t('common.error'))
+  } finally {
+    saving.value = false
+  }
 }
 
 // ==================== Lifecycle ====================

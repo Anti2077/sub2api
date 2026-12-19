@@ -2,24 +2,24 @@
 // text >= 4.5:1 on raised/hover surfaces and control boundaries >= 3:1.
 export const darkTheme = {
   surface: {
-    page: '#080d16',
-    card: '#0f1724',
-    raised: '#162135',
-    hover: '#1c2b42',
-    selected: '#203c60'
+    page: '#050910',
+    card: '#0c131e',
+    raised: '#121e2c',
+    hover: '#192739',
+    selected: '#1c354b'
   },
   content: {
-    primary: '#e6edf5',
-    secondary: '#b4c2d3',
-    muted: '#94a6bd',
-    link: '#7db4ff'
+    primary: '#eef5f4',
+    secondary: '#c0d2da',
+    muted: '#a5bac6',
+    link: '#9bd4ea'
   },
   control: {
-    border: '#8193ac',
-    divider: '#2b3c52',
-    focus: '#93c5fd',
-    action: '#2563eb',
-    'action-hover': '#1d4ed8'
+    border: '#829ead',
+    divider: '#243345',
+    focus: '#a6def1',
+    action: '#3468a1',
+    'action-hover': '#2d5b8b'
   },
   status: {
     success: '#6ee7b7',

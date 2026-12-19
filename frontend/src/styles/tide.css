@@ -1,0 +1,185 @@
+:root {
+  --ocean: theme('colors.primary.600');
+  --swell: theme('colors.primary.400');
+  --foam: theme('colors.accent.200');
+  --sand: theme('colors.canvas.200');
+  --paper: #f4f7fb;
+  --panel: #ffffff;
+  --well: #eaf1f9;
+  --ink: #132943;
+  --muted: #4b627b;
+  --link: #225ca5;
+  --line: #d9e3ef;
+  --field-line: #72849a;
+  --focus: #235c9c;
+  --solar: #ffb65a;
+  --solar-light: #ffda91;
+  --solar-ink: #904508;
+  --solar-wash: #fff0da;
+  --midnight: #091b37;
+  --action-start: #16498e;
+  --action-end: #2b63b5;
+  --panel-shadow: 0 1px 2px rgb(20 59 82 / 4%), 0 8px 20px -16px rgb(20 59 82 / 14%);
+  --panel-radius: 1.125rem;
+  --control-radius: .65rem;
+  --panel-space: clamp(1rem, 2vw, 1.5rem);
+  --ease-tide: cubic-bezier(.2,.78,.2,1);
+}
+
+html.dark {
+  --paper: theme('colors.surface.page');
+  --panel: theme('colors.surface.card');
+  --well: theme('colors.surface.raised');
+  --ink: theme('colors.content.primary');
+  --muted: theme('colors.content.secondary');
+  --link: theme('colors.content.link');
+  --line: theme('colors.control.divider');
+  --field-line: theme('colors.control.border');
+  --focus: theme('colors.control.focus');
+  --solar-ink: #ffc783;
+  --solar-wash: #332719;
+  --panel-shadow: none;
+}
+
+html:not(.dark) body :is(a,button,input,textarea,select,[tabindex]):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.tide-copy { position: relative; }
+.tide-drill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  gap: .375rem;
+  color: var(--link);
+  font-size: .8125rem;
+  font-weight: 600;
+  text-decoration: none;
+  border-radius: var(--control-radius);
+}
+.tide-drill > svg { flex: none; }
+.tide-drill:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: .28em; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .tide-drill > svg { transition: transform .32s var(--ease-tide); }
+  .tide-drill:is(:hover, :focus-visible) > svg { transform: translateX(3px); }
+}
+.tide-copy.is-copied:not(.btn) { color: var(--link); background: var(--well); }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .tide-copy.is-copied::after {
+    content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    animation: tide-echo .58s var(--ease-tide);
+  }
+  .tide-copy.is-copied svg { animation: tide-check .38s var(--ease-tide); }
+  @keyframes tide-check {
+    from { transform: rotate(-22deg) scale(.55); }
+    60% { transform: rotate(5deg) scale(1.2); }
+  }
+  @keyframes tide-echo {
+    from { box-shadow: 0 0 0 1px var(--swell), 0 0 0 0 var(--solar); }
+    to { box-shadow: 0 0 0 4px transparent, 0 0 0 8px transparent; }
+  }
+  .tide-choice[data-tracked] { position: relative; }
+  .tide-choice[data-tracked]::after {
+    content: ''; pointer-events: none; position: absolute; top: 0; left: 0; height: 3px;
+    width: calc(var(--track-width) - 16px); border-radius: 4px;
+    transform: translate(calc(var(--track-x) + 8px), calc(var(--track-y) + var(--track-height) - 2px));
+    background: linear-gradient(90deg, var(--swell), var(--solar-light) 68%, var(--solar));
+    transition: transform .33s var(--ease-tide), width .3s var(--ease-tide);
+  }
+  .tide-choice button:enabled:active { transform: scale(.97); }
+}
+
+.tide-halo:focus-within {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--swell) 22%, transparent), 0 4px 18px #387ff426;
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .tide-halo:focus-within { animation: tide-focus .68s var(--ease-tide); }
+  @keyframes tide-focus {
+    from { box-shadow: -10px 0 14px #398aff40, 5px 0 12px #ffb65a40; }
+    48% { box-shadow: 7px 0 16px #398aff4d, -5px 0 12px #ffb65a45; }
+  }
+}
+
+:where(.stat-value, .table, .table-wrapper, .tide-number) {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.tide-kicker {
+  font-size: .72rem;
+  line-height: 1.5;
+  letter-spacing: .12em;
+  font-weight: 650;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+@keyframes tide-arrive {
+  from { opacity: 0; translate: 0 10px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tide-enter { animation: tide-arrive .48s var(--ease-tide) backwards; }
+  .tide-reading { display: inline-block; max-width: 100%; animation: tide-reading-in .32s var(--ease-tide) both; }
+  @keyframes tide-reading-in {
+    from { opacity: .64; transform: translateY(.16em) scale(.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :is(.btn, .tide-bar .entry, .tide-bar .choice, .bar-link, .account-trigger, .balance-trigger,
+      .dash-quick a, .overview .refresh, .token-sea .scope button, .masthead .theme, .access-tools .theme,
+      .landing .guide, .masthead .account):hover:not(.orbit-action, :disabled, [aria-disabled=true], [aria-busy=true], :active, :focus-visible) {
+    animation: tide-breathe 2.35s ease-in-out infinite;
+  }
+  @keyframes tide-breathe {
+    0%, 100% { translate: 0 0; }
+    50% { translate: 0 -1.5px; box-shadow: 0 0 0 3px #67b7d624, 0 5px 16px #388bad38; }
+  }
+}
+
+.orbit-action {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+@media (forced-colors: none) {
+  .orbit-action::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(105deg, var(--action-start), var(--action-end));
+    clip-path: circle(0 at 1.5rem 50%);
+    transition: clip-path .48s var(--ease-tide);
+  }
+  .orbit-action:focus-visible:not(:disabled, [aria-busy=true])::before {
+    clip-path: circle(150% at 1.5rem 50%);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (forced-colors: none) {
+  .orbit-action:hover:not(:disabled, [aria-busy=true])::before {
+    clip-path: circle(150% at 1.5rem 50%);
+  }
+  .orbit-action:enabled:hover:not([aria-busy=true]) > svg {
+    color: var(--solar-light);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:focus-within, html, body *, body *::before, body *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    transition-delay: 0s !important;
+  }
+}

@@ -142,6 +142,24 @@ describe('管理员插件页二次验证', () => {
     })
   })
 
+  it('故障恢复后按标识查找插件，取消卸载不触发二次验证', async () => {
+    listPlugins.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('admin.plugins.empty')
+    await wrapper.get('[role=alert] button').trigger('click')
+    await flushPromises()
+    await wrapper.get('input[type=search]').setValue('not-present')
+    expect(wrapper.find('article').exists()).toBe(false)
+    await wrapper.get('input[type=search]').setValue(plugin.plugin_key)
+    await wrapper.get('[data-danger]').trigger('click')
+    const dialog = wrapper.getComponent({ name: 'ConfirmDialog' })
+    expect(dialog.text()).toContain(plugin.name)
+    dialog.vm.$emit('cancel')
+    await flushPromises()
+    expect(stepUpRun).not.toHaveBeenCalled()
+  })
+
   it('启用插件通过 step-up 控制器执行', async () => {
     const wrapper = mountView()
     await flushPromises()

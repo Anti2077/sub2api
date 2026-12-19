@@ -1,235 +1,146 @@
 <template>
-  <!-- Row 1: Core Stats -->
-  <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
-    <!-- Balance -->
-    <div v-if="!isSimple" class="card p-4">
-      <div class="flex items-center gap-3">
-        <div class="rounded-lg bg-emerald-100 p-2 dark:bg-emerald-900/30">
-          <svg class="h-5 w-5 text-emerald-600 dark:text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z" />
-          </svg>
+  <section class="dash-panel overview tide-number" :aria-label="t('dashboard.title')">
+    <div class="headline">
+      <PrismCard><TokenWaves :stats="stats" /></PrismCard>
+      <div class="spend">
+        <div class="amounts">
+          <PrismCard :reading="primaryLabel">
+            <div class="reading balance" data-space>
+              <h2 data-space>
+                <Icon data-depth="icon" :name="isSimple ? 'bolt' : 'creditCard'" aria-hidden="true" />
+                <span data-depth="label">{{ primaryLabel }}</span>
+              </h2>
+              <p class="amount" data-depth="near" data-testid="primary-amount">
+                <span :key="primaryReading" class="tide-reading">{{ primaryReading }}</span>
+              </p>
+            </div>
+          </PrismCard>
+          <PrismCard :reading="t('dashboard.todayActual')">
+            <div class="reading actual-charge" data-space>
+              <h2 data-space>
+                <Icon data-depth="icon" name="dollar" aria-hidden="true" />
+                <span data-depth="label">{{ t('dashboard.todayActual') }}</span>
+              </h2>
+              <p class="amount" data-depth="near" data-testid="today-actual"><span :key="chargeReading" class="tide-reading">{{ chargeReading }}</span></p>
+              <p class="standard" data-depth="detail">{{ t('dashboard.standardCost') }} {{ stats ? `$${formatCost(stats.today_cost)}` : '—' }}</p>
+            </div>
+          </PrismCard>
         </div>
-        <div>
-          <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('dashboard.balance') }}</p>
-          <p class="text-xl font-bold text-emerald-600 dark:text-emerald-400">${{ formatBalance(balance) }}</p>
-          <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('common.available') }}</p>
+        <div class="all-time">
+          <span>{{ t('dashboard.totalActual') }} <strong>{{ stats ? `$${formatCost(stats.total_actual_cost)}` : '—' }}</strong></span>
+          <span>{{ t('dashboard.standardCost') }} {{ stats ? `$${formatCost(stats.total_cost)}` : '—' }}</span>
         </div>
-      </div>
-    </div>
-
-    <!-- API Keys -->
-    <div class="card p-4">
-      <div class="flex items-center gap-3">
-        <div class="rounded-lg bg-blue-100 p-2 dark:bg-blue-900/30">
-          <Icon name="key" size="md" class="text-blue-600 dark:text-blue-400" :stroke-width="2" />
-        </div>
-        <div>
-          <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('dashboard.apiKeys') }}</p>
-          <p class="text-xl font-bold text-gray-900 dark:text-white">{{ stats?.total_api_keys || 0 }}</p>
-          <p class="text-xs text-green-600 dark:text-green-400">{{ stats?.active_api_keys || 0 }} {{ t('common.active') }}</p>
-        </div>
-      </div>
-    </div>
-
-    <!-- Today Requests -->
-    <div class="card p-4">
-      <div class="flex items-center gap-3">
-        <div class="rounded-lg bg-green-100 p-2 dark:bg-green-900/30">
-          <Icon name="chart" size="md" class="text-green-600 dark:text-green-400" :stroke-width="2" />
-        </div>
-        <div>
-          <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('dashboard.todayRequests') }}</p>
-          <p class="text-xl font-bold text-gray-900 dark:text-white">{{ stats?.today_requests || 0 }}</p>
-          <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('common.total') }}: {{ formatNumber(stats?.total_requests || 0) }}</p>
-        </div>
-      </div>
-    </div>
-
-    <!-- Today Cost -->
-    <div class="card p-4">
-      <div class="flex items-center gap-3">
-        <div class="rounded-lg bg-purple-100 p-2 dark:bg-purple-900/30">
-          <Icon name="dollar" size="md" class="text-purple-600 dark:text-purple-400" :stroke-width="2" />
-        </div>
-        <div>
-          <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('dashboard.todayCost') }}</p>
-          <p class="text-xl font-bold text-gray-900 dark:text-white">
-            <span class="text-purple-600 dark:text-purple-400" :title="t('dashboard.actual')">${{ formatCost(stats?.today_actual_cost || 0) }}</span>
-            <span class="text-sm font-normal text-gray-400 dark:text-gray-500" :title="t('dashboard.standard')"> / ${{ formatCost(stats?.today_cost || 0) }}</span>
-          </p>
-          <p class="text-xs">
-            <span class="text-gray-500 dark:text-gray-400">{{ t('common.total') }}: </span>
-            <span class="text-purple-600 dark:text-purple-400" :title="t('dashboard.actual')">${{ formatCost(stats?.total_actual_cost || 0) }}</span>
-            <span class="text-gray-400 dark:text-gray-500" :title="t('dashboard.standard')"> / ${{ formatCost(stats?.total_cost || 0) }}</span>
-          </p>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Row 2: Token Stats -->
-  <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
-    <!-- Today Tokens -->
-    <div class="card p-4">
-      <div class="flex items-center gap-3">
-        <div class="rounded-lg bg-amber-100 p-2 dark:bg-amber-900/30">
-          <Icon name="cube" size="md" class="text-amber-600 dark:text-amber-400" :stroke-width="2" />
-        </div>
-        <div>
-          <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('dashboard.todayTokens') }}</p>
-          <p class="text-xl font-bold text-gray-900 dark:text-white">{{ formatTokens(stats?.today_tokens || 0) }}</p>
-          <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('dashboard.input') }}: {{ formatTokens(stats?.today_input_tokens || 0) }} / {{ t('dashboard.output') }}: {{ formatTokens(stats?.today_output_tokens || 0) }} / {{ t('dashboard.cache') }}: {{ formatTokens((stats?.today_cache_creation_tokens || 0) + (stats?.today_cache_read_tokens || 0)) }}</p>
-        </div>
-      </div>
-    </div>
-
-    <!-- Total Tokens -->
-    <div class="card p-4">
-      <div class="flex items-center gap-3">
-        <div class="rounded-lg bg-indigo-100 p-2 dark:bg-indigo-900/30">
-          <Icon name="database" size="md" class="text-indigo-600 dark:text-indigo-400" :stroke-width="2" />
-        </div>
-        <div>
-          <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('dashboard.totalTokens') }}</p>
-          <p class="text-xl font-bold text-gray-900 dark:text-white">{{ formatTokens(stats?.total_tokens || 0) }}</p>
-          <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('dashboard.input') }}: {{ formatTokens(stats?.total_input_tokens || 0) }} / {{ t('dashboard.output') }}: {{ formatTokens(stats?.total_output_tokens || 0) }} / {{ t('dashboard.cache') }}: {{ formatTokens((stats?.total_cache_creation_tokens || 0) + (stats?.total_cache_read_tokens || 0)) }}</p>
-        </div>
-      </div>
-    </div>
-
-    <!-- Performance (RPM/TPM) -->
-    <div class="card p-4">
-      <div class="flex items-center gap-3">
-        <div class="rounded-lg bg-violet-100 p-2 dark:bg-violet-900/30">
-          <Icon name="bolt" size="md" class="text-violet-600 dark:text-violet-400" :stroke-width="2" />
-        </div>
-        <div class="flex-1">
-          <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('dashboard.performance') }}</p>
-          <div class="flex items-baseline gap-2">
-            <p class="text-xl font-bold text-gray-900 dark:text-white">{{ formatTokens(stats?.rpm || 0) }}</p>
-            <span class="text-xs text-gray-500 dark:text-gray-400">RPM</span>
+        <div class="cost-strip">
+          <div>
+            <span>{{ t('dashboard.averageCharge') }}</span>
+            <strong data-testid="unit-cost">{{ stats && stats.today_requests > 0 ? `$${formatCost(stats.today_actual_cost / stats.today_requests)}` : '—' }}</strong>
           </div>
-          <div class="flex items-baseline gap-2">
-            <p class="text-sm font-semibold text-violet-600 dark:text-violet-400">{{ formatTokens(stats?.tpm || 0) }}</p>
-            <span class="text-xs text-gray-500 dark:text-gray-400">TPM</span>
+          <div>
+            <span>{{ t('dashboard.billedRatio') }}</span>
+            <strong data-testid="billed-ratio">{{ billedRatio == null ? '—' : `${Number(billedRatio.toFixed(1))}%` }}</strong>
+            <span v-if="billedRatio != null" class="ratio-bar" aria-hidden="true"><i :style="{ width: `${Math.min(100, billedRatio)}%` }" /></span>
           </div>
+          <button type="button" class="refresh" :disabled="loading" @click="$emit('refresh')">
+            <Icon name="refresh" size="sm" aria-hidden="true" />
+            <span role="status">{{ t(loading ? 'common.loading' : 'common.refresh') }}</span>
+          </button>
         </div>
       </div>
     </div>
-
-    <!-- Avg Response Time -->
-    <div class="card p-4">
-      <div class="flex items-center gap-3">
-        <div class="rounded-lg bg-rose-100 p-2 dark:bg-rose-900/30">
-          <Icon name="clock" size="md" class="text-rose-600 dark:text-rose-400" :stroke-width="2" />
-        </div>
-        <div>
-          <p class="text-xs font-medium text-gray-500 dark:text-gray-400">{{ t('dashboard.avgResponse') }}</p>
-          <p class="text-xl font-bold text-gray-900 dark:text-white">{{ formatDuration(stats?.average_duration_ms || 0) }}</p>
-          <p class="text-xs text-gray-500 dark:text-gray-400">{{ t('dashboard.averageTime') }}</p>
-        </div>
+    <slot name="feedback" />
+    <slot name="actions" />
+    <dl v-if="stats" class="metrics">
+      <div>
+        <dt><Icon name="bolt" aria-hidden="true" />{{ t(isSimple ? 'dashboard.totalRequests' : 'dashboard.todayRequests') }}</dt>
+        <dd :key="isSimple ? stats.total_requests : stats.today_requests">{{ formatNumber(isSimple ? stats.total_requests : stats.today_requests) }}</dd>
+        <dd v-if="!isSimple">{{ t('common.total') }} {{ formatNumber(stats.total_requests) }}</dd>
       </div>
-    </div>
-  </div>
+      <div>
+        <dt><Icon name="key" aria-hidden="true" />{{ t('dashboard.apiKeys') }}</dt>
+        <dd :key="stats.total_api_keys">{{ formatNumber(stats.total_api_keys) }}</dd>
+        <dd>{{ t('dashboard.activeKeys', { active: stats.active_api_keys, total: stats.total_api_keys }) }}</dd>
+      </div>
+      <div>
+        <dt><Icon name="database" aria-hidden="true" />{{ t('dashboard.totalTokens') }}</dt>
+        <dd :key="stats.total_tokens">{{ formatNumber(stats.total_tokens) }}</dd>
+        <dd>
+          {{ t('dashboard.input') }} {{ formatTokens(stats.total_input_tokens) }} ·
+          {{ t('dashboard.output') }} {{ formatTokens(stats.total_output_tokens) }} ·
+          {{ t('dashboard.cache') }} {{ formatTokens(stats.total_cache_creation_tokens + stats.total_cache_read_tokens) }}
+        </dd>
+      </div>
+      <div>
+        <dt><Icon name="clock" aria-hidden="true" />{{ t('dashboard.avgResponse') }}</dt>
+        <dd :key="stats.average_duration_ms">{{ formatDuration(stats.average_duration_ms) }}</dd>
+        <dd>{{ formatTokens(stats.rpm) }} RPM · {{ formatTokens(stats.tpm) }} TPM</dd>
+      </div>
+    </dl>
+  </section>
 
+  <slot name="activity" />
   <slot name="before-platform-breakdown" />
 
   <!-- Row 3: Per-platform breakdown -->
-  <div v-if="!isSimple && platformCards.length > 0" class="card p-4">
-    <div class="mb-3 flex items-center justify-between">
-      <h3 class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('dashboard.platformBreakdown') }}</h3>
-      <span class="text-xs text-gray-500 dark:text-gray-400">
-        {{ t('dashboard.platformCount', { count: platformCount }) }}
+  <section v-if="!isSimple && (platformCards.length || quotaLoading)" class="dash-panel tide-number">
+    <header class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="dash-heading">{{ t('dashboard.platformBreakdown') }}</h2>
+      <span class="caption" role="status">
+        {{ quotaLoading ? t('common.loading') : t('dashboard.platformCount', { count: platformCount }) }}
       </span>
-    </div>
-    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      <div
+    </header>
+    <div class="platforms">
+      <article
         v-for="item in platformCards"
         :key="item.platform"
         data-testid="platform-card"
         :data-platform="item.platform"
-        :class="[
-          'rounded-lg border p-3',
-          item.isOther
-            ? 'border-dashed border-gray-300 bg-gray-50 dark:border-dark-500 dark:bg-dark-700/30'
-            : 'border-gray-200 dark:border-dark-600'
-        ]"
       >
-        <div class="flex items-center justify-between">
-          <span class="text-sm font-semibold text-gray-900 dark:text-white">
-            {{ item.isOther ? t('dashboard.platformOther') : platformLabel(item.platform) }}
-          </span>
-          <span class="font-mono text-sm text-purple-600 dark:text-purple-400" :title="t('dashboard.actual')">
-            ${{ formatCost(item.total_actual_cost) }}
-          </span>
-        </div>
-        <div class="mt-2 space-y-1 text-xs">
-          <div class="flex items-center justify-between">
-            <span class="text-gray-500 dark:text-gray-400">{{ t('dashboard.todayCost') }}</span>
-            <span class="font-mono text-gray-900 dark:text-white">${{ formatCost(item.today_actual_cost) }}</span>
+        <h3 class="mb-3 font-semibold">{{ item.isOther ? t('dashboard.platformOther') : platformLabel(item.platform) }}</h3>
+        <dl class="platform-lines">
+          <div>
+            <dt>{{ t('dashboard.totalActual') }}</dt>
+            <dd>{{ stats ? `$${formatCost(item.total_actual_cost)}` : '—' }}</dd>
           </div>
-          <div class="flex items-center justify-between">
-            <span class="text-gray-500 dark:text-gray-400">{{ t('dashboard.requests') }}</span>
-            <span class="font-mono text-gray-700 dark:text-gray-300">
-              {{ item.total_requests > 0 ? formatNumber(item.total_requests) : '-' }}
-            </span>
+          <div>
+            <dt>{{ t('dashboard.todayActual') }}</dt>
+            <dd>{{ stats ? `$${formatCost(item.today_actual_cost)}` : '—' }}</dd>
           </div>
-          <div class="flex items-center justify-between">
-            <span class="text-gray-500 dark:text-gray-400">{{ t('dashboard.tokens') }}</span>
-            <span class="font-mono text-gray-700 dark:text-gray-300">
-              {{ item.total_tokens > 0 ? formatTokens(item.total_tokens) : '-' }}
-            </span>
+          <div>
+            <dt>{{ t('dashboard.totalRequests') }}</dt>
+            <dd>{{ stats && !item.isOther ? formatNumber(item.total_requests) : '—' }}</dd>
           </div>
-        </div>
-
-        <!-- Quota 区：仅当 quota 配置存在、非 __other__ 且至少有一个窗口配了 limit 时显示 -->
-        <div v-if="hasAnyLimit(item.quota) && !item.isOther" class="mt-3 space-y-1.5 border-t border-gray-200 pt-2 dark:border-dark-700">
-          <p class="text-[10px] uppercase tracking-wide text-gray-400">
-            {{ t('dashboard.platformQuota.title') }}
-          </p>
-          <template v-for="w in (['daily', 'weekly', 'monthly'] as const)" :key="w">
-            <div v-if="quotaVal(item.quota, `${w}_limit_usd`) != null" class="space-y-0.5">
-              <!-- limit=0：完全禁用 -->
-              <template v-if="(quotaVal(item.quota, `${w}_limit_usd`) as number) === 0">
-                <div class="flex items-center justify-between text-xs">
-                  <span class="text-gray-600 dark:text-gray-300">{{ t(`dashboard.platformQuota.${w}`) }}</span>
-                  <span class="font-mono text-red-500">{{ t('dashboard.platformQuota.disabled') }}</span>
-                </div>
-                <div class="h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-700">
-                  <div class="h-full w-full rounded-full bg-red-500" />
-                </div>
-              </template>
-              <!-- limit>0：正常用量进度条 -->
-              <template v-else>
-                <div class="flex items-center justify-between text-xs">
-                  <span class="text-gray-600 dark:text-gray-300">{{ t(`dashboard.platformQuota.${w}`) }}</span>
-                  <span class="font-mono text-gray-700 dark:text-gray-200">
-                    ${{ formatUsd((quotaVal(item.quota, `${w}_usage_usd`) as number) ?? 0) }} / ${{ formatUsd(quotaVal(item.quota, `${w}_limit_usd`) as number) }}
-                  </span>
-                </div>
-                <div class="h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-700">
-                  <div
-                    class="h-full rounded-full transition-all"
-                    :class="quotaBarClass(calcPercent((quotaVal(item.quota, `${w}_usage_usd`) as number) ?? 0, quotaVal(item.quota, `${w}_limit_usd`) as number))"
-                    :style="{ width: calcPercent((quotaVal(item.quota, `${w}_usage_usd`) as number) ?? 0, quotaVal(item.quota, `${w}_limit_usd`) as number) + '%' }"
-                  />
-                </div>
-                <p v-if="quotaVal(item.quota, `${w}_window_resets_at`)" class="text-[10px] text-gray-400">
-                  {{ t('dashboard.platformQuota.resetsAt', { time: formatResetTime(quotaVal(item.quota, `${w}_window_resets_at`) as string) }) }}
-                </p>
-              </template>
+          <div>
+            <dt>{{ t('dashboard.totalTokens') }}</dt>
+            <dd>{{ stats && !item.isOther ? formatTokens(item.total_tokens) : '—' }}</dd>
+          </div>
+        </dl>
+        <div v-if="item.windows.length" class="quota">
+          <h4 class="text-sm font-semibold">{{ t('dashboard.platformQuota.title') }}</h4>
+          <div v-for="entry in item.windows" :key="entry.period">
+            <div class="flex flex-wrap justify-between gap-x-2">
+              <span>{{ t(`dashboard.platformQuota.${entry.period}`) }}</span>
+              <strong v-if="entry.limit === 0" class="text-red-700 dark:text-red-300">{{ t('dashboard.platformQuota.disabled') }}</strong>
+              <span v-else>${{ formatUsd(entry.used) }} / ${{ formatUsd(entry.limit) }}</span>
             </div>
-          </template>
+            <div class="track" aria-hidden="true">
+              <div :class="quotaBarClass(entry.percent)" :style="{ width: `${entry.percent}%` }" />
+            </div>
+            <p v-if="entry.limit > 0 && entry.reset" class="caption">
+              {{ t('dashboard.platformQuota.resetsAt', { time: formatResetTime(entry.reset) }) }}
+            </p>
+          </div>
         </div>
-      </div>
+      </article>
     </div>
-  </div>
+  </section>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
+import PrismCard from '@/components/common/PrismCard.vue'
+import TokenWaves from './TokenWaves.vue'
 import type { PlatformDashboardStats, UserDashboardStats as UserStatsType } from '@/api/usage'
 import type { PlatformQuotaItem } from '@/types'
 
@@ -240,16 +151,31 @@ interface FusedPlatformCard {
   total_requests: number
   total_tokens: number
   isOther?: boolean
-  quota?: PlatformQuotaItem
+  windows: ReturnType<typeof quotaWindows>
 }
 
 const props = defineProps<{
-  stats: UserStatsType
-  balance: number
+  stats: UserStatsType | null
+  balance: number | null
+  loading?: boolean
+  quotaLoading?: boolean
   isSimple: boolean
   platformQuotas?: PlatformQuotaItem[] | null
 }>()
+defineEmits<{ refresh: [] }>()
+const primaryReading = computed(() => {
+  if (props.isSimple) return props.stats ? formatNumber(props.stats.today_requests) : '—'
+  return props.balance == null ? '—' : `$${formatUsd(props.balance)}`
+})
+const chargeReading = computed(() => props.stats ? `$${formatCost(props.stats.today_actual_cost)}` : '—')
+const billedRatio = computed(() => {
+  const stats = props.stats
+  if (!stats || !(stats.today_cost > 0)) return null
+  const ratio = 100 * stats.today_actual_cost / stats.today_cost
+  return Number.isFinite(ratio) && ratio >= 0 ? ratio : null
+})
 const { t } = useI18n()
+const primaryLabel = computed(() => t(props.isSimple ? 'dashboard.todayRequests' : 'dashboard.availableBalance'))
 
 const PLATFORM_LABELS: Record<string, string> = {
   anthropic: 'Claude',
@@ -299,7 +225,7 @@ const platformCards = computed<FusedPlatformCard[]>(() => {
       today_actual_cost: stat?.today_actual_cost ?? 0,
       total_requests: stat?.total_requests ?? 0,
       total_tokens: stat?.total_tokens ?? 0,
-      quota: byQuota.get(p),
+      windows: quotaWindows(byQuota.get(p)),
     })
   }
 
@@ -329,6 +255,7 @@ const platformCards = computed<FusedPlatformCard[]>(() => {
       total_requests: 0,
       total_tokens: 0,
       isOther: true,
+      windows: [],
     })
   }
 
@@ -340,11 +267,15 @@ const platformCount = computed(() => platformCards.value.filter((c) => !c.isOthe
 
 // Quota helpers
 
-type QuotaWindow = 'daily' | 'weekly' | 'monthly'
-type QuotaField = `${QuotaWindow}_limit_usd` | `${QuotaWindow}_usage_usd` | `${QuotaWindow}_window_resets_at`
-
-function quotaVal(q: PlatformQuotaItem | undefined, key: QuotaField): PlatformQuotaItem[QuotaField] {
-  return q?.[key]
+function quotaWindows(quota?: PlatformQuotaItem) {
+  if (!quota) return []
+  return (['daily', 'weekly', 'monthly'] as const).flatMap(period => {
+    const limit = quota[`${period}_limit_usd`]
+    if (limit == null) return []
+    const used = quota[`${period}_usage_usd`] ?? 0
+    const reset = quota[`${period}_window_resets_at`]
+    return [{ period, limit, used, reset, percent: limit === 0 ? 100 : calcPercent(used, limit) }]
+  })
 }
 
 function hasAnyLimit(q: PlatformQuotaItem | undefined): boolean {
@@ -360,7 +291,7 @@ function calcPercent(usage: number, limit: number): number {
 function quotaBarClass(p: number): string {
   if (p >= 95) return 'bg-red-500'
   if (p >= 75) return 'bg-amber-500'
-  return 'bg-green-500'
+  return 'bg-[var(--ocean)]'
 }
 
 // 与 formatBalance 一致使用 Intl.NumberFormat 做半偶舍入，避免 toFixed 在不同 JS 引擎
@@ -387,12 +318,6 @@ function formatResetTime(iso: string | null | undefined): string {
   })
 }
 
-const formatBalance = (b: number) =>
-  new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  }).format(b)
-
 const formatNumber = (n: number) => n.toLocaleString()
 const formatCost = (c: number) => c.toFixed(4)
 const formatTokens = (t: number) => {
@@ -402,3 +327,72 @@ const formatTokens = (t: number) => {
 }
 const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${ms.toFixed(0)}ms`
 </script>
+
+<style scoped>
+.overview { display: grid; gap: var(--panel-space); grid-template-columns: minmax(0, 1fr); }
+.headline { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--panel-space); }
+.spend { display: flex; flex-direction: column; justify-content: center; color: var(--muted); min-width: 0; }
+.amounts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .75rem; }
+.amounts > * { container-type: inline-size; }
+.reading { min-width: 0; padding: clamp(.7rem, 6cqi, 1.15rem); border: 1px solid var(--line); border-radius: var(--panel-radius); background: var(--panel); }
+.balance { background: radial-gradient(ellipse at 95% 100%, var(--well), transparent 85%), var(--panel); }
+.amounts h2 { display: flex; align-items: center; gap: .45rem; font-size: .88rem; font-weight: 560; }
+.amounts h2 svg { color: var(--link); flex: none; }
+.amounts .actual-charge svg { color: var(--solar-ink); background: var(--solar-wash); border-radius: 50%; padding: .12rem; }
+.amount { font-weight: 650; line-height: 1.15; letter-spacing: -.035em; overflow-wrap: anywhere; color: var(--ink); font-size: clamp(1.3rem, 16cqi, 2.6rem); margin: .45rem 0; }
+.amounts > :first-child .amount { color: var(--link); }
+.standard { font-size: .8125rem; }
+.cost-strip { display: flex; align-items: center; flex-wrap: wrap; margin-top: 1rem; gap: .75rem; font-size: .78rem; }
+.cost-strip > div { flex: 1 1 7rem; display: grid; gap: .25rem; }
+.cost-strip strong { font-size: 1.1rem; color: var(--ink); }
+.ratio-bar { background: var(--line); height: 4px; max-width: 10rem; border-radius: 4px; overflow: hidden; }
+.ratio-bar i { display: block; height: 100%; background: var(--solar-ink); border-radius: inherit; }
+.refresh { display: inline-flex; align-items: center; gap: .5rem; color: var(--link); min-height: 2.75rem; font-size: .875rem; }
+.refresh:disabled { color: var(--muted); }
+.refresh:enabled:hover { text-decoration: underline; }
+@media (prefers-reduced-motion: no-preference) {
+  .metrics dd:first-of-type { animation: settle .46s var(--ease-tide); }
+  .ratio-bar i { transition: width .48s var(--ease-tide); }
+  @keyframes settle { from { color: var(--link); transform: translateY(3px); } }
+}
+.all-time {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  margin-top: 1rem;
+  padding-top: .875rem;
+  border-top: 1px solid var(--line);
+  font-size: .8125rem;
+}
+.all-time strong { color: var(--ink); }
+.metrics {
+  display: grid;
+  grid-template-columns: .85fr 1.15fr 1.15fr .9fr;
+  gap: 1.25rem;
+  border-top: 1px solid var(--line);
+  padding-top: var(--panel-space);
+}
+.metrics dt { display: flex; align-items: center; gap: .5rem; font-size: .8125rem; color: var(--muted); }
+.metrics dt svg { flex: none; padding: .35rem; width: 2rem; height: 2rem; border-radius: .625rem; background: var(--well); color: var(--link); }
+.metrics > div:nth-child(2) svg { background: var(--foam); color: #275966; }
+.metrics > div:nth-child(3) svg { background: var(--ocean); color: white; }
+.metrics dd:first-of-type { overflow-wrap: anywhere; font-weight: 600; font-size: clamp(1.1rem, 2cqi, 1.4rem); margin-block: .25rem; }
+.metrics dd + dd, .caption, .quota { color: var(--muted); font-size: .75rem; line-height: 1.65; }
+.platforms { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: 1rem; }
+.platforms article { margin-top: 1rem; background: var(--well); border-radius: var(--control-radius); padding: 1rem; }
+.platform-lines > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .75rem; font-size: .8125rem; line-height: 1.9; }
+.platform-lines dt { color: var(--muted); }
+.platform-lines dd { font-weight: 550; }
+.quota { margin-top: 1rem; display: grid; gap: .75rem; border-top: 1px solid var(--line); padding-top: .875rem; }
+.track { margin: .25rem 0; height: .375rem; border-radius: 1rem; overflow: hidden; background: var(--line); }
+.track > div { height: 100%; }
+@container (max-width: 52rem) {
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+}
+@container (max-width: 45rem) {
+  .headline { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+  .spend { padding-top: .65rem; }
+  .all-time { margin-top: .625rem; padding-top: .625rem; }
+}
+</style>

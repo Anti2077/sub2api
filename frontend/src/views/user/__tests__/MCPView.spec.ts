@@ -88,6 +88,19 @@ describe('MCP OAuth connections', () => {
     expect((wrapper.get('#mcp-endpoint').element as HTMLInputElement).value).toBe('https://configured.example.com/api/v1/mcp')
   })
 
+  it('separates current and expired grants without removing either from the account', async () => {
+    listGrants.mockResolvedValue([item, { ...item, id: 'expired', expires_at: '2020-01-01T00:00:00Z' }])
+    const wrapper = render()
+    await flushPromises()
+    const filters = wrapper.findAll('[role=group] button')
+    await filters[1].trigger('click')
+    expect(wrapper.find('[data-grant-id=expired]').exists()).toBe(false)
+    await filters[2].trigger('click')
+    expect(wrapper.find('[data-grant-id=grant-1]').exists()).toBe(false)
+    expect(wrapper.find('[data-grant-id=expired]').exists()).toBe(true)
+    expect(revokeGrant).not.toHaveBeenCalled()
+  })
+
   it('loads authorized applications and shows their permissions', async () => {
     listGrants.mockResolvedValue([item, { ...item, id: 'grant-2', scope: 'admin', read_only: false }])
     const wrapper = render()

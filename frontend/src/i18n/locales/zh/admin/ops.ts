@@ -7,7 +7,9 @@ export default {
       outputTps: '单次输出 TPS',
       outputTpsSamples: '有效样本：{count}',
       overview: '概览',
+      lastComplete: '上次完整更新：{time}',
       routingMonitor: {
+        failuresOnly: '只看失败', paused: '已暂停',
         lastUpdated: "最近同步：",
         pause: "暂停画面",
         resume: "恢复实时",

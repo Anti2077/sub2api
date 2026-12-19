@@ -108,6 +108,21 @@ describe('TokenLeaderboardView', () => {
     expect(wrapper.findAll('[data-testid="leaderboard-avatar-fallback"]')).toHaveLength(2)
   })
 
+  it('does not present a previous ranking under a new period while loading', async () => {
+    const wrapper = mountView()
+    await flushPromises()
+    let finish!: (result: typeof response) => void
+    getPublicTokenLeaderboard.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    await wrapper.get('[role=tab]').trigger('keydown', { key: 'ArrowRight' })
+    expect(wrapper.text()).not.toContain('alice')
+    expect(wrapper.text()).not.toContain('2026-09-01')
+    expect(getPublicTokenLeaderboard).toHaveBeenLastCalledWith('week', expect.any(String), 'tokens')
+    finish(response)
+    await flushPromises()
+    expect(wrapper.text()).toContain('alice')
+    wrapper.unmount()
+  })
+
   it('loads a new range when the weekly tab is selected', async () => {
     const wrapper = mountView()
     await flushPromises()

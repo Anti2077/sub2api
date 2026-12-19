@@ -97,6 +97,38 @@ describe('LoginView registration entry', () => {
     getPublicSettingsMock.mockResolvedValue(publicSettings)
   })
 
+  it('keeps sign-in closed until verification settings can be loaded again', async () => {
+    getPublicSettingsMock.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mountLogin()
+    await flushPromises()
+    expect(wrapper.get('[role=alert]').text()).toContain('accessPanel.unavailable')
+    expect(wrapper.get('button[type=submit]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[role=alert] button').trigger('click')
+    await flushPromises()
+    expect(getPublicSettingsMock).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('button[type=submit]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('[role=alert]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('links a persistent error to the invalid input and keeps the other field intact', async () => {
+    const wrapper = mountLogin()
+    await flushPromises()
+    const email = wrapper.get('#email')
+    const password = wrapper.get('#password')
+    await email.setValue('user@example.com')
+    await password.setValue('short')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(password.attributes('aria-invalid')).toBe('true')
+    expect(wrapper.get(`#${password.attributes('aria-describedby')}`).text()).toBe('auth.passwordMinLength')
+    await password.setValue('longer-example')
+    expect(password.attributes('aria-invalid')).toBe('false')
+    expect(password.attributes('aria-describedby')).toBeUndefined()
+    expect((email.element as HTMLInputElement).value).toBe('user@example.com')
+    wrapper.unmount()
+  })
+
   it('shows the registration entry when registration is enabled', async () => {
     const wrapper = mountLogin()
     await flushPromises()

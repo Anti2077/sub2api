@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import tailwindConfig from '../tailwind.config.js'
 import { darkTheme } from '../src/styles/dark-theme.mjs'
 
@@ -193,6 +194,35 @@ checks.push(
   ['legacy.dark400.hover', 'dark400', darkTheme.surface.hover],
   ['legacy.dark500.hover', 'dark500', darkTheme.surface.hover],
   ['legacy.primary400.hover', tailwindConfig.theme.extend.colors.primary[400], darkTheme.surface.hover]
+)
+
+const tideSheet = readFileSync(new URL('../src/styles/tide.css', import.meta.url), 'utf8')
+function sheetColors(selector) {
+  const block = tideSheet.split(`${selector} {`)[1].split('}')[0]
+  return Object.fromEntries(Array.from(block.matchAll(/--([\w-]+):\s*(#[\da-f]{6});/gi), match => [match[1], match[2]]))
+}
+const lightRoles = sheetColors(':root')
+const darkRoles = sheetColors('html.dark')
+for (const [theme, roles, surface] of [['light', lightRoles, lightRoles.well], ['dark', darkRoles, darkTheme.surface.raised]]) {
+  checks.push(
+    [`solar.icon.${theme}`, roles['solar-ink'], roles['solar-wash'], 3],
+    [`solar.label.${theme}`, roles['solar-ink'], surface],
+    [`usage.accountCost.${theme}`, roles['solar-ink'], theme === 'dark' ? darkTheme.surface.card : lightRoles.panel],
+    [`solar.meter.${theme}`, roles['solar-ink'], theme === 'dark' ? darkTheme.control.divider : lightRoles.line, 3]
+  )
+}
+for (const stop of ['solar', 'solar-light']) checks.push([`launch.${stop}`, lightRoles.midnight, lightRoles[stop]])
+for (const stop of ['action-start', 'action-end']) {
+  checks.push([`access.text.${stop}`, 'white', lightRoles[stop]], [`access.icon.${stop}`, lightRoles['solar-light'], lightRoles[stop], 3])
+}
+for (const surface of ['paper', 'panel', 'well']) {
+  for (const role of ['ink', 'muted', 'link', 'focus']) {
+    checks.push([`tide.${role}.${surface}`, lightRoles[role], lightRoles[surface], role === 'focus' ? 3 : 4.5])
+  }
+}
+checks.push(
+  ['tide.ocean.light', 'white', tailwindConfig.theme.extend.colors.primary[600]],
+  ['tide.field-line.light', lightRoles['field-line'], 'white', 3]
 )
 
 const boundaryChecks = Object.entries(darkTheme.surface).flatMap(([surface, background]) => [

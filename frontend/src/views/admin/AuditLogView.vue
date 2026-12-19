@@ -1,13 +1,22 @@
 <template>
   <AppLayout>
-    <TablePageLayout>
+    <AdminListLayout :title="t('admin.audit.title')" :fields="[...Object.values(filters), timeRange]"
+      :loading="loading" :total="total" :failed="listFailed" @reset="resetFilters" @retry="fetchLogs">
+      <template #tools>
+        <button type="button" class="btn btn-secondary" :aria-pressed="filters.success === 'false'" @click="toggleFailures">
+          <Icon name="filter" size="sm" />{{ t('admin.audit.filters.resultFailure') }}
+        </button>
+        <RowActions :label="t('admin.audit.title')">
+          <button type="button" :disabled="loading" @click="fetchLogs"><Icon name="refresh" size="sm" />{{ t('common.refresh') }}</button>
+          <button type="button" data-danger :disabled="checkingTotpStatus || clearing" @click="openClearDialog">
+            <Icon name="trash" size="sm" />{{ t('admin.audit.clearAll') }}
+          </button>
+        </RowActions>
+      </template>
       <!-- Filters -->
       <template #filters>
-        <div class="card p-4 sm:p-6">
-          <div class="flex flex-wrap items-end justify-between gap-4">
-            <!-- Left: filter fields -->
-            <div class="flex flex-1 flex-wrap items-end gap-4">
-              <div class="w-full sm:w-auto sm:min-w-[240px]">
+            <div class="admin-fields">
+              <div class="min-w-0">
                 <label class="input-label">{{ t('admin.audit.filters.q') }}</label>
                 <div class="relative">
                   <Icon
@@ -25,17 +34,17 @@
                 </div>
               </div>
 
-              <div class="w-full sm:w-auto sm:min-w-[200px]">
+              <div class="min-w-0">
                 <label class="input-label">{{ t('admin.audit.filters.actorEmail') }}</label>
                 <input v-model.trim="filters.actor_email" type="text" class="input" @keyup.enter="search" />
               </div>
 
-              <div class="w-full sm:w-auto sm:min-w-[180px]">
+              <div class="min-w-0">
                 <label class="input-label">{{ t('admin.audit.filters.action') }}</label>
                 <input v-model.trim="filters.action" type="text" class="input" @keyup.enter="search" />
               </div>
 
-              <div class="w-full sm:w-auto sm:min-w-[160px]">
+              <div class="min-w-0">
                 <label class="input-label">{{ t('admin.audit.filters.clientIp') }}</label>
                 <input v-model.trim="filters.client_ip" type="text" class="input" @keyup.enter="search" />
               </div>
@@ -63,28 +72,20 @@
                   @update:model-value="handleTimeRangeChange"
                 />
               </div>
-            </div>
-
-            <!-- Right: actions -->
-            <div class="flex w-full flex-wrap items-center justify-end gap-3 sm:w-auto">
+            <div class="flex items-end gap-2">
               <button type="button" class="btn btn-primary" :disabled="loading" @click="search">
                 {{ t('common.search') }}
               </button>
               <button type="button" class="btn btn-secondary" :disabled="loading" @click="resetFilters">
                 {{ t('common.reset') }}
               </button>
-              <button type="button" class="btn btn-danger" @click="openClearDialog">
-                <Icon name="trash" size="sm" class="mr-1.5" />
-                {{ t('admin.audit.clearAll') }}
-              </button>
             </div>
           </div>
-        </div>
       </template>
 
       <!-- Table -->
       <template #table>
-        <DataTable :columns="columns" :data="logs" :loading="loading" row-key="id">
+        <DataTable v-if="!listFailed" :columns="columns" :data="logs" :loading="loading" row-key="id">
           <template #cell-created_at="{ value }">
             <span class="whitespace-nowrap text-gray-600 dark:text-gray-300">{{ formatTime(value) }}</span>
           </template>
@@ -149,7 +150,7 @@
       <!-- Pagination -->
       <template #pagination>
         <Pagination
-          v-if="total > 0"
+          v-if="!listFailed && total > 0"
           :total="total"
           :page="page"
           :page-size="pageSize"
@@ -157,7 +158,7 @@
           @update:pageSize="onPageSizeChange"
         />
       </template>
-    </TablePageLayout>
+    </AdminListLayout>
 
     <!-- Detail dialog -->
     <BaseDialog
@@ -174,7 +175,8 @@
         </div>
       </div>
 
-      <div v-else-if="detail" class="space-y-5 py-2">
+      <RecoveryNotice v-else-if="!detail" :message="t('admin.audit.loadFailed')" retryable @retry="openDetail(detailId)" />
+      <div v-else class="space-y-5 py-2">
         <!-- Hero: action + result at a glance -->
         <div class="rounded-2xl border border-gray-200 bg-gray-50/60 p-5 dark:border-dark-700 dark:bg-dark-900/60">
           <div class="flex flex-wrap items-center gap-3">
@@ -284,6 +286,7 @@
         <div>
           <label class="input-label">{{ t('admin.ops.customTimeRange.endTime') }}</label>
           <input v-model="customEndTimeInput" type="datetime-local" class="input" />
+          <p v-if="customEndTimeInput && customStartTimeInput >= customEndTimeInput" role="alert" class="text-sm text-red-600">{{ t('admin.workbench.invalidWindow') }}</p>
         </div>
       </div>
       <template #footer>
@@ -293,7 +296,7 @@
         <button
           type="button"
           class="btn btn-primary"
-          :disabled="!customStartTimeInput || !customEndTimeInput"
+          :disabled="!customStartTimeInput || !customEndTimeInput || customEndTimeInput <= customStartTimeInput"
           @click="handleCustomTimeRangeConfirm"
         >
           {{ t('common.confirm') }}
@@ -305,7 +308,7 @@
     <ConfirmDialog
       :show="clearConfirmVisible"
       :title="t('admin.audit.clearConfirm.title')"
-      :message="t('admin.audit.clearConfirm.message')"
+      :message="t('admin.workbench.allLogs')"
       :confirm-text="t('admin.audit.clearAll')"
       :cancel-text="t('common.cancel')"
       danger
@@ -357,7 +360,9 @@ import { useI18n } from 'vue-i18n'
 import { adminAPI, type AuditLog } from '@/api/admin'
 import { totpAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import AdminListLayout from '@/components/admin/AdminListLayout.vue'
+import RowActions from '@/components/admin/RowActions.vue'
+import RecoveryNotice from '@/components/admin/RecoveryNotice.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import type { Column } from '@/components/common/types'
 import Pagination from '@/components/common/Pagination.vue'
@@ -450,7 +455,7 @@ function handleTimeRangeChange(val: string | number | boolean | null) {
 }
 
 function handleCustomTimeRangeConfirm() {
-  if (!customStartTimeInput.value || !customEndTimeInput.value) return
+  if (!customStartTimeInput.value || customEndTimeInput.value <= customStartTimeInput.value) return
   customStartTime.value = customStartTimeInput.value
   customEndTime.value = customEndTimeInput.value
   timeRange.value = 'custom'
@@ -534,16 +539,25 @@ function buildQuery() {
   }
 }
 
+let listVersion = 0
+const listFailed = ref(false)
+function toggleFailures() {
+  filters.success = filters.success === 'false' ? '' : 'false'
+  search()
+}
 async function fetchLogs() {
+  const version = ++listVersion
+  listFailed.value = false
   loading.value = true
   try {
     const res = await adminAPI.audit.list(buildQuery())
+    if (version !== listVersion) return
     logs.value = res.items
     total.value = res.total
-  } catch (err: any) {
-    appStore.showError(err?.message || t('admin.audit.loadFailed'))
+  } catch {
+    if (version === listVersion) listFailed.value = true
   } finally {
-    loading.value = false
+    if (version === listVersion) loading.value = false
   }
 }
 
@@ -582,17 +596,21 @@ const detailVisible = ref(false)
 const detailLoading = ref(false)
 const detail = ref<AuditLog | null>(null)
 
+const detailId = ref(0)
+let detailVersion = 0
 async function openDetail(id: number) {
+  const version = ++detailVersion
+  detailId.value = id
   detailVisible.value = true
   detailLoading.value = true
   detail.value = null
   try {
-    detail.value = await adminAPI.audit.get(id)
-  } catch (err: any) {
-    appStore.showError(err?.message || t('admin.audit.loadFailed'))
-    detailVisible.value = false
+    const response = await adminAPI.audit.get(id)
+    if (version === detailVersion) detail.value = response
+  } catch {
+    if (version === detailVersion) detail.value = null
   } finally {
-    detailLoading.value = false
+    if (version === detailVersion) detailLoading.value = false
   }
 }
 
@@ -643,7 +661,7 @@ function cancelClearTotp() {
 }
 
 async function submitClear() {
-  if (clearTotpCode.value.length !== 6) return
+  if (clearing.value || !/^\d{6}$/.test(clearTotpCode.value)) return
   clearing.value = true
   try {
     const res = await adminAPI.audit.clear(clearTotpCode.value)

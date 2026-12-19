@@ -1,7 +1,8 @@
 <template>
   <AppLayout>
-    <div class="space-y-6">
-      <div v-if="loading" class="flex justify-center py-12">
+    <div class="tide-enter space-y-6">
+      <RecoveryNotice v-if="errorNotice" :message="errorNotice" :busy="loading || transferring" retryable @retry="syncAccount" />
+      <div v-if="loading" role="status" :aria-label="t('common.loading')" class="flex justify-center py-12">
         <div
           class="h-8 w-8 animate-spin rounded-full border-2 border-primary-500 border-t-transparent"
         ></div>
@@ -91,8 +92,8 @@
             </div>
             <button
               class="btn btn-primary"
-              :disabled="transferring || detail.aff_quota <= 0"
-              @click="transferQuota"
+              :disabled="transferring || !!errorNotice || detail.aff_quota <= 0"
+              @click="confirming = true"
             >
               <Icon v-if="transferring" name="refresh" size="sm" class="animate-spin" />
               <Icon v-else name="dollar" size="sm" />
@@ -110,7 +111,19 @@
             {{ t('affiliate.invitees.empty') }}
           </div>
           <div v-else class="mt-4 overflow-x-auto">
-            <table class="w-full min-w-[560px] text-left text-sm">
+            <ul class="divide-y divide-[var(--line)] md:hidden">
+              <li v-for="item in detail.invitees" :key="item.user_id" class="flex items-start justify-between gap-3 py-3 text-sm">
+                <div class="min-w-0 break-all">
+                  <strong>{{ item.username || '-' }}</strong>
+                  <div class="text-xs text-[var(--muted)]">{{ item.email || '-' }}</div>
+                  <div class="mt-1 text-xs text-[var(--muted)]">{{ formatDateTime(item.created_at) || '-' }}</div>
+                </div>
+                <div class="shrink-0 text-end"><span class="text-xs text-[var(--muted)]">{{ t('affiliate.invitees.columns.rebate') }}</span>
+                  <div class="font-semibold tabular-nums">{{ formatCurrency(item.total_rebate) }}</div>
+                </div>
+              </li>
+            </ul>
+            <table class="hidden w-full min-w-[560px] text-left text-sm md:table">
               <thead>
                 <tr class="border-b border-gray-200 text-gray-500 dark:border-dark-700 dark:text-dark-400">
                   <th class="px-3 py-2 font-medium">{{ t('affiliate.invitees.columns.email') }}</th>
@@ -136,12 +149,18 @@
         </div>
       </template>
     </div>
+    <ConfirmDialog v-if="detail && confirming" :show="true" :title="t('affiliate.confirmTitle')"
+      :message="t('affiliate.confirmAmount', { amount: formatCurrency(detail.aff_quota) })"
+      :confirm-text="t('affiliate.transfer.button')" :danger="false" :busy="transferring"
+      @cancel="confirming = false" @confirm="transferQuota" />
   </AppLayout>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import RecoveryNotice from '@/components/admin/RecoveryNotice.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import userAPI from '@/api/user'
@@ -159,11 +178,15 @@ const { copyToClipboard } = useClipboard()
 
 const loading = ref(true)
 const transferring = ref(false)
+const confirming = ref(false)
+const errorNotice = ref('')
+const needsBalance = ref(false)
+const transferConfirmed = ref(false)
 const detail = ref<UserAffiliateDetail | null>(null)
 
 const inviteLink = computed(() => {
   if (!detail.value) return ''
-  if (typeof window === 'undefined') return `/register?aff=${encodeURIComponent(detail.value.aff_code)}`
+  if (typeof window === 'undefined' || window.location.origin === 'null') return `/register?aff=${encodeURIComponent(detail.value.aff_code)}`
   return `${window.location.origin}/register?aff=${encodeURIComponent(detail.value.aff_code)}`
 })
 
@@ -179,18 +202,24 @@ function formatCount(value: number): string {
   return value.toLocaleString()
 }
 
-async function loadAffiliateDetail(silent = false): Promise<void> {
-  if (!silent) {
-    loading.value = true
-  }
+async function syncAccount() {
+  loading.value = true
+  errorNotice.value = ''
   try {
     detail.value = await userAPI.getAffiliateDetail()
-  } catch (error) {
-    appStore.showError(extractApiErrorMessage(error, t('affiliate.loadFailed')))
-  } finally {
-    if (!silent) {
-      loading.value = false
+    if (needsBalance.value) {
+      try {
+        await authStore.refreshUser()
+        needsBalance.value = false
+      } catch {
+        errorNotice.value = t(transferConfirmed.value ? 'affiliate.balancePending' : 'affiliate.unknownTransfer')
+      }
     }
+  } catch (error) {
+    detail.value = null
+    errorNotice.value = extractApiErrorMessage(error, t('affiliate.loadFailed'))
+  } finally {
+    loading.value = false
   }
 }
 
@@ -205,23 +234,26 @@ async function copyInviteLink(): Promise<void> {
 }
 
 async function transferQuota(): Promise<void> {
-  if (!detail.value || detail.value.aff_quota <= 0 || transferring.value) return
+  if (!confirming.value || !detail.value || detail.value.aff_quota <= 0 || transferring.value || errorNotice.value) return
   transferring.value = true
+  transferConfirmed.value = false
   try {
     const resp = await userAPI.transferAffiliateQuota()
+    transferConfirmed.value = true
     appStore.showSuccess(t('affiliate.transfer.success', { amount: formatCurrency(resp.transferred_quota) }))
-    await Promise.all([
-      loadAffiliateDetail(true),
-      authStore.refreshUser().catch(() => undefined),
-    ])
-  } catch (error) {
-    appStore.showError(extractApiErrorMessage(error, t('affiliate.transferFailed')))
+    confirming.value = false
+    needsBalance.value = true
+    await syncAccount()
+  } catch {
+    confirming.value = false
+    needsBalance.value = true
+    errorNotice.value = t('affiliate.unknownTransfer')
   } finally {
     transferring.value = false
   }
 }
 
 onMounted(() => {
-  void loadAffiliateDetail()
+  void syncAccount()
 })
 </script>

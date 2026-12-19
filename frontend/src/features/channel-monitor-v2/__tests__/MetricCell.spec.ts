@@ -55,6 +55,8 @@ describe('MetricCell', () => {
       },
     })
     expect(wrapper.find('small.truncate').exists()).toBe(false)
+    expect(wrapper.findAll('[data-depth]').map(item => item.attributes('data-depth')))
+      .toEqual(['icon', 'label', 'near', 'middle', 'detail'])
     expect(wrapper.find('.whitespace-nowrap').exists()).toBe(true)
     expect(wrapper.text()).toContain('AVG 475ms')
     expect(wrapper.text()).toContain('P90 800ms')

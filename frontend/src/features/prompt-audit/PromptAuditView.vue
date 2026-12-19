@@ -38,7 +38,7 @@
         </div>
 
         <main class="card px-4 sm:px-6 lg:px-8">
-          <div v-show="activeTab === 'config'" data-test="tab-panel-config">
+          <div v-show="activeTab === 'config'" data-test="tab-panel-config" :inert="loading.saving">
             <RuntimeOverview :runtime="runtime" :loading="loading.runtime" :error="loadErrors.runtime" @refresh="loadRuntime" />
 
             <template v-if="draft">
@@ -49,7 +49,7 @@
                 @update:endpoints="updateEndpoints"
                 @probe="runProbe"
               />
-              <div v-if="loadErrors.groups" role="alert" class="mt-5 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{{ loadErrors.groups }}</div>
+              <RecoveryNotice v-if="loadErrors.groups" :message="loadErrors.groups" retryable :busy="loading.groups" @retry="loadGroups" />
               <PolicyPanel :draft="draft" :groups="groups" @update:draft="replaceDraft" />
             </template>
           </div>
@@ -75,6 +75,8 @@
               :selected-ids="selectedEventIds"
               :loading="loading.events"
               :error="loadErrors.events"
+              :applied="appliedFilters"
+              @retry="loadEvents"
               @filters-change="handleFiltersChanged"
               @search="applyEventFilters"
               @selection="selectedEventIds = $event"
@@ -90,9 +92,10 @@
       </template>
     </div>
 
-    <div v-if="draft && activeTab === 'config'" class="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 bg-white/95 px-4 py-3 shadow-[0_-12px_35px_rgba(15,23,42,0.08)] backdrop-blur dark:border-dark-700/80 dark:bg-dark-900/95 dark:shadow-[0_-12px_35px_rgba(0,0,0,0.35)] lg:left-64">
+    <div v-if="draft && activeTab === 'config'" class="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 bg-white/95 px-4 py-3 shadow-[0_-12px_35px_rgba(15,23,42,0.08)] backdrop-blur dark:border-dark-700/80 dark:bg-dark-900/95 dark:shadow-[0_-12px_35px_rgba(0,0,0,0.35)] lg:left-[var(--rail-width)]">
       <div class="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <p v-if="saveFailed" role="alert" class="w-full text-sm text-amber-700 dark:text-amber-300">{{ t('admin.workbench.savedDraft') }}</p>
+        <div :inert="loading.saving" class="flex flex-wrap items-center gap-x-5 gap-y-2">
           <SaveToggle :label="t('admin.promptAudit.saveBar.enabled')" :model-value="draft.enabled" data-test="enabled-toggle" @update:model-value="setEnabled" />
           <SaveToggle :label="t('admin.promptAudit.saveBar.blocking')" :model-value="draft.blocking_enabled" :disabled="!draft.enabled" data-test="blocking-toggle" @update:model-value="setBlocking" />
           <SaveToggle :label="t('admin.promptAudit.saveBar.blockingLatestTurnOnly')" :model-value="draft.blocking_latest_turn_only" :disabled="!draft.enabled || !draft.blocking_enabled" data-test="blocking-latest-turn-only-toggle" @update:model-value="replaceDraft({ ...draft!, blocking_latest_turn_only: $event })" />
@@ -125,9 +128,12 @@
       :message="t('admin.promptAudit.events.deleteConfirmMessage', { count: deleteRequest.ids.length })"
       :confirm-text="t('common.delete')"
       danger
+      :busy="loading.deleting"
       @confirm="confirmIDDelete"
       @cancel="clearDeleteRequest"
-    />
+    >
+      <p class="max-h-40 overflow-auto break-words text-sm">{{ t('admin.workbench.checkTargets', { ids: deleteRequest.ids.join(', ') }) }}</p>
+    </ConfirmDialog>
     <FilterDeleteDialog
       :show="showFilterDelete"
       :initial-filters="filters"
@@ -150,6 +156,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorCode, extractApiErrorMessage } from '@/utils/apiError'
+import RecoveryNotice from '@/components/admin/RecoveryNotice.vue'
 import RuntimeOverview from './components/RuntimeOverview.vue'
 import EndpointPool from './components/EndpointPool.vue'
 import PolicyPanel from './components/PolicyPanel.vue'
@@ -272,17 +279,23 @@ async function loadGroups() {
   catch (error) { loadErrors.groups = errorMessage(error, 'admin.promptAudit.errors.loadGroups') }
   finally { loading.groups = false }
 }
+let eventsVersion = 0
+let previewVersion = 0
+let eventDetailVersion = 0
+const saveFailed = ref(false)
 async function loadEvents() {
+  const version = ++eventsVersion
+  selectedEventIds.value = []
   loading.events = true
   loadErrors.events = ''
   try {
     const result = await promptAuditAPI.listEvents(appliedFilters.value, events.page, events.page_size)
-    Object.assign(events, result)
-    selectedEventIds.value = []
+    if (version === eventsVersion) Object.assign(events, result)
   } catch (error) {
+    if (version !== eventsVersion) return
     loadErrors.events = errorMessage(error, 'admin.promptAudit.errors.loadEvents')
   } finally {
-    loading.events = false
+    if (version === eventsVersion) loading.events = false
   }
 }
 async function loadInitial() {
@@ -308,10 +321,12 @@ function confirmBlocking() {
   if (draft.value) replaceDraft({ ...draft.value, blocking_enabled: true })
 }
 function resetDraft() {
+  saveFailed.value = false
   if (serverConfig.value) draft.value = cloneData(serverConfig.value)
 }
 async function saveConfig() {
-  if (!draft.value || !dirty.value) return
+  if (loading.saving || !draft.value || !dirty.value) return
+  saveFailed.value = false
   loading.saving = true
   try {
     const saved = await promptAuditAPI.updateConfig(buildUpdateRequest(draft.value))
@@ -320,6 +335,7 @@ async function saveConfig() {
     appStore.showSuccess(t('admin.promptAudit.messages.saved'))
     await loadRuntime()
   } catch (error) {
+    saveFailed.value = true
     const code = extractApiErrorCode(error)
     appStore.showError(errorMessage(error, code === 'prompt_audit_config_conflict' ? 'admin.promptAudit.errors.prompt_audit_config_conflict' : 'admin.promptAudit.errors.saveConfig'))
   } finally {
@@ -342,6 +358,7 @@ async function runProbe(endpoint: PromptAuditEndpointDraft) {
 }
 
 function handleFiltersChanged(value: PromptEventFilters) {
+  selectedEventIds.value = []
   filters.value = cloneData(value)
   clearDeletePreview()
 }
@@ -355,31 +372,39 @@ function applyEventFilters(value: PromptEventFilters) {
 function changePage(value: number) { events.page = value; void loadEvents() }
 function changePageSize(value: number) { events.page_size = value; events.page = 1; void loadEvents() }
 async function openEvent(id: number) {
+  const version = ++eventDetailVersion
   showEventDetail.value = true
   loading.detail = true
   activeEvent.value = null
-  try { activeEvent.value = await promptAuditAPI.getEvent(id) }
-  catch (error) { appStore.showError(errorMessage(error, 'admin.promptAudit.errors.loadDetail')); showEventDetail.value = false }
-  finally { loading.detail = false }
+  try {
+    const result = await promptAuditAPI.getEvent(id)
+    if (version === eventDetailVersion) activeEvent.value = result
+  } catch (error) {
+    if (version !== eventDetailVersion) return
+    appStore.showError(errorMessage(error, 'admin.promptAudit.errors.loadDetail'))
+    showEventDetail.value = false
+  } finally { if (version === eventDetailVersion) loading.detail = false }
 }
-function closeEventDetail() { showEventDetail.value = false; activeEvent.value = null }
+function closeEventDetail() { eventDetailVersion++; loading.detail = false; showEventDetail.value = false; activeEvent.value = null }
 function requestSingleDelete(id: number) { deleteRequest.mode = 'single'; deleteRequest.ids = [id] }
 function requestBatchDelete() { if (selectedEventIds.value.length) { deleteRequest.mode = 'batch'; deleteRequest.ids = [...selectedEventIds.value] } }
 function clearDeleteRequest() { deleteRequest.mode = ''; deleteRequest.ids = [] }
 async function confirmIDDelete() {
   const mode = deleteRequest.mode
   const ids = [...deleteRequest.ids]
-  clearDeleteRequest()
-  if (!mode || ids.length === 0) return
+  if (loading.deleting || !mode || ids.length === 0) return
   loading.deleting = true
   try {
     const result = mode === 'single' ? await promptAuditAPI.deleteEvent(ids[0]) : await promptAuditAPI.batchDeleteEvents(ids)
+    clearDeleteRequest()
     appStore.showSuccess(t('admin.promptAudit.messages.deleted', { count: result.deleted_events }))
     await Promise.allSettled([loadEvents(), loadRuntime()])
   } catch (error) { appStore.showError(errorMessage(error, 'admin.promptAudit.errors.delete')) }
   finally { loading.deleting = false }
 }
 function clearDeletePreview() {
+  previewVersion++
+  loading.previewing = false
   deletePreview.value = null
   deletePreviewFilters.value = null
 }
@@ -392,29 +417,31 @@ function closeFilterDelete() {
   clearDeletePreview()
 }
 async function runFilterDeletePreview(value: PromptEventFilters) {
+  clearDeletePreview()
+  const version = previewVersion
   loading.previewing = true
   try {
-    deletePreview.value = await promptAuditAPI.previewDelete(value)
-    deletePreviewFilters.value = cloneData(value)
+    const snapshot = cloneData(value)
+    const response = await promptAuditAPI.previewDelete(snapshot)
+    if (version !== previewVersion || !showFilterDelete.value) return
+    deletePreview.value = response
+    deletePreviewFilters.value = snapshot
   } catch (error) {
-    clearDeletePreview()
+    if (version !== previewVersion) return
     appStore.showError(errorMessage(error, 'admin.promptAudit.errors.previewDelete'))
-  } finally { loading.previewing = false }
+  } finally { if (version === previewVersion) loading.previewing = false }
 }
-async function confirmFilterDelete(filters?: PromptEventFilters) {
-  if (loading.deleting) return
+async function confirmFilterDelete() {
+  const preview = deletePreview.value
+  const previewFilters = deletePreviewFilters.value
+  if (loading.deleting || loading.previewing || !showFilterDelete.value || !preview || !previewFilters || !preview.matched_count) return
+  if (!(Date.parse(preview.expires_at) > Date.now())) {
+    clearDeletePreview()
+    appStore.showError(t('admin.workbench.previewExpired'))
+    return
+  }
   loading.deleting = true
   try {
-    let preview = deletePreview.value
-    let previewFilters = deletePreviewFilters.value ? cloneData(deletePreviewFilters.value) : null
-    // One-click path: no fresh preview (never requested, or cleared by a
-    // criteria change) — mint the confirmation token on the fly from the
-    // criteria the dialog just emitted, then delete in the same action.
-    if ((!preview || !previewFilters) && filters) {
-      preview = await promptAuditAPI.previewDelete(filters)
-      previewFilters = cloneData(filters)
-    }
-    if (!preview || !previewFilters) return
     const result = await promptAuditAPI.deleteEventsByFilter(previewFilters, preview)
     closeFilterDelete()
     appStore.showSuccess(t('admin.promptAudit.messages.deleted', { count: result.deleted_events }))

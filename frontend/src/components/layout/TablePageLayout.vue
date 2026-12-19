@@ -1,12 +1,12 @@
 <template>
   <div class="table-page-layout" :class="{ 'mobile-mode': isMobile }">
     <!-- 固定区域：操作按钮 -->
-    <div v-if="$slots.actions" class="layout-section-fixed">
+    <div v-if="$slots.actions" class="layout-section-fixed layout-actions">
       <slot name="actions" />
     </div>
 
     <!-- 固定区域：搜索和过滤器 -->
-    <div v-if="$slots.filters" class="layout-section-fixed">
+    <div v-if="$slots.filters" class="layout-section-fixed layout-filters">
       <slot name="filters" />
     </div>
 
@@ -46,8 +46,29 @@ onUnmounted(() => {
 <style scoped>
 /* 桌面端：Flexbox 布局 */
 .table-page-layout {
-  @apply flex flex-col gap-6;
-  height: calc(100vh - 64px - 4rem); /* 减去 header + lg:p-8 的上下padding */
+  @apply flex min-w-0 flex-col gap-4;
+  height: calc(100vh - 64px - 4rem);
+  height: calc(100dvh - 64px - 4rem);
+}
+
+.table-page-layout.mobile-mode {
+  height: auto;
+}
+
+.layout-filters {
+  background-color: var(--well);
+  padding: .75rem;
+  border-radius: .875rem;
+}
+
+.layout-actions, .layout-filters {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (min-width: 1024px) {
+  .table-page-layout .layout-section-scrollable { min-height: 12rem; }
+  .table-page-layout { --table-cell-y: .675rem; }
 }
 
 .layout-section-fixed {
@@ -60,7 +81,7 @@ onUnmounted(() => {
 
 /* 表格滚动容器 - 增强版表体滚动方案 */
 .table-scroll-container {
-  @apply flex flex-col overflow-hidden h-full bg-white dark:bg-dark-800 rounded-2xl border border-gray-200 dark:border-dark-700 shadow-sm;
+  @apply flex flex-col overflow-hidden h-full;
 }
 
 .table-scroll-container :deep(.table-wrapper) {
@@ -84,11 +105,16 @@ onUnmounted(() => {
 }
 
 .table-scroll-container :deep(th) {
-  @apply px-5 py-4 text-left text-sm font-medium text-gray-600 dark:text-dark-300 border-b border-gray-200 dark:border-dark-700;
+  @apply px-4 py-3 text-left text-xs font-semibold;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
 }
 
 .table-scroll-container :deep(td) {
-  @apply px-5 py-4 text-sm text-gray-700 dark:text-gray-300 border-b border-gray-100 dark:border-dark-800;
+  @apply px-4 text-sm;
+  padding-block: var(--table-cell-y, .8rem);
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
 }
 
 /* 移动端：恢复正常滚动 */

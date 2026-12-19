@@ -108,25 +108,22 @@ export function healthModeScore(
   return health.score ?? null
 }
 
+export function monitorSignal(health: MonitorHealth, mode: HealthDisplayMode, requestCount: number): HealthState {
+  const score = healthModeScore(health, mode)
+  if (score != null) return score < 50 ? 'critical' : score < 80 ? 'warning' : 'healthy'
+  if (requestCount <= 0 || mode === 'ttft') return 'unknown'
+  if (mode === 'success') return health.error_rate
+  if (mode === 'cache') return health.cache ?? 'unknown'
+  return health.overall
+}
+
 export function healthScoreClass(
   health: MonitorHealth,
   mode: HealthDisplayMode,
   requestCount: number,
 ): string {
   const score = healthModeScore(health, mode)
-  // Sync-only traffic has no first-token samples. Never paint TTFT as red/empty-fail.
-  if (mode === 'ttft' && score == null) return 'health-unknown'
-  if (score == null) {
-    if (requestCount <= 0) return 'health-unknown'
-    // Fall back to coarse state when score is absent (older payloads).
-    const coarse =
-      mode === 'success'
-        ? health.error_rate
-        : mode === 'cache'
-          ? health.cache
-          : health.overall
-    return healthStateClass(coarse)
-  }
+  if (score == null) return healthStateClass(monitorSignal(health, mode, requestCount))
   return `health-${scoreToBand(score)}`
 }
 

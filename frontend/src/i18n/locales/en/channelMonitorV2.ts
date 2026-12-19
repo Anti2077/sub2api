@@ -2,6 +2,13 @@
 export default {
   channelMonitorV2: {
     title: 'Channel Monitor',
+    attention: 'Needs attention',
+    allRows: 'All groups',
+    issuesOnly: 'Issues only',
+    noIssues: 'No flagged rows in this matrix',
+    dimensionsLabel: 'Monitor filters',
+    viewOptions: 'View settings',
+    noSamples: 'No samples',
     updating: 'Updating data',
     updatedTo: 'Updated to {time}',
     partialCoverage: 'Partial historical coverage',

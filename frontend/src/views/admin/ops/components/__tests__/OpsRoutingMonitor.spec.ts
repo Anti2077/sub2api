@@ -120,10 +120,24 @@ describe('routing monitor interactions', () => {
     expect(wrapper.findAll('button').some(button => button.text() === '暂停画面')).toBe(true)
   })
 
+  it('isolates failed requests and resets their scope', async () => {
+    const mock = makeSource([event(), event({ route_key: 'bad', user_id: 2, user_label: 'Retry', event_type: 'failed' })])
+    const wrapper = panel(mock.source)
+    await flushPromises()
+    const failures = wrapper.findAll('button').find(button => button.text().includes('只看失败'))!
+    await failures.trigger('click')
+    expect(failures.attributes('aria-pressed')).toBe('true')
+    expect(wrapper.findAll('.routing-row')).toHaveLength(1)
+    expect(wrapper.get('.routing-row').text()).toContain('Retry')
+    await failures.trigger('click')
+    expect(wrapper.findAll('.routing-row')).toHaveLength(2)
+  })
+
   it('freezes the view while events keep arriving and resumes without losing requests', async () => {
     const mock=makeSource([event()]); const wrapper=panel(mock.source); await flushPromises()
     const pause = () => wrapper.findAll('button').find(b => ['暂停画面','恢复实时'].includes(b.text()))!
     await pause().trigger('click')
+    expect(wrapper.get('.routing-status').text()).toContain('已暂停')
     mock.send(event({route_key:'request-2',user_id:3,user_label:'Grace'})); await nextTick()
     expect(wrapper.findAll('.routing-row')).toHaveLength(1)
     await pause().trigger('click')

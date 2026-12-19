@@ -17,6 +17,10 @@
             :disabled="locked || pending || dragging || complete"
             :placeholder="t('redeem.redeemCodePlaceholder')"
             :aria-label="t('redeem.redeemCodeLabel')"
+            :aria-invalid="!!invalid"
+            aria-describedby="ticket-help"
+            autocapitalize="none"
+            autocorrect="off"
             @input="
               emit(
                 'update:modelValue',
@@ -61,7 +65,7 @@
         role="button"
         :tabindex="complete ? -1 : 0"
         :aria-label="t('redeem.ticketAccessible')"
-        :aria-disabled="locked || pending || complete"
+        :aria-disabled="locked || pending || complete || invalid"
         aria-describedby="ticket-help"
         @pointerdown="pointerDown"
         @pointermove="pointerMove"
@@ -94,6 +98,14 @@
         )
       }}
     </p>
+    <div v-if="!complete" class="ticket-action">
+      <span>{{ t('redeem.redeemCodeHint') }}</span>
+      <button type="button" class="btn btn-primary" data-testid="redeem-direct"
+        :disabled="locked || pending || dragging || invalid || !modelValue.trim()"
+        @click="requestRedeem">
+        {{ t(pending || locked ? 'redeem.redeeming' : 'redeem.redeemButton') }}
+      </button>
+    </div>
     <button
       v-if="complete"
       type="button"
@@ -349,9 +361,9 @@ defineExpose({ accept, rollback, reset })
 .ticket-scene {
   --paper: theme('colors.canvas.50');
   --ink: theme('colors.primary.800');
-  --muted: theme('colors.primary.500');
+  --muted: theme('colors.primary.700');
   --rule: theme('colors.primary.200');
-  padding: 12px 8px 26px;
+  padding: 12px 8px 8px;
   overflow: clip;
   color: var(--ink);
 }
@@ -576,10 +588,19 @@ defineExpose({ accept, rollback, reset })
     monospace;
   margin-top: 4px;
 }
+.ticket-action {
+  display: flex;
+  gap: .75rem;
+  justify-content: space-between;
+  align-items: center;
+  font-size: .8rem;
+  color: var(--muted);
+}
+.ticket-action button { min-height: 44px; min-width: 7.5rem; }
 .ticket-help {
   text-align: center;
   color: var(--muted);
-  font-size: 11px;
+  font-size: .8rem;
   margin: 22px 0 12px;
 }
 @media (max-width: 550px) {

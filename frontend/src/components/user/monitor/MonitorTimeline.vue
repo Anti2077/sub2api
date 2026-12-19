@@ -4,7 +4,7 @@
       class="flex justify-between text-[10px] font-semibold uppercase tracking-widest text-gray-400 mb-2"
     >
       <span>{{ t('monitorCommon.history60pts', { n: length }) }}</span>
-      <span class="tabular-nums">{{ t('monitorCommon.nextUpdateIn', { n: countdownSeconds }) }}</span>
+      <span v-if="countdownSeconds > 0" class="tabular-nums">{{ t('monitorCommon.nextUpdateIn', { n: countdownSeconds }) }}</span>
     </div>
 
     <div
@@ -17,9 +17,9 @@
       <div
         v-for="(bar, idx) in displayBars"
         :key="idx"
-        class="flex-1 min-w-0 rounded-sm"
+        class="monitor-sample flex-1 min-w-0 rounded-sm"
         :class="bar.colorClass"
-        :style="{ height: bar.heightPct + '%' }"
+        :style="{ height: bar.heightPct + '%', animationDelay: `${idx * 8}ms` }"
         :title="bar.title"
       ></div>
     </div>
@@ -113,3 +113,10 @@ const displayBars = computed<Bar[]>(() => {
   return bars
 })
 </script>
+
+<style scoped>
+@media (prefers-reduced-motion: no-preference) {
+  .monitor-sample { transform-origin: bottom; animation: sample-in .34s var(--ease-tide) backwards; }
+  @keyframes sample-in { from { transform: scaleY(.15); opacity: .35; } }
+}
+</style>

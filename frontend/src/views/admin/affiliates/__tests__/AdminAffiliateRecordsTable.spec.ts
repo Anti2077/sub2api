@@ -59,6 +59,7 @@ function mountTable(type: 'invites' | 'rebates' | 'transfers') {
     global: {
       stubs: {
         AppLayout: { template: '<main><slot /></main>' },
+        RouterLink: true,
         TablePageLayout: TablePageLayoutStub,
         DataTable: DataTableStub,
         Pagination: true,
@@ -79,6 +80,26 @@ describe('AdminAffiliateRecordsTable', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
+  })
+
+  it('rejects reversed dates but permits same-day queries and retries with the same filters', async () => {
+    listInviteRecords.mockResolvedValue(page([]))
+    const wrapper = mountTable('invites')
+    await flushPromises()
+    const [start, end] = wrapper.findAll('input[type=date]')
+    await start.setValue('2026-12-18')
+    await flushPromises()
+    listInviteRecords.mockClear()
+    await end.setValue('2026-12-17')
+    expect(wrapper.get('[role=alert]').text()).toContain('invalidDates')
+    expect(listInviteRecords).not.toHaveBeenCalled()
+    listInviteRecords.mockRejectedValueOnce(new Error('offline'))
+    await end.setValue('2026-12-18')
+    await flushPromises()
+    await wrapper.get('[role=alert] button').trigger('click')
+    await flushPromises()
+    expect(listInviteRecords).toHaveBeenLastCalledWith(expect.objectContaining({ start_at: '2026-12-18', end_at: '2026-12-18' }))
+    expect(wrapper.find('[role=alert]').exists()).toBe(false)
   })
 
   it('renders non-order rebate accruals with empty order fields', async () => {

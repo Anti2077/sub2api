@@ -282,13 +282,13 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'leaderboard.description'
     }
   },
-  { path: '/cards', name:'Cards', component:()=>import('@/views/user/CardsView.vue'),meta:{requiresAuth:true,requiresAdmin:false,titleKey:'rewards.cards'} },
-  { path: '/farm', name:'Farm', component:()=>import('@/views/user/FarmView.vue'),meta:{requiresAuth:true,requiresAdmin:false,titleKey:'rewards.farm'} },
+  { path: '/cards', name:'Cards', component:()=>import('@/views/user/CardsView.vue'),meta:{requiresAuth:true,requiresAdmin:false,titleKey:'rewards.hub'} },
+  { path: '/farm', redirect: '/cards' },
   { path: '/daily-lottery', redirect: '/incentives#lottery' },
-  { path: '/incentives', name: 'Incentives', component: () => import('@/views/user/IncentivesView.vue'), meta: { requiresAuth: true, requiresAdmin: false, titleKey: 'incentives.title' } },
+  { path: '/incentives', name: 'Incentives', component: () => import('@/views/user/IncentivesView.vue'), meta: { requiresAuth: true, requiresAdmin: false, titleKey: 'rewards.hub' } },
   {
     path: '/redeem',
-    redirect: to => ({path:'/cards',query:{...to.query,tab:'redeem'}}),
+    component: () => import('@/views/user/RedeemView.vue'),
     name: 'Redeem',
     meta: {
       requiresAuth: true,
@@ -684,7 +684,7 @@ const routes: RouteRecordRaw[] = [
     }
   },
   { path:'/admin/reward-cards',name:'AdminRewardCards',component:()=>import('@/views/admin/RewardsView.vue'),meta:{requiresAuth:true,requiresAdmin:true,titleKey:'rewards.admin'} },
-  { path:'/admin/farm',name:'AdminFarm',component:()=>import('@/views/admin/RewardsView.vue'),meta:{requiresAuth:true,requiresAdmin:true,titleKey:'rewards.farmAdmin'} },
+  { path: '/admin/farm', redirect: '/admin/reward-cards' },
   { path: '/admin/daily-lottery', redirect: '/admin/incentives' },
   { path: '/admin/incentives', name: 'AdminIncentives', component: () => import('@/views/admin/IncentivesView.vue'), meta: { requiresAuth: true, requiresAdmin: true, titleKey: 'incentives.settings' } },
   {
@@ -1034,7 +1034,13 @@ router.beforeEach(async (to, _from, next) => {
   // 公共设置可能尚未加载（App.vue 的 onMounted 异步拉取晚于首次导航，且纯静态部署
   // 无 __APP_CONFIG__ 注入）。此时 cachedPublicSettings 为空会把 payment/risk_control
   // 误判为“未启用”而错误拦截，故这里先确保设置加载完成。
-  if ((to.meta.requiresPayment || to.meta.requiresRiskControl || to.meta.requiresSubscription) && !appStore.publicSettingsLoaded) {
+  const legacyRedeem = to.path === '/redeem' || (to.path === '/cards' && to.query?.tab === 'redeem')
+  const purchaseRedeem = to.path === '/purchase' && to.query?.tab === 'redeem'
+  if (authStore.isSimpleMode && (legacyRedeem || purchaseRedeem)) {
+    next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
+    return
+  }
+  if ((legacyRedeem || to.meta.requiresPayment || to.meta.requiresRiskControl || to.meta.requiresSubscription) && !appStore.publicSettingsLoaded) {
     try {
       await appStore.fetchPublicSettings()
     } catch (error) {
@@ -1042,12 +1048,21 @@ router.beforeEach(async (to, _from, next) => {
     }
   }
 
+  const paymentDisabled = appStore.publicSettingsLoaded && appStore.cachedPublicSettings?.payment_enabled === false
+  if (legacyRedeem && !paymentDisabled) {
+    next({ path: '/purchase', query: { tab: 'redeem' }, replace: true })
+    return
+  }
+  if (paymentDisabled && (purchaseRedeem || (legacyRedeem && to.path !== '/redeem'))) {
+    next({ path: '/redeem', replace: true })
+    return
+  }
+
   // Only an explicit value from successfully loaded settings can disable a route.
   // A transient settings failure is unknown state, not a confirmed feature toggle.
   if (
     to.meta.requiresPayment &&
-    appStore.publicSettingsLoaded &&
-    appStore.cachedPublicSettings?.payment_enabled === false
+    paymentDisabled
   ) {
     next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
     return

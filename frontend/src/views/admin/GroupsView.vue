@@ -1,120 +1,118 @@
 <template>
   <AppLayout>
-    <TablePageLayout>
-      <template #filters>
-        <div
-          class="flex flex-col justify-between gap-4 lg:flex-row lg:items-start"
+    <AdminListLayout :title="t('nav.groups')" :total="pagination.total" :loading="loading || pendingSearch"
+      :failed="listFailed" :fields="[searchQuery, ...Object.values(filters)]" @reset="resetFilters" @retry="loadGroups">
+      <template #tools>
+        <button
+          @click="loadGroups"
+          :disabled="loading"
+          class="btn btn-secondary"
+          :title="t('common.refresh')" :aria-label="t('common.refresh')"
         >
-          <!-- Left: fuzzy search + filters (can wrap to multiple lines) -->
-          <div class="flex flex-1 flex-wrap items-center gap-3">
-            <div class="relative w-full sm:w-64">
-              <Icon
-                name="search"
-                size="md"
-                class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
-              />
-              <input
-                v-model="searchQuery"
-                type="text"
-                :placeholder="t('admin.groups.searchGroups')"
-                class="input pl-10"
-                @input="handleSearch"
-              />
-            </div>
-            <Select
-              v-model="filters.platform"
-              :options="platformFilterOptions"
-              :placeholder="t('admin.groups.allPlatforms')"
-              class="w-44"
-              @change="loadGroups"
-            />
-            <Select
-              v-model="filters.status"
-              :options="statusOptions"
-              :placeholder="t('admin.groups.allStatus')"
-              class="w-40"
-              @change="loadGroups"
-            />
-            <Select
-              v-if="!authStore.isSimpleMode"
-              v-model="filters.is_exclusive"
-              :options="exclusiveOptions"
-              :placeholder="t('admin.groups.allGroups')"
-              class="w-44"
-              @change="loadGroups"
-            />
-          </div>
-
-          <!-- Right: actions -->
+          <Icon
+            name="refresh"
+            size="md"
+            :class="loading ? 'animate-spin' : ''"
+          />
+        </button>
+        <div class="relative" ref="columnDropdownRef" @keydown.esc.stop="showColumnDropdown = false; columnToggle?.focus()">
+          <button
+            ref="columnToggle" :aria-expanded="showColumnDropdown"
+            @click="showColumnDropdown = !showColumnDropdown"
+            class="btn btn-secondary"
+            :title="t('admin.groups.columnSettings')"
+          >
+            <Icon name="grid" size="md" class="mr-2" />
+            <span class="hidden md:inline">{{
+              t("admin.groups.columnSettings")
+            }}</span>
+          </button>
           <div
-            class="flex w-full flex-shrink-0 flex-wrap items-center justify-end gap-3 lg:w-auto"
+            v-if="showColumnDropdown"
+            class="absolute right-0 top-full z-50 mt-1 max-h-80 w-48 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800"
           >
             <button
-              @click="loadGroups"
-              :disabled="loading"
-              class="btn btn-secondary"
-              :title="t('common.refresh')"
+              v-for="col in toggleableColumns"
+              :key="col.key"
+              :aria-pressed="isColumnVisible(col.key)" @click="toggleColumn(col.key)"
+              class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
             >
+              <span>{{ col.label }}</span>
               <Icon
-                name="refresh"
-                size="md"
-                :class="loading ? 'animate-spin' : ''"
+                v-if="isColumnVisible(col.key)"
+                name="check"
+                size="sm"
+                class="text-primary-500"
+                :stroke-width="2"
               />
             </button>
-            <div class="relative" ref="columnDropdownRef">
-              <button
-                @click="showColumnDropdown = !showColumnDropdown"
-                class="btn btn-secondary"
-                :title="t('admin.groups.columnSettings')"
-              >
-                <Icon name="grid" size="md" class="mr-2" />
-                <span class="hidden md:inline">{{
-                  t("admin.groups.columnSettings")
-                }}</span>
-              </button>
-              <div
-                v-if="showColumnDropdown"
-                class="absolute right-0 top-full z-50 mt-1 max-h-80 w-48 overflow-y-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-dark-600 dark:bg-dark-800"
-              >
-                <button
-                  v-for="col in toggleableColumns"
-                  :key="col.key"
-                  @click="toggleColumn(col.key)"
-                  class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-700"
-                >
-                  <span>{{ col.label }}</span>
-                  <Icon
-                    v-if="isColumnVisible(col.key)"
-                    name="check"
-                    size="sm"
-                    class="text-primary-500"
-                    :stroke-width="2"
-                  />
-                </button>
-              </div>
-            </div>
-            <button
-              v-if="!authStore.isSimpleMode"
-              @click="openSortModal"
-              class="btn btn-secondary"
-              :title="t('admin.groups.sortOrder')"
-            >
-              <Icon name="arrowsUpDown" size="md" class="mr-2" />
-              {{ t("admin.groups.sortOrder") }}
-            </button>
-            <button
-              @click="openCreateModal"
-              class="btn btn-primary"
-              data-tour="groups-create-btn"
-            >
-              <Icon name="plus" size="md" class="mr-2" />
-              {{ t("admin.groups.createGroup") }}
-            </button>
           </div>
+        </div>
+        <button
+          v-if="!authStore.isSimpleMode"
+          @click="openSortModal"
+          class="btn btn-secondary"
+          :title="t('admin.groups.sortOrder')"
+        >
+          <Icon name="arrowsUpDown" size="md" class="mr-2" />
+          {{ t("admin.groups.sortOrder") }}
+        </button>
+        <button
+          @click="openCreateModal"
+          class="btn btn-primary"
+          data-tour="groups-create-btn"
+        >
+          <Icon name="plus" size="md" class="mr-2" />
+          {{ t("admin.groups.createGroup") }}
+        </button>
+      </template>
+      <template #filters>
+        <div class="admin-fields">
+          <div class="relative w-full sm:w-64">
+            <Icon
+              name="search"
+              size="md"
+              class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
+            />
+            <input
+              v-model="searchQuery"
+              :aria-label="t('admin.groups.searchGroups')"
+              type="text"
+              :placeholder="t('admin.groups.searchGroups')"
+              class="input pl-10"
+              @input="handleSearch"
+            />
+          </div>
+          <Select
+            v-model="filters.platform"
+            :options="platformFilterOptions"
+            :placeholder="t('admin.groups.allPlatforms')"
+            :aria-label="t('admin.groups.allPlatforms')"
+            class="w-44"
+            @change="applyFilters"
+          />
+          <Select
+            v-model="filters.status"
+            :options="statusOptions"
+            :placeholder="t('admin.groups.allStatus')"
+            :aria-label="t('admin.groups.allStatus')"
+            class="w-40"
+            @change="applyFilters"
+          />
+          <Select
+            v-if="!authStore.isSimpleMode"
+            v-model="filters.is_exclusive"
+            :options="exclusiveOptions"
+            :placeholder="t('admin.groups.allGroups')"
+            :aria-label="t('admin.groups.allGroups')"
+            class="w-44"
+            @change="applyFilters"
+          />
         </div>
       </template>
 
       <template #table>
+        <div class="contents" :inert="loading || listFailed || pendingSearch || mutationBusy">
         <DataTable
           :columns="columns"
           :data="groups"
@@ -264,9 +262,10 @@
           </template>
 
           <template #cell-rate_multiplier="{ value }">
-            <span class="text-sm text-gray-700 dark:text-gray-300"
-              >{{ value }}x</span
-            >
+            <div class="flex flex-col items-start gap-0.5">
+              <strong class="tide-number text-base text-[var(--link)]">{{ value == null ? '—' : `${value}×` }}</strong>
+              <span class="text-xs text-[var(--muted)]">{{ t('admin.workbench.defaultRate') }}</span>
+            </div>
           </template>
 
           <template #cell-is_exclusive="{ value }">
@@ -390,72 +389,77 @@
                 <Icon name="edit" size="sm" />
                 <span class="text-xs">{{ t("common.edit") }}</span>
               </button>
-              <button
-                v-if="!authStore.isSimpleMode"
-                data-testid="group-duplicate"
-                :title="
-                  duplicatingGroupIds.has(row.id)
-                    ? t('admin.groups.duplicating')
-                    : t('admin.groups.duplicate')
-                "
-                :disabled="duplicatingGroupIds.has(row.id)"
-                @click="handleDuplicate(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-700 transition-colors hover:bg-gray-100 hover:text-primary-700 disabled:cursor-not-allowed disabled:opacity-50 dark:text-dark-200 dark:hover:bg-dark-700 dark:hover:text-primary-100"
-              >
-                <Icon name="copy" size="sm" />
-                <span class="text-xs">
-                  {{
+              <RowActions :label="`#${row.id} · ${row.name}`">
+                <button
+                  v-if="!authStore.isSimpleMode"
+                  data-testid="group-duplicate"
+                  :title="
                     duplicatingGroupIds.has(row.id)
-                      ? t("admin.groups.duplicating")
-                      : t("admin.groups.duplicate")
-                  }}
-                </span>
-              </button>
-              <button
-                v-if="!authStore.isSimpleMode && row.platform === 'composite'"
-                data-testid="group-composite-routes"
-                @click="handleCompositeRoutes(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-700 transition-colors hover:bg-gray-100 hover:text-cyan-700 dark:text-dark-200 dark:hover:bg-dark-700 dark:hover:text-cyan-100"
-              >
-                <Icon name="swap" size="sm" />
-                <span class="text-xs">{{
-                  t("admin.groups.compositeRoutes.action")
-                }}</span>
-              </button>
-              <button
-                v-if="!authStore.isSimpleMode"
-                data-testid="group-rate-multipliers"
-                @click="handleRateMultipliers(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-700 transition-colors hover:bg-gray-100 hover:text-purple-700 dark:text-dark-200 dark:hover:bg-dark-700 dark:hover:text-purple-100"
-              >
-                <Icon name="dollar" size="sm" />
-                <span class="text-xs">{{
-                  t("admin.groups.rateMultipliers")
-                }}</span>
-              </button>
-              <button
-                v-if="!authStore.isSimpleMode"
-                data-testid="group-rpm-overrides"
-                @click="handleRPMOverrides(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-700 transition-colors hover:bg-gray-100 hover:text-orange-700 dark:text-dark-200 dark:hover:bg-dark-700 dark:hover:text-orange-100"
-              >
-                <Icon name="bolt" size="sm" />
-                <span class="text-xs">{{
-                  t("admin.groups.rpmOverrides")
-                }}</span>
-              </button>
-              <button
-                @click="handleDelete(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-700 transition-colors hover:bg-red-50 hover:text-red-700 dark:text-dark-200 dark:hover:bg-red-900/20 dark:hover:text-red-300"
-              >
-                <Icon name="trash" size="sm" />
-                <span class="text-xs">{{ t("common.delete") }}</span>
-              </button>
+                      ? t('admin.groups.duplicating')
+                      : t('admin.groups.duplicate')
+                  "
+                  :disabled="duplicatingGroupIds.has(row.id)"
+                  @click="handleDuplicate(row)"
+                  class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-700 transition-colors hover:bg-gray-100 hover:text-primary-700 disabled:cursor-not-allowed disabled:opacity-50 dark:text-dark-200 dark:hover:bg-dark-700 dark:hover:text-primary-100"
+                >
+                  <Icon name="copy" size="sm" />
+                  <span class="text-xs">
+                    {{
+                      duplicatingGroupIds.has(row.id)
+                        ? t("admin.groups.duplicating")
+                        : t("admin.groups.duplicate")
+                    }}
+                  </span>
+                </button>
+                <button
+                  v-if="!authStore.isSimpleMode && row.platform === 'composite'"
+                  data-testid="group-composite-routes"
+                  @click="handleCompositeRoutes(row)"
+                  class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-700 transition-colors hover:bg-gray-100 hover:text-cyan-700 dark:text-dark-200 dark:hover:bg-dark-700 dark:hover:text-cyan-100"
+                >
+                  <Icon name="swap" size="sm" />
+                  <span class="text-xs">{{
+                    t("admin.groups.compositeRoutes.action")
+                  }}</span>
+                </button>
+                <button
+                  v-if="!authStore.isSimpleMode"
+                  data-testid="group-rate-multipliers"
+                  @click="handleRateMultipliers(row)"
+                  class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-700 transition-colors hover:bg-gray-100 hover:text-purple-700 dark:text-dark-200 dark:hover:bg-dark-700 dark:hover:text-purple-100"
+                >
+                  <Icon name="dollar" size="sm" />
+                  <span class="text-xs">{{
+                    t("admin.groups.rateMultipliers")
+                  }}</span>
+                </button>
+                <button
+                  v-if="!authStore.isSimpleMode"
+                  data-testid="group-rpm-overrides"
+                  @click="handleRPMOverrides(row)"
+                  class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-700 transition-colors hover:bg-gray-100 hover:text-orange-700 dark:text-dark-200 dark:hover:bg-dark-700 dark:hover:text-orange-100"
+                >
+                  <Icon name="bolt" size="sm" />
+                  <span class="text-xs">{{
+                    t("admin.groups.rpmOverrides")
+                  }}</span>
+                </button>
+                <button
+                  data-danger @click="handleDelete(row)"
+                  class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-700 transition-colors hover:bg-red-50 hover:text-red-700 dark:text-dark-200 dark:hover:bg-red-900/20 dark:hover:text-red-300"
+                >
+                  <Icon name="trash" size="sm" />
+                  <span class="text-xs">{{ t("common.delete") }}</span>
+                </button>
+              </RowActions>
             </div>
           </template>
 
           <template #empty>
-            <EmptyState
+            <button v-if="!listFailed && hasFilters" type="button" class="btn btn-secondary" @click="resetFilters">
+              {{ t('admin.workbench.noResults') }} · {{ t('admin.workbench.reset') }}
+            </button>
+            <EmptyState v-else-if="!listFailed"
               :title="t('admin.groups.noGroupsYet')"
               :description="t('admin.groups.createFirstGroup')"
               :action-text="t('admin.groups.createGroup')"
@@ -463,6 +467,7 @@
             />
           </template>
         </DataTable>
+        </div>
       </template>
 
       <template #pagination>
@@ -475,7 +480,7 @@
           @update:pageSize="handlePageSizeChange"
         />
       </template>
-    </TablePageLayout>
+    </AdminListLayout>
 
     <!-- Create Group Modal -->
     <BaseDialog
@@ -3682,7 +3687,7 @@
 
     <!-- Delete Confirmation Dialog -->
     <ConfirmDialog
-      :show="showDeleteDialog"
+      :show="showDeleteDialog" :busy="mutationBusy"
       :title="t('admin.groups.deleteGroup')"
       :message="deleteConfirmMessage"
       :confirm-text="t('common.delete')"
@@ -3690,7 +3695,9 @@
       :danger="true"
       @confirm="confirmDelete"
       @cancel="showDeleteDialog = false"
-    />
+    >
+      <p class="text-sm font-semibold">#{{ deletingGroup?.id }} · {{ deletingGroup?.name }}</p>
+    </ConfirmDialog>
 
     <ConfirmDialog
       :show="showUnsupportedLiveConfirm"
@@ -4222,7 +4229,8 @@ import {
 } from "@/constants/platforms";
 import type { Column } from "@/components/common/types";
 import AppLayout from "@/components/layout/AppLayout.vue";
-import TablePageLayout from "@/components/layout/TablePageLayout.vue";
+import RowActions from '@/components/admin/RowActions.vue'
+import AdminListLayout from "@/components/admin/AdminListLayout.vue";
 import DataTable from "@/components/common/DataTable.vue";
 import Pagination from "@/components/common/Pagination.vue";
 import Toggle from "@/components/common/Toggle.vue";
@@ -4720,6 +4728,10 @@ const copyAccountsGroupOptionsForEdit = computed(() => {
 });
 
 const groups = ref<AdminGroup[]>([]);
+const listFailed = ref(false)
+const columnToggle = ref<HTMLButtonElement>()
+const mutationBusy = ref(false)
+const pendingSearch = ref(false)
 const loading = ref(false);
 type GroupUsageSummary = {
   today_cost: number;
@@ -5553,7 +5565,20 @@ const cancelUnsupportedLive = () => {
   pendingLiveForm.value = null;
 };
 
+const hasFilters = computed(() => Boolean(searchQuery.value || Object.values(filters).some(Boolean)))
+function resetFilters() {
+  searchQuery.value = ''
+  Object.assign(filters, { platform: "", status: "", is_exclusive: "" })
+  applyFilters()
+}
+function applyFilters() {
+  pagination.page = 1
+  void loadGroups()
+}
+
 const loadGroups = async () => {
+  clearTimeout(searchTimeout)
+  pendingSearch.value = false
   if (abortController) {
     abortController.abort();
   }
@@ -5578,6 +5603,7 @@ const loadGroups = async () => {
       { signal },
     );
     if (signal.aborted) return;
+    listFailed.value = false
     groups.value = response.items;
     pagination.total = response.total;
     pagination.pages = response.pages;
@@ -5597,6 +5623,7 @@ const loadGroups = async () => {
     ) {
       return;
     }
+    listFailed.value = true
     appStore.showError(t("admin.groups.failedToLoad"));
     console.error("Error loading groups:", error);
   } finally {
@@ -5691,6 +5718,8 @@ const loadCapacitySummary = async () => {
 
 let searchTimeout: ReturnType<typeof setTimeout>;
 const handleSearch = () => {
+  pendingSearch.value = true
+  abortController?.abort()
   clearTimeout(searchTimeout);
   searchTimeout = setTimeout(() => {
     pagination.page = 1;
@@ -6637,19 +6666,22 @@ const handleDelete = (group: AdminGroup) => {
 };
 
 const confirmDelete = async () => {
-  if (!deletingGroup.value) return;
-
+  if (!deletingGroup.value || !showDeleteDialog.value || mutationBusy.value) return
+  mutationBusy.value = true
   try {
     await adminAPI.groups.delete(deletingGroup.value.id);
     appStore.showSuccess(t("admin.groups.groupDeleted"));
     showDeleteDialog.value = false;
     deletingGroup.value = null;
-    loadGroups();
+    if (groups.value.length === 1 && pagination.page > 1) pagination.page--;
+    await loadGroups();
   } catch (error: any) {
     appStore.showError(
       error.response?.data?.detail || t("admin.groups.failedToDelete"),
     );
     console.error("Error deleting group:", error);
+  } finally {
+    mutationBusy.value = false
   }
 };
 
@@ -6883,6 +6915,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  clearTimeout(searchTimeout);
+  abortController?.abort();
   document.removeEventListener("click", handleClickOutside);
   accountSearchRunner.clearAll();
   clearAllAccountSearchState();

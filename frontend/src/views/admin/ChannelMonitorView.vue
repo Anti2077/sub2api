@@ -49,22 +49,45 @@
 
       <MonitorSettingsPanel v-if="adminMonitorTab === 'v2'" />
 
-      <TablePageLayout v-else>
+      <AdminListLayout v-else :title="t('admin.channelMonitor.title')" :total="pagination.total" :failed="failed"
+        :loading="loading || searching" :fields="[searchQuery.trim(), providerFilter, enabledFilter, issuesOnly || null]"
+        @retry="reload" @reset="clearFilters">
+      <template #tools>
+        <button class="btn btn-secondary gap-1" type="button" :disabled="loading" @click="reload">
+          <Icon name="refresh" size="sm" :class="{ 'motion-safe:animate-spin': loading }" />{{ t('common.refresh') }}
+        </button>
+        <button class="btn btn-secondary" type="button" @click="showTemplateManager = true">{{ t('admin.channelMonitor.template.manageButton') }}</button>
+        <button class="btn btn-primary gap-1" type="button" @click="openCreateDialog"><Icon name="plus" size="sm" />{{ t('admin.channelMonitor.createButton') }}</button>
+      </template>
+      <template #scope>
+        <div class="flex flex-wrap items-center gap-3 px-4 pb-3 text-xs text-[var(--muted)]">
+          <button type="button" data-testid="monitor-issues" class="btn btn-sm gap-2" :class="issuesOnly ? 'btn-primary' : 'btn-secondary'"
+            :aria-pressed="issuesOnly" :disabled="loading || failed || searching" @click="issuesOnly = !issuesOnly">
+            <Icon name="exclamationTriangle" size="sm" />{{ issuesOnly ? t('admin.workbench.focusIssues') : t('admin.workbench.attention', { count: issues.length }) }}
+          </button>
+          <label v-if="isV1Mode" class="inline-flex cursor-pointer items-center gap-2">
+            <input v-model="autoRead" type="checkbox" data-testid="auto-read" />{{ t('admin.workbench.autoRead') }}
+          </label>
+          <span v-if="autoRead">{{ t('admin.workbench.readOnly') }}</span>
+          <span v-if="updatedAt" :key="updatedAt" class="tide-enter tide-number ms-auto inline-flex items-center gap-2">
+            <span aria-hidden="true" class="size-2 rounded-full" :class="failed ? 'bg-amber-500' : 'bg-teal-500'" />{{ t('admin.workbench.synced', { time: updatedAt }) }}
+          </span>
+        </div>
+      </template>
       <template #filters>
         <MonitorFiltersBar
           v-model:search="searchQuery"
           v-model:provider="providerFilter"
           v-model:enabled="enabledFilter"
           :loading="loading"
-          @reload="reload"
-          @create="openCreateDialog"
-          @manage-templates="showTemplateManager = true"
+          @reload="applyFilters"
           @search-input="handleSearch"
         />
       </template>
 
       <template #table>
-        <DataTable :columns="columns" :data="monitors" :loading="loading">
+        <div class="contents" :inert="failed || searching || loading || changing">
+        <DataTable :columns="columns" :data="issuesOnly ? issues : monitors" :loading="loading && !monitors.length">
           <template #cell-name="{ row, value }">
             <div class="flex items-center gap-1.5">
               <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
@@ -86,6 +109,8 @@
 
           <template #cell-primary_model="{ row }">
             <MonitorPrimaryModelCell :row="row" />
+            <RouterLink v-if="row.primary_model && row.check_mode !== 'quota'" class="mt-1 inline-flex text-xs font-medium text-[var(--link)] hover:underline"
+              :to="{ path: '/admin/usage', query: { tab: 'errors', model: row.primary_model } }">{{ t('admin.workbench.inspect') }}</RouterLink>
           </template>
 
           <template #cell-availability_7d="{ row }">
@@ -97,7 +122,7 @@
           </template>
 
           <template #cell-enabled="{ row }">
-            <Toggle :modelValue="row.enabled" @update:modelValue="toggleEnabled(row)" />
+            <Toggle :modelValue="row.enabled" :aria-label="`${row.name} · ${t('admin.channelMonitor.columns.enabled')}`" @update:modelValue="ask(row, 'toggle')" />
           </template>
 
           <template #cell-actions="{ row }">
@@ -105,7 +130,8 @@
               :row="row"
               :running="runningId === row.id"
               :duplicating="duplicatingIds.has(row.id)"
-              @run="handleRunNow"
+              :can-run="isV1Mode" :run-blocked="runningId !== null"
+              @run="ask($event, 'run')"
               @duplicate="handleDuplicate"
               @edit="openEditDialog"
               @delete="handleDelete"
@@ -113,7 +139,9 @@
           </template>
 
           <template #empty>
-            <EmptyState
+            <EmptyState v-if="issuesOnly || searchQuery || providerFilter || enabledFilter" :title="t('admin.workbench.noResults')"
+              :action-text="t('admin.workbench.reset')" @action="clearFilters" />
+            <EmptyState v-else
               :title="t('admin.channelMonitor.noMonitorsYet')"
               :description="t('admin.channelMonitor.createFirstMonitor')"
               :action-text="t('admin.channelMonitor.createButton')"
@@ -121,6 +149,7 @@
             />
           </template>
         </DataTable>
+        </div>
       </template>
 
       <template #pagination>
@@ -133,7 +162,7 @@
           @update:pageSize="onPageSizeChange"
         />
       </template>
-      </TablePageLayout>
+      </AdminListLayout>
     </div>
 
     <MonitorFormDialog
@@ -155,7 +184,11 @@
       @close="showRunResult = false"
     />
 
+    <ConfirmDialog :show="!!pending" :title="pendingLabel" :confirm-text="pendingLabel" :busy="changing" :danger="true"
+      :message="t(pending?.action === 'run' ? 'admin.workbench.probeCheck' : 'admin.workbench.toggleCheck', { name: `#${pending?.row.id} · ${pending?.row.name}` })"
+      @confirm="confirmChange" @cancel="pending = null" />
     <ConfirmDialog
+      :busy="changing"
       :show="showDeleteDialog"
       :title="t('common.delete')"
       :message="deleteConfirmMessage"
@@ -182,7 +215,7 @@ import type {
 } from '@/api/admin/channelMonitor'
 import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import AdminListLayout from '@/components/admin/AdminListLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
@@ -216,6 +249,16 @@ const {
 
 const monitors = ref<ChannelMonitor[]>([])
 const loading = ref(false)
+const searching = ref(false)
+const failed = ref(false)
+const autoRead = ref(false)
+const updatedAt = ref('')
+const issuesOnly = ref(false)
+const issues = computed(() => monitors.value.filter(row => row.api_key_decrypt_failed || (row.enabled &&
+  ([row.primary_status, ...(row.extra_models_status ?? []).map(item => item.status)].some(status => status && status !== 'operational')))))
+const changing = ref(false)
+const pending = ref<{ row: ChannelMonitor; action: 'run' | 'toggle' } | null>(null)
+const pendingLabel = computed(() => pending.value?.action === 'run' ? t('admin.channelMonitor.runNow') : t(pending.value?.row.enabled ? 'admin.workbench.stopChecks' : 'admin.workbench.startChecks'))
 const runningId = ref<number | null>(null)
 const searchQuery = ref('')
 const providerFilter = ref<Provider | ''>('')
@@ -245,11 +288,13 @@ const columns = computed<Column[]>(() => [
 ])
 
 const deleteConfirmMessage = computed(() => {
-  const name = deleting.value?.name || ''
+  const name = `#${deleting.value?.id} · ${deleting.value?.name}`
   return t('admin.channelMonitor.deleteConfirm', { name })
 })
 
 async function reload() {
+  if (searchTimeout) clearTimeout(searchTimeout)
+  searching.value = false
   if (abortController) abortController.abort()
   const ctrl = new AbortController()
   abortController = ctrl
@@ -266,11 +311,14 @@ async function reload() {
 
     const res = await adminAPI.channelMonitor.list(params, { signal: ctrl.signal })
     if (ctrl.signal.aborted || abortController !== ctrl) return
+    failed.value = false
+    updatedAt.value = new Date().toLocaleTimeString()
     monitors.value = res.items || []
     pagination.total = res.total
   } catch (err: unknown) {
-    const e = err as { name?: string; code?: string }
-    if (e?.name === 'AbortError' || e?.code === 'ERR_CANCELED') return
+    if (ctrl.signal.aborted || abortController !== ctrl) return
+    failed.value = true
+    autoRead.value = false
     appStore.showError(extractApiErrorMessage(err, t('admin.channelMonitor.loadError')))
   } finally {
     if (abortController === ctrl) {
@@ -280,12 +328,22 @@ async function reload() {
   }
 }
 
+function clearFilters() {
+  providerFilter.value = ''
+  searchQuery.value = ''
+  enabledFilter.value = ''
+  applyFilters()
+}
+function applyFilters() {
+  issuesOnly.value = false
+  pagination.page = 1
+  void reload()
+}
 function handleSearch() {
+  abortController?.abort()
+  searching.value = true
   if (searchTimeout) clearTimeout(searchTimeout)
-  searchTimeout = setTimeout(() => {
-    pagination.page = 1
-    reload()
-  }, 300)
+  searchTimeout = setTimeout(applyFilters, 300)
 }
 
 function onPageChange(page: number) {
@@ -314,13 +372,29 @@ function closeDialog() {
   editing.value = null
 }
 
-async function toggleEnabled(row: ChannelMonitor) {
-  const next = !row.enabled
+function ask(row: ChannelMonitor, action: 'run' | 'toggle') {
+  if (changing.value || loading.value || failed.value || searching.value || pending.value) return
+  if (action === 'run' && (!isV1Mode.value || runningId.value !== null)) return
+  if (action === 'run' && row.check_mode === 'quota') return void handleRunNow(row)
+  pending.value = { row, action }
+}
+async function confirmChange() {
+  if (!pending.value || changing.value) return
+  const { row, action } = pending.value
+  changing.value = true
   try {
-    await adminAPI.channelMonitor.update(row.id, { enabled: next })
-    row.enabled = next
+    if (action === 'run') await handleRunNow(row)
+    else {
+      await adminAPI.channelMonitor.update(row.id, { enabled: !row.enabled })
+      if (enabledFilter.value && monitors.value.length === 1 && pagination.page > 1) pagination.page--
+      await reload()
+    }
   } catch (err: unknown) {
     appStore.showError(extractApiErrorMessage(err, t('common.error')))
+    await reload()
+  } finally {
+    pending.value = null
+    changing.value = false
   }
 }
 
@@ -370,20 +444,39 @@ function handleDelete(row: ChannelMonitor) {
 }
 
 async function confirmDelete() {
-  if (!deleting.value) return
+  if (!deleting.value || changing.value) return
+  changing.value = true
   try {
     await adminAPI.channelMonitor.del(deleting.value.id)
     appStore.showSuccess(t('admin.channelMonitor.deleteSuccess'))
     showDeleteDialog.value = false
     deleting.value = null
-    reload()
+    if (monitors.value.length === 1 && pagination.page > 1) pagination.page--
+    await reload()
   } catch (err: unknown) {
     appStore.showError(extractApiErrorMessage(err, t('common.error')))
+  } finally {
+    changing.value = false
   }
 }
 
+watch(autoRead, (enabled, _, cleanup) => {
+  if (!enabled) return
+  const timer = window.setInterval(() => {
+    if (document.hidden || !isV1Mode.value || adminMonitorTab.value !== 'legacy' || loading.value || searching.value || changing.value ||
+      runningId.value !== null || duplicatingIds.size || pending.value || showDeleteDialog.value || showRunResult.value ||
+      showDialog.value || showTemplateManager.value || document.querySelector('.row-actions button:focus')) return
+    void reload()
+  }, 30000)
+  cleanup(() => window.clearInterval(timer))
+})
 watch(adminMonitorTab, (tab) => {
-  if (tab === 'legacy' && monitors.value.length === 0) void reload()
+  if (tab === 'legacy') void reload()
+  else {
+    autoRead.value = false
+    abortController?.abort()
+    if (searchTimeout) clearTimeout(searchTimeout)
+  }
 })
 onMounted(() => {
   if (adminMonitorTab.value === 'legacy') void reload()

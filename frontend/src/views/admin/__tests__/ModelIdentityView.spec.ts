@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import ModelIdentityView from '../ModelIdentityView.vue'
 import IdentityRecentRuns from '@/components/admin/account/IdentityRecentRuns.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
 import type { IdentityRun } from '@/api/admin/modelIdentity'
 
@@ -227,6 +228,12 @@ describe('model identity account matrix', () => {
     expect(second.text()).toContain('admin.modelIdentity.matched')
     expect(second.findComponent(IdentityRecentRuns).props('runs').map((run: IdentityRun) => run.id)).toEqual([200])
     await second.findAll('button').find(button => button.text() === 'admin.modelIdentity.manualTrigger')!.trigger('click'); await flushPromises()
+    expect(mocks.run).not.toHaveBeenCalled()
+    const review = w.findAllComponents(ConfirmDialog).find(dialog => dialog.props('show'))!
+    review.vm.$emit('cancel'); await flushPromises()
+    expect(mocks.run).not.toHaveBeenCalled()
+    await second.findAll('button').find(button => button.text() === 'admin.modelIdentity.manualTrigger')!.trigger('click')
+    review.vm.$emit('confirm'); await flushPromises()
     expect(mocks.run).toHaveBeenCalledWith(2)
   })
   it('opens history for the selected plan and edits only that plan on the same form', async () => {
@@ -309,6 +316,9 @@ describe('model identity account matrix', () => {
     const w = open(); await flushPromises(); const row = w.get('article[data-plan-id="1"]')
     expect(row.text()).toContain('admin.modelIdentity.request_error')
     await row.findAll('button').find(button => button.text() === 'admin.modelIdentity.manualTrigger')!.trigger('click'); await flushPromises()
+    expect(mocks.run).not.toHaveBeenCalled()
+    w.findAllComponents(ConfirmDialog).find(dialog => dialog.props('show'))!.vm.$emit('confirm')
+    await flushPromises()
     expect(mocks.run).toHaveBeenCalledWith(1)
   })
 })

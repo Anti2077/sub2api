@@ -32,17 +32,28 @@
         <div class="grid min-w-0 flex-1 gap-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] md:items-center">
           <div class="min-w-0"><h3 class="break-words font-semibold">{{ v.name }}</h3><p class="mt-1 text-xs text-gray-500 dark:text-gray-400">#{{ v.id }} · v{{ v.version }} · {{ t(`rewards.${v.kind}`) }}</p><span class="mt-2 inline-flex rounded-full px-2 py-1 text-xs" :class="v.published ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200' : 'bg-gray-100 text-gray-700 dark:bg-dark-700 dark:text-gray-300'">{{ t(v.published?'rewards.published':'rewards.draft') }}</span></div>
           <div class="min-w-0 text-sm"><p class="break-all">{{ v.kind==='group_rate' ? `${v.rate}× · ${v.hours}h` : templateModels(v).join(', ') }}</p><p class="mt-1 text-gray-500 dark:text-gray-400">{{ v.kind==='model_tokens' ? `${v.tokens.toLocaleString()} Token · ${v.hours}h` : v.kind==='model_day' ? t('rewards.freeText')+` · ${v.hours}h` : '' }}</p><p class="mt-1 break-words text-xs text-gray-500 dark:text-gray-400">{{ groupNames(v) }}</p></div>
-          <div class="flex flex-wrap gap-2"><button class="btn btn-secondary min-h-11" :disabled="locked" @click="emit('edit', v)">{{ t('rewards.edit') }}</button><button class="btn btn-secondary min-h-11" :disabled="locked" @click="duplicate(v)">{{ t('rewards.duplicateTemplate') }}</button></div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" class="btn btn-secondary btn-sm" :disabled="locked" @click="emit('edit', v)">{{ t('rewards.edit') }}</button>
+            <RowActions :label="`#${v.id} · ${v.name}`">
+              <button type="button" class="btn" :disabled="locked" @click="duplicate(v)">{{ t('rewards.duplicateTemplate') }}</button>
+              <button type="button" class="btn" :disabled="locked" @click="singleId = v.id; pending = !v.published">{{ t(v.published ? 'admin.workbench.unpublishTemplate' : 'admin.workbench.publishTemplate') }}</button>
+            </RowActions>
+          </div>
         </div>
       </article>
     </div>
     <div class="flex flex-wrap items-center justify-between gap-3 text-sm">
       <span>{{ t('rewards.templatePage', { count: filtered.length, page, pages }) }}</span><label class="flex items-center gap-2">{{ t('rewards.managePageSize') }}<select v-model.number="pageSize" class="input w-20" :disabled="locked" :aria-label="t('rewards.managePageSize')"><option v-for="size in [12,24,48]" :key="size" :value="size">{{ size }}</option></select></label><div class="flex gap-2"><button class="btn btn-secondary min-h-11" :disabled="locked || page===1" @click="page--">{{ t('rewards.previousPage') }}</button><button class="btn btn-secondary min-h-11" :disabled="locked || page===pages" @click="page++">{{ t('rewards.nextPage') }}</button></div>
     </div>
-    <ConfirmDialog :show="pending!==undefined" :title="t(pending?'rewards.bulkPublish':'rewards.bulkUnpublish')" :message="t('rewards.bulkTemplateConfirm', { count: changes.length, action: t(pending?'rewards.published':'rewards.draft') })" @cancel="pending=undefined" @confirm="applyBatch" />
+    <ConfirmDialog :show="pending!==undefined" :title="confirmTitle" :message="t('rewards.bulkTemplateConfirm', { count: changes.length, action: t(pending?'rewards.published':'rewards.draft') })" :danger="pending === false" :busy="processing" @cancel="pending=undefined; singleId=undefined" @confirm="applyBatch">
+      <ul class="max-h-48 overflow-auto rounded-xl bg-[var(--well)] p-3 text-sm">
+        <li v-for="item in changes" :key="item.id" class="break-words">#{{ item.id }} · {{ item.name }}</li>
+      </ul>
+    </ConfirmDialog>
   </div>
 </template>
 <script setup lang="ts">
+import RowActions from '@/components/admin/RowActions.vue'
 import { templateModels } from '@/components/rewards/templateValidation'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -66,7 +77,13 @@ const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length/pageSiz
 const pageItems = computed(() => filtered.value.slice((page.value-1)*pageSize.value, page.value*pageSize.value))
 const allSelected = computed(() => pageItems.value.length>0 && pageItems.value.every(v => selected.value.includes(v.id)))
 const someSelected = computed(() => !allSelected.value && pageItems.value.some(v => selected.value.includes(v.id)))
-const changes = computed(() => props.templates.filter(v => selected.value.includes(v.id) && v.published!==pending.value))
+const singleId = ref<number>()
+const confirmTitle = computed(() => singleId.value === undefined
+  ? t(pending.value ? 'rewards.bulkPublish' : 'rewards.bulkUnpublish')
+  : t(pending.value ? 'admin.workbench.publishTemplate' : 'admin.workbench.unpublishTemplate'))
+const changes = computed(() => props.templates.filter(item =>
+  (singleId.value === undefined ? selected.value.includes(item.id) : singleId.value === item.id) && item.published !== pending.value
+))
 watch([search,kind,status], () => { page.value=1; selected.value=[]; result.value=''; failure.value=''; outcomes.value=[] })
 watch(pages, n => { page.value=Math.min(page.value,n) })
 watch(pageSize,()=>{page.value=1})
@@ -82,8 +99,10 @@ function duplicate(v: CardTemplate) {
 async function applyBatch() {
   if (locked.value || pending.value===undefined) return
   const target=pending.value, rows=changes.value.map(v => ({...v, group_ids:[...v.group_ids], published:target}))
+  const keep = singleId.value === undefined ? [] : selected.value.filter(id => id !== singleId.value)
+  singleId.value = undefined
   pending.value=undefined; processing.value=true; emit('busy',true); result.value=''; failure.value=''; outcomes.value=[]
-  selected.value=rows.map(v => v.id)
+  selected.value=[...keep, ...rows.map(v => v.id)]
   let success=0
   const failed: string[]=[]
   try {

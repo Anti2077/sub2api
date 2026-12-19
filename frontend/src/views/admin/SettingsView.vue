@@ -2,16 +2,23 @@
   <AppLayout>
     <div class="mx-auto max-w-6xl space-y-6">
       <!-- Loading State -->
-      <div v-if="loading" class="flex items-center justify-center py-12">
+      <div v-if="loading" role="status" :aria-label="t('common.loading')" class="flex items-center justify-center py-12">
         <div
           class="h-8 w-8 animate-spin rounded-full border-b-2 border-primary-600"
         ></div>
       </div>
 
       <!-- Settings Form -->
-      <form v-else @submit.prevent="saveSettings" class="space-y-6" novalidate>
+      <RecoveryNotice v-else-if="loadFailed" :message="t('admin.settings.failedToLoad')" retryable @retry="loadSettings" />
+      <form v-else @submit.prevent="saveSettings" class="settings-form space-y-6" novalidate :aria-busy="saving">
         <!-- Tab Navigation -->
         <div class="settings-tabs-shell">
+          <label class="section-picker">
+            <Icon name="grid" size="sm" />{{ t('admin.workbench.section') }}
+            <select v-model="activeTab" class="input">
+              <option v-for="tab in settingsTabs" :key="tab.key" :value="tab.key">{{ t(`admin.settings.tabs.${tab.key}`) }}</option>
+            </select>
+          </label>
           <nav
             class="settings-tabs-scroll"
             role="tablist"
@@ -8960,6 +8967,8 @@
 
         <!-- Save dock — sticky so long tabs never require scrolling to the end -->
         <div v-show="activeTab !== 'backup'" class="settings-save-dock">
+          <RecoveryNotice v-if="saveIssue" :message="t(`admin.workbench.${saveIssue}`)" />
+          <span v-else class="save-scope">{{ t('admin.workbench.saveScope') }}</span>
           <button
             type="submit"
             :disabled="saving || loadFailed"
@@ -9070,6 +9079,7 @@ import type {
 } from "@/types";
 import type { ProviderInstance } from "@/types/payment";
 import AppLayout from "@/components/layout/AppLayout.vue";
+import RecoveryNotice from "@/components/admin/RecoveryNotice.vue";
 import Icon from "@/components/icons/Icon.vue";
 import Select, { type SelectOption } from "@/components/common/Select.vue";
 import {
@@ -9227,6 +9237,7 @@ const { copyToClipboard } = useClipboard();
 
 const loading = ref(true);
 const loadFailed = ref(false);
+const saveIssue = ref<"savedDraft" | "partialSave" | null>(null);
 const saving = ref(false);
 const testingSmtp = ref(false);
 const sendingTestEmail = ref(false);
@@ -11385,6 +11396,8 @@ const siteBillingModeHint = computed(() =>
 );
 
 async function saveSettings() {
+  if (saving.value || loading.value || loadFailed.value) return;
+  saveIssue.value = null;
   saving.value = true;
   try {
     const normalizedTableDefaultPageSize = Math.floor(
@@ -11996,6 +12009,7 @@ async function saveSettings() {
     }
     // Save web search emulation config separately (errors handled internally)
     const wsOk = await saveWebSearchConfig();
+    if (!wsOk) saveIssue.value = "partialSave";
     // Refresh cached settings so sidebar/header update immediately
     await appStore.fetchPublicSettings(true);
     await adminSettingsStore.fetch(true);
@@ -12022,6 +12036,7 @@ async function saveSettings() {
       appStore.showError(t("admin.settings.security.stepUpEnableRequiresTotp"));
       return;
     }
+    if (!saveIssue.value) saveIssue.value = "savedDraft";
     appStore.showError(
       extractApiErrorMessage(error, t("admin.settings.failedToSave")),
     );
@@ -13484,10 +13499,23 @@ watch(
 
 /* ============ 系统设置 保存浮标 ============ */
 .settings-save-dock {
-  @apply sticky bottom-3 z-20 ml-auto flex w-fit items-center rounded-full border border-white/80 bg-white/90 p-1.5 backdrop-blur-xl;
+  @apply sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3 backdrop-blur-xl;
+  background: var(--panel);
+  border-color: var(--line);
   box-shadow:
     0 10px 26px rgb(15 23 42 / 0.12),
     0 1px 0 rgb(255 255 255 / 0.9) inset;
+}
+.save-scope { color: var(--muted); font-size: .8125rem; flex: 1 1 14rem; }
+.settings-save-dock > button { margin-inline-start: auto; }
+.section-picker { display: none; }
+.settings-form .settings-tabs-shell { background: var(--panel); border-color: var(--line); box-shadow: var(--panel-shadow); }
+.settings-form .settings-tab-active { background: var(--well); color: var(--link); }
+.settings-form > div > .card { border-color: var(--line); background: var(--panel); border-radius: var(--panel-radius); }
+@media (max-width: 1080px) {
+  .settings-tabs-scroll { display: none; }
+  .section-picker { display: flex; align-items: center; gap: .65rem; padding-inline: .5rem; color: var(--muted); font-size: .875rem; }
+  .section-picker select { min-width: 0; flex: 1; color: var(--ink); }
 }
 </style>
 

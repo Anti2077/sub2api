@@ -1,5 +1,13 @@
 export default {
   batchImage: {
+    retryCharge: 'Resubmit {count} failed items? New charges may apply.',
+    pageStats: 'This page: {active} in progress · {done} completed · {errors} with failures',
+    eligible: 'Downloadable: {download} · Deletable: {remove}',
+    syncHint: 'Job details sync every 8 seconds',
+    progress: 'Progress',
+    deleteCount: 'Remove {count} job records',
+    clearSelection: 'Clear selection',
+    syncFailed: 'Sync failed. Refresh job details manually.',
     columns: {
       taskName: 'Task name',
       model: 'Model',

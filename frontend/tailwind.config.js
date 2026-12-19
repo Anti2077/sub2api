@@ -18,7 +18,7 @@ export default {
           300: '#b1d0dd',
           400: '#66a3bf',
           500: '#43789f',
-          600: '#3368a0',
+          600: '#3468a1',
           700: '#2d5b8b',
           800: '#284d74',
           900: '#23384f',
@@ -28,7 +28,7 @@ export default {
         accent: {
           50: '#f4f8f7',
           100: '#e5f0ee',
-          200: '#c8dfdb',
+          200: '#c9dfdc',
           300: '#9fc8ca',
           400: '#7ab2c1',
           500: '#66a3bf',
@@ -41,7 +41,7 @@ export default {
         canvas: {
           50: '#fcfbf8',
           100: '#f7f5ef',
-          200: '#f2efe7',
+          200: '#f2efe6',
           300: '#e7e4dc'
         },
         ...darkTheme,

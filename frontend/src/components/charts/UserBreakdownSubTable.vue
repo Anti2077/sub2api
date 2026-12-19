@@ -1,36 +1,26 @@
 <template>
-  <div class="bg-gray-50/50 dark:bg-dark-700/30">
-    <div v-if="loading" class="flex items-center justify-center py-3">
-      <LoadingSpinner />
-    </div>
-    <div v-else-if="items.length === 0" class="py-2 text-center text-xs text-gray-400">
-      {{ t('admin.dashboard.noDataAvailable') }}
-    </div>
-    <table v-else class="w-full text-xs">
+  <div class="breakdown">
+    <div v-if="loading" role="status" :aria-label="t('common.loading')"><LoadingSpinner /></div>
+    <div v-else-if="!items.length" role="status">{{ t('admin.dashboard.noDataAvailable') }}</div>
+    <table v-else :aria-label="t('admin.dashboard.chartUsers')">
+      <thead>
+        <tr>
+          <th scope="col">{{ t('admin.dashboard.spendingRankingUser') }}</th>
+          <th scope="col">{{ t('admin.dashboard.requests') }}</th>
+          <th scope="col">{{ t('admin.dashboard.tokens') }}</th>
+          <th scope="col">{{ t('admin.dashboard.actual') }}</th>
+          <th v-if="showAccountCost" scope="col">{{ t('admin.dashboard.accountCost') }}</th>
+          <th scope="col">{{ t('admin.dashboard.standard') }}</th>
+        </tr>
+      </thead>
       <tbody>
-        <tr
-          v-for="user in items"
-          :key="user.user_id"
-          class="border-t border-gray-100/50 dark:border-dark-700/50"
-        >
-          <td class="max-w-[120px] truncate py-1 pl-6 text-gray-600 dark:text-gray-300" :title="user.email">
-            {{ user.email || `User #${user.user_id}` }}
-          </td>
-          <td class="py-1 text-right text-gray-500 dark:text-gray-400">
-            {{ user.requests.toLocaleString() }}
-          </td>
-          <td class="py-1 text-right text-gray-500 dark:text-gray-400">
-            {{ formatTokens(user.total_tokens) }}
-          </td>
-          <td class="py-1 text-right text-green-600 dark:text-green-400">
-            ${{ formatCost(user.actual_cost) }}
-          </td>
-          <td v-if="showAccountCost" class="py-1 text-right text-orange-500 dark:text-orange-400">
-            ${{ formatCost(user.account_cost) }}
-          </td>
-          <td class="py-1 pr-1 text-right text-gray-400 dark:text-gray-500">
-            ${{ formatCost(user.cost) }}
-          </td>
+        <tr v-for="user in items" :key="user.user_id">
+          <th scope="row" :title="user.email">{{ user.email || t('admin.redeem.userPrefix', { id: user.user_id }) }}</th>
+          <td>{{ user.requests.toLocaleString() }}</td>
+          <td>{{ tokens(user.total_tokens) }}</td>
+          <td class="actual">{{ money(user.actual_cost) }}</td>
+          <td v-if="showAccountCost" class="cost">{{ money(user.account_cost) }}</td>
+          <td>{{ money(user.cost) }}</td>
         </tr>
       </tbody>
     </table>
@@ -38,36 +28,30 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import type { UserBreakdownItem } from '@/types'
+import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import { money, tokens } from './usageChart'
 
 const { t } = useI18n()
-
-const props = withDefaults(defineProps<{
-  items: UserBreakdownItem[]
-  loading?: boolean
-  showAccountCost?: boolean
-}>(), {
-  loading: false,
-  showAccountCost: true,
+withDefaults(defineProps<{ items: UserBreakdownItem[]; loading?: boolean; showAccountCost?: boolean }>(), {
+  showAccountCost: true
 })
-
-const showAccountCost = computed(() => props.showAccountCost)
-
-const formatTokens = (value: number): string => {
-  if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(2)}B`
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`
-  if (value >= 1_000) return `${(value / 1_000).toFixed(2)}K`
-  return value.toLocaleString()
-}
-
-const formatCost = (value: number | undefined | null): string => {
-  if (value == null) return '0.0000'
-  if (value >= 1000) return (value / 1000).toFixed(2) + 'K'
-  if (value >= 1) return value.toFixed(2)
-  if (value >= 0.01) return value.toFixed(3)
-  return value.toFixed(4)
-}
 </script>
+
+<style scoped>
+.breakdown { background: color-mix(in srgb, var(--well) 65%, var(--panel)); padding: .6rem; color: var(--muted); font-size: .74rem; text-align: center; border-radius: 0 0 .75rem .75rem; }
+table { text-align: end; width: 100%; }
+th, td { padding: .3rem .25rem; font-weight: 450; }
+th:first-child { text-align: start; overflow-wrap: anywhere; }
+th[scope=row] { color: var(--ink); font-weight: 550; }
+.actual { color: var(--link); font-weight: 600; }
+.cost { color: var(--solar-ink); }
+@container (max-width: 480px) {
+  table, tbody, thead { display: block; }
+  tr { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); text-align: start; }
+  th, td { overflow-wrap: anywhere; font-size: .68rem; padding-inline: .1rem; }
+  th:first-child { grid-column: 1 / -1; }
+  tbody tr { border-top: 1px solid var(--line); }
+}
+</style>

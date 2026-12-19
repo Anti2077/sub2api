@@ -209,6 +209,29 @@ describe('admin UsersView', () => {
     vi.useRealTimers()
   })
 
+  it('clears targets immediately when the search changes and recovers after a failed request', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const wrapper = mountBulkDeleteView()
+    try {
+      await flushPromises()
+      await wrapper.get('[data-test="select-42"]').trigger('click')
+      listUsers.mockRejectedValueOnce(new Error('offline'))
+      await wrapper.get('input[type="text"]').setValue('vela')
+      expect(wrapper.get('[data-test="selected-keys"]').text()).toBe('')
+      await vi.advanceTimersByTimeAsync(300)
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toContain('admin.workbench.loadFailed')
+      expect(wrapper.find('[data-test="bulk-delete-users"]').exists()).toBe(false)
+      await wrapper.get('[role="alert"] button').trigger('click')
+      await flushPromises()
+      expect(listUsers.mock.lastCall?.[2]).toMatchObject({ search: 'vela' })
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      expect(deleteUser).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('cancels bulk deletion without deleting or clearing selected users', async () => {
     const wrapper = mountBulkDeleteView()
     await flushPromises()

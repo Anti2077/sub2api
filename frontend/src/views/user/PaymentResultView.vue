@@ -1,13 +1,13 @@
 <template>
-  <div class="flex min-h-screen items-center justify-center bg-gray-50 px-4 dark:bg-dark-900">
-    <div class="w-full max-w-md space-y-6">
+  <div class="flex min-h-screen items-center justify-center bg-[var(--paper)] px-4 py-10">
+    <div class="tide-enter w-full max-w-md space-y-6">
       <!-- Loading -->
       <div v-if="loading" class="flex items-center justify-center py-20">
         <div class="h-8 w-8 animate-spin rounded-full border-4 border-primary-500 border-t-transparent"></div>
       </div>
       <template v-else>
         <!-- Status Icon -->
-        <div class="text-center">
+        <div class="text-center" role="status">
           <div v-if="isSuccess"
             class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-green-100 dark:bg-green-900/30">
             <svg class="h-10 w-10 text-green-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"
@@ -17,7 +17,8 @@
           </div>
           <div v-else-if="isPending"
             class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-yellow-100 dark:bg-yellow-900/30">
-            <div class="h-10 w-10 animate-spin rounded-full border-4 border-yellow-500 border-t-transparent"></div>
+            <div v-if="!checksEnded" class="h-10 w-10 animate-spin rounded-full border-4 border-yellow-500 border-t-transparent"></div>
+            <span v-else class="text-3xl text-amber-800 dark:text-amber-200">…</span>
           </div>
           <div v-else
             class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-red-100 dark:bg-red-900/30">
@@ -29,62 +30,58 @@
             {{ statusTitle }}
           </h2>
           <p v-if="isPending" class="mt-2 text-sm text-gray-500 dark:text-gray-400">
-            {{ t('payment.result.processingHint') }}
+            {{ t(checksEnded ? 'checkoutUX.paused' : isPaid ? 'checkoutUX.fulfilling' : 'payment.result.processingHint') }}
           </p>
+          <p v-else-if="!isSuccess" class="mt-2 text-sm text-[var(--muted)]">{{ t('checkoutUX.check') }}</p>
         </div>
         <!-- Order Info -->
-        <div v-if="order" class="rounded-xl bg-white p-5 shadow-sm dark:bg-dark-800">
+        <div v-if="order" class="card tide-number p-5">
           <div class="space-y-3 text-sm">
-            <div v-if="hasOrderId(order)" class="flex justify-between">
+            <div v-if="hasOrderId(order)" class="flex justify-between gap-3 [overflow-wrap:anywhere]">
               <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderId') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">#{{ order.id }}</span>
             </div>
-            <div v-if="order.out_trade_no" class="flex justify-between">
+            <div v-if="order.out_trade_no" class="flex justify-between gap-3 [overflow-wrap:anywhere]">
               <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderNo') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">{{ order.out_trade_no }}</span>
             </div>
-            <div v-if="hasAmountFields(order)" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.baseAmount') }}</span>
-              <span class="font-medium text-gray-900 dark:text-white">{{ formatGatewayAmount(baseAmount) }}</span>
+            <div v-if="hasAmountFields(order) && order.fee_rate > 0" class="flex justify-between gap-3">
+              <span class="text-[var(--muted)]">{{ t('payment.orders.fee') }}</span>
+              <span>{{ order.fee_rate }}%</span>
             </div>
-            <div v-if="hasAmountFields(order) && order.fee_rate > 0" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.fee') }} ({{ order.fee_rate }}%)</span>
-              <span class="font-medium text-gray-900 dark:text-white">{{ formatGatewayAmount(feeAmount) }}</span>
-            </div>
-            <div v-if="hasAmountFields(order)" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.payAmount') }}</span>
+            <div v-if="hasAmountFields(order)" class="flex justify-between gap-3 [overflow-wrap:anywhere]">
+              <span class="text-gray-500 dark:text-gray-400">{{ t('checkoutUX.gateway') }}</span>
               <span class="font-bold text-primary-600 dark:text-primary-400">{{ formatGatewayAmount(order.pay_amount) }}</span>
             </div>
-            <div v-if="hasAmountFields(order) && orderBonusAmount(order) > 0" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.bonusAmount') }}</span>
-              <span class="font-medium text-amber-600 dark:text-amber-400">+${{ orderBonusAmount(order).toFixed(2) }}</span>
+            <div v-if="hasAmountFields(order) && order.order_type === 'balance' && orderBonusAmount(order) > 0" class="flex justify-between gap-3 [overflow-wrap:anywhere]">
+              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.bonusIncluded', { amount: '$' + orderBonusAmount(order).toFixed(2) }) }}</span>
             </div>
-            <div v-if="hasAmountFields(order) && (order.amount !== order.pay_amount || orderBonusAmount(order) > 0)" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.creditedAmount') }}</span>
-              <span class="font-medium text-gray-900 dark:text-white">{{ order.order_type === 'balance' ? '$' + order.amount.toFixed(2) : formatGatewayAmount(order.amount) }}</span>
+            <div v-if="hasAmountFields(order) && order.order_type" class="flex justify-between gap-3 [overflow-wrap:anywhere]">
+              <span class="text-gray-500 dark:text-gray-400">{{ t(order.order_type === 'balance' ? 'checkoutUX.credit' : 'checkoutUX.plan') }}</span>
+              <span class="font-medium text-gray-900 dark:text-white">{{ '$' + order.amount.toFixed(2) }}</span>
             </div>
-            <div v-if="hasPaymentType(order)" class="flex justify-between">
+            <div v-if="hasPaymentType(order)" class="flex justify-between gap-3 [overflow-wrap:anywhere]">
               <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.paymentMethod') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">{{ t(paymentMethodI18nKey(order.payment_type), normalizedOrderPaymentType(order.payment_type)) }}</span>
             </div>
-            <div class="flex justify-between">
+            <div class="flex justify-between gap-3 [overflow-wrap:anywhere]">
               <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.status') }}</span>
               <OrderStatusBadge :status="displayOrderStatus(order.status)" />
             </div>
           </div>
         </div>
         <!-- EasyPay return info (when no order loaded) -->
-        <div v-else-if="returnInfo" class="rounded-xl bg-white p-5 shadow-sm dark:bg-dark-800">
+        <div v-else-if="returnInfo" class="card tide-number p-5">
           <div class="space-y-3 text-sm">
-            <div v-if="returnInfo.outTradeNo" class="flex justify-between">
+            <div v-if="returnInfo.outTradeNo" class="flex justify-between gap-3 [overflow-wrap:anywhere]">
               <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.orderId') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">{{ returnInfo.outTradeNo }}</span>
             </div>
-            <div v-if="returnInfo.money" class="flex justify-between">
-              <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.payAmount') }}</span>
+            <div v-if="returnInfo.money" class="flex justify-between gap-3 [overflow-wrap:anywhere]">
+              <span class="text-gray-500 dark:text-gray-400">{{ t('checkoutUX.gateway') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">{{ formatGatewayAmount(Number(returnInfo.money) || 0) }}</span>
             </div>
-            <div v-if="returnInfo.type" class="flex justify-between">
+            <div v-if="returnInfo.type" class="flex justify-between gap-3 [overflow-wrap:anywhere]">
               <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.paymentMethod') }}</span>
               <span class="font-medium text-gray-900 dark:text-white">{{ t(paymentMethodI18nKey(returnInfo.type), normalizedOrderPaymentType(returnInfo.type)) }}</span>
             </div>
@@ -139,8 +136,8 @@ interface ReturnInfo {
 }
 const returnInfo = ref<ReturnInfo | null>(null)
 
-const SUCCESS_STATUSES = new Set(['COMPLETED', 'PAID', 'RECHARGING'])
-const PENDING_STATUSES = new Set(['PENDING', 'CREATED', 'WAITING', 'PROCESSING'])
+const SUCCESS_STATUSES = new Set(['COMPLETED'])
+const PENDING_STATUSES = new Set(['PAID', 'RECHARGING', 'PENDING', 'CREATED', 'WAITING', 'PROCESSING'])
 const STATUS_REFRESH_INTERVAL_MS = 2000
 const STATUS_REFRESH_MAX_ATTEMPTS = 15
 
@@ -148,21 +145,9 @@ let statusRefreshTimer: ReturnType<typeof setTimeout> | null = null
 let userBalanceRefreshStarted = false
 const refreshAttempts = ref(0)
 
-/** 充值金额 = pay_amount / (1 + fee_rate/100)，fee_rate=0 时等于 pay_amount */
-const baseAmount = computed(() => {
-  if (!hasAmountFields(order.value)) return 0
-  const feeRate = Number(order.value.fee_rate) || 0
-  if (feeRate <= 0) return order.value.pay_amount ?? 0
-  return Math.round((order.value.pay_amount / (1 + feeRate / 100)) * 100) / 100
-})
-
-/** 手续费 = pay_amount - baseAmount */
-const feeAmount = computed(() => {
-  if (!hasAmountFields(order.value)) return 0
-  const feeRate = Number(order.value.fee_rate) || 0
-  if (feeRate <= 0) return 0
-  return Math.round((order.value.pay_amount - baseAmount.value) * 100) / 100
-})
+let disposed = false
+const checksEnded = computed(() => refreshAttempts.value >= STATUS_REFRESH_MAX_ATTEMPTS)
+const isPaid = computed(() => ['PAID', 'RECHARGING'].includes(normalizeOrderStatus(order.value?.status)))
 
 const localeCode = computed(() => {
   const raw = i18n.locale as unknown
@@ -185,10 +170,11 @@ const statusTitle = computed(() => {
   if (isSuccess.value) {
     return t('payment.result.success')
   }
+  if (isPaid.value) return t('payment.status.paid')
   if (isPending.value) {
     return t('payment.result.processing')
   }
-  return t('payment.result.failed')
+  return order.value ? t('payment.status.' + normalizeOrderStatus(order.value.status).toLowerCase()) : t('checkoutUX.unknown')
 })
 
 function normalizedOrderPaymentType(paymentType: string): string {
@@ -340,20 +326,21 @@ function clearRecoverySnapshot(): void {
 
 function clearRecoverySnapshotForTerminalStatus(status: string | null | undefined): void {
   if (!status) return
-  if (!isPendingStatus(status)) {
+  if (!isPendingStatus(status) || isPaid.value) {
     clearRecoverySnapshot()
   }
 }
 
 function scheduleStatusRefresh(refreshOrder: (() => Promise<ResolvedOrder | null>) | null): void {
   clearStatusRefreshTimer()
-  if (!refreshOrder || !isPending.value || refreshAttempts.value >= STATUS_REFRESH_MAX_ATTEMPTS) {
+  if (disposed || !refreshOrder || !isPending.value || refreshAttempts.value >= STATUS_REFRESH_MAX_ATTEMPTS) {
     return
   }
 
   statusRefreshTimer = setTimeout(async () => {
-    refreshAttempts.value += 1
     const refreshedOrder = await refreshOrder()
+    if (disposed) return
+    refreshAttempts.value += 1
     if (refreshedOrder) {
       setResolvedOrder(refreshedOrder)
       clearRecoverySnapshotForTerminalStatus(refreshedOrder.status)
@@ -458,6 +445,7 @@ onMounted(async () => {
   }
 
   if (isPendingStatus(order.value?.status)) {
+    if (isPaid.value) clearRecoverySnapshot()
     scheduleStatusRefresh(refreshOrder)
   } else if (order.value) {
     clearRecoverySnapshotForTerminalStatus(order.value.status)
@@ -468,6 +456,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
   clearStatusRefreshTimer()
 })
 </script>

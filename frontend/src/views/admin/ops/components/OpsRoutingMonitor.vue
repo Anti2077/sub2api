@@ -4,15 +4,18 @@
       <div class="max-w-2xl">
         <h2 v-if="showHeading !== false" class="text-lg font-semibold text-gray-900 dark:text-white">{{ t(`${prefix}.title`) }}</h2>
         <p v-if="showHeading !== false" class="mt-2 text-sm text-gray-600 dark:text-gray-300">{{ t(`${prefix}.description`) }}</p>
-        <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ t(`${prefix}.lastUpdated`) }} {{ updatedAt ? new Date(updatedAt).toLocaleTimeString() : '—' }}</p>
+        <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">{{ t(`${prefix}.lastUpdated`) }} {{ displayedAt ? new Date(displayedAt).toLocaleTimeString() : '—' }}</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <span class="routing-status" role="status">
-          <span class="h-2 w-2 rounded-full" :class="status === 'connected' ? 'bg-emerald-500' : 'bg-amber-500'" />
-          {{ t(`${prefix}.status.${status}`) }}
+          <span class="h-2 w-2 rounded-full" :class="paused || disabled || loadError ? 'bg-amber-500' : status === 'connected' ? 'bg-emerald-500 motion-safe:animate-pulse' : 'bg-gray-400'" />
+          {{ t(paused ? `${prefix}.paused` : `${prefix}.status.${status}`) }}
         </span>
+        <button type="button" class="routing-button" :class="{ 'is-filtered': failuresOnly }" :aria-pressed="failuresOnly" @click="failuresOnly = !failuresOnly; clearSelection()">
+          {{ t(`${prefix}.failuresOnly`) }} · {{ failedCount }}
+        </button>
         <button type="button" class="routing-button" :aria-pressed="paused" @click="togglePause">{{ t(`${prefix}.${paused ? 'resume' : 'pause'}`) }}</button>
-        <button type="button" class="routing-button" :disabled="refreshing || disabled" @click="refresh">{{ t(`${prefix}.${refreshing ? 'refreshing' : 'refresh'}`) }}</button>
+        <button type="button" class="routing-button" :disabled="refreshing || disabled || paused" @click="refresh">{{ t(`${prefix}.${refreshing ? 'refreshing' : 'refresh'}`) }}</button>
       </div>
     </div>
 
@@ -49,6 +52,7 @@
           <option v-for="option in accountOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
         </select>
       </label>
+      <button v-if="hasFilters && routes.length" type="button" class="routing-button justify-self-start" @click="clearFilters">{{ t(`${prefix}.clearFilters`) }}</button>
     </div>
 
     <div v-if="!routes.length" class="routing-panel px-6 py-16 text-center" role="status">
@@ -180,7 +184,12 @@ watch(graphLimit, value => {
 const { events, status, disabled, loadError, refreshing, updatedAt, refresh } = useRoutingMonitor(props.source ?? opsAPI)
 const frozenEvents = ref<OpsRoutingEvent[] | null>(null)
 const paused = computed(() => frozenEvents.value !== null)
-function togglePause() { frozenEvents.value = paused.value ? null : [...events.value.values()] }
+const frozenAt = ref<number | null>(null)
+const displayedAt = computed(() => paused.value ? frozenAt.value : updatedAt.value)
+function togglePause() {
+  frozenAt.value = paused.value ? null : updatedAt.value
+  frozenEvents.value = paused.value ? null : [...events.value.values()]
+}
 const filters = reactive({ user: '', requestedModel: '', account: '' })
 const sourceEvents = computed(() => frozenEvents.value ?? [...events.value.values()])
 type FilterOption = { value: string; label: string }
@@ -225,13 +234,18 @@ const accountOptions = computed(() => {
   }
   return sortedOptions(options)
 })
-const hasFilters = computed(() => Object.values(filters).some(Boolean))
-function clearFilters() { filters.user = ''; filters.requestedModel = ''; filters.account = ''; clearSelection() }
-const filteredEvents = computed(() => sourceEvents.value.filter(event => {
+const failuresOnly = ref(false)
+const hasFilters = computed(() => failuresOnly.value || Object.values(filters).some(Boolean))
+watch(filters, clearSelection)
+function clearFilters() { failuresOnly.value = false; filters.user = ''; filters.requestedModel = ''; filters.account = ''; clearSelection() }
+const scopedEvents = computed(() => sourceEvents.value.filter(event => {
   return (!filters.user || userFilterValue(event) === filters.user)
     && (!filters.requestedModel || event.requested_model === filters.requestedModel)
     && (!filters.account || accountFilterValue(event.account_id, event.account_name) === filters.account)
 }))
+const failedEvents = computed(() => scopedEvents.value.filter(event => routingState(event) === 'failed'))
+const failedCount = computed(() => failedEvents.value.length)
+const filteredEvents = computed(() => failuresOnly.value ? failedEvents.value : scopedEvents.value)
 const routes = computed(() => groupRoutingEvents(filteredEvents.value, expandAllAPIKeys.value, expandedUsers.value))
 const graphRoutes = computed(() => routes.value.slice(0, graphLimit.value))
 const graph = computed(() => buildRoutingGraph(graphRoutes.value))
@@ -276,6 +290,7 @@ const metrics = computed(() => [
 <style scoped>
 .routing-panel { @apply rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-dark-700 dark:bg-dark-900; }
 .routing-button { @apply min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-dark-600 dark:bg-dark-800 dark:text-gray-200 dark:hover:bg-dark-700; }
+.routing-button.is-filtered { @apply border-rose-400 bg-rose-50 text-rose-800 dark:bg-rose-950 dark:text-rose-200; }
 .routing-status { @apply inline-flex items-center gap-2 rounded-full bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-700 dark:bg-dark-800 dark:text-gray-200; }
 .routing-row { @apply flex w-full items-center gap-4 border-b border-gray-100 px-5 py-4 text-sm text-gray-800 last:border-b-0 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500 dark:border-dark-800 dark:text-gray-100 dark:hover:bg-dark-800; }
 .routing-row.is-selected { @apply bg-primary-50 dark:bg-primary-950/40; }

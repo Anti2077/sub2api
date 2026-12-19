@@ -39,7 +39,7 @@
           </div>
         </form>
       </BaseDialog>
-      <p v-if="loadError" role="alert" class="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">{{ loadError }}</p>
+      <RecoveryNotice v-if="loadError" :message="loadError" retryable :busy="loading" @retry="loadRows" />
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div v-for="stat in stats" :key="stat.label" class="card p-4">
           <p class="text-xs text-gray-500 dark:text-gray-400">{{ stat.label }}</p>
@@ -51,6 +51,11 @@
         <div class="flex flex-col gap-3 border-b border-gray-200 p-4 dark:border-dark-700 lg:flex-row lg:items-center lg:justify-between">
           <div><h2 class="font-semibold text-gray-900 dark:text-white">{{ t('admin.modelIdentity.accountOverview') }}</h2><p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{{ t('admin.modelIdentity.accountOverviewHint') }}</p></div>
           <div class="flex flex-wrap gap-2">
+            <span class="flex items-center gap-1 text-xs text-[var(--muted)]" role="status">
+              <Icon v-if="loading" name="refresh" size="sm" class="motion-safe:animate-spin" />
+              {{ t('admin.workbench.pageStatus') }} · {{ filteredRows.length }} / {{ rows.length }}
+            </span>
+            <button v-if="query || statusFilter !== 'all'" type="button" class="btn btn-ghost btn-sm" @click="query = ''; statusFilter = 'all'">{{ t('admin.workbench.reset') }}</button>
             <label class="sr-only" for="identity-search">{{ t('admin.modelIdentity.filterAccounts') }}</label>
             <input id="identity-search" v-model="query" class="input min-h-11 w-full lg:w-60" type="search" :placeholder="t('admin.modelIdentity.filterAccounts')" />
             <label class="sr-only" for="identity-filter">{{ t('admin.modelIdentity.filterStatus') }}</label>
@@ -61,6 +66,7 @@
           </div>
         </div>
         <p v-if="loading && !rows.length" role="status" class="p-8 text-center text-sm text-gray-500">{{ t('common.loading') }}</p>
+        <div v-else-if="loadError && !rows.length" />
         <div v-else-if="!filteredRows.length" class="p-8 text-center"><p class="text-sm text-gray-500">{{ t(total || query || statusFilter !== 'all' ? 'common.noData' : 'admin.modelIdentity.emptyPlans') }}</p><button class="btn btn-primary mt-4 min-h-11" type="button" @click="openAddPlan">{{ t('admin.modelIdentity.addPlan') }}</button></div>
         <div v-else class="divide-y divide-gray-100 dark:divide-dark-600">
           <article v-for="row in filteredRows" :key="row.plan.id" class="min-w-0 px-4 py-1.5" :class="selectedPlanID === row.plan.id ? 'bg-primary-50/60 dark:bg-primary-900/15' : 'bg-white dark:bg-dark-800'" :data-plan-id="row.plan.id">
@@ -72,6 +78,7 @@
                 </span>
                 <span class="min-w-0 flex-1 truncate font-mono text-xs text-gray-600 dark:text-gray-300" :title="row.plan.request_model">{{ row.plan.request_model }}</span>
                 <span class="flex min-w-0 flex-1 items-center gap-2">
+                  <span v-if="isActive(row.latest)" class="h-2 w-2 shrink-0 rounded-full bg-primary-500 motion-safe:animate-pulse" aria-hidden="true" />
                   <span class="shrink-0 rounded px-1.5 py-0.5 text-xs" :class="identityStatusClass(row.status)">{{ statusLabel(row.status) }}</span>
                   <span class="min-w-0 truncate text-xs text-gray-600 dark:text-gray-300" :title="identityDetectedModel(row.latest)">{{ identityDetectedModel(row.latest) }}</span>
                 </span>
@@ -79,9 +86,11 @@
               <IdentityRecentRuns :runs="row.history.slice(0, 5)" compact dense @report="openReport" />
               <div class="ml-auto flex shrink-0 items-center gap-1">
                 <IdentityScheduleToggle :plan-id="row.plan.id" :enabled="row.plan.enabled" :busy="scheduleBusy === row.plan.id" :disabled="loading || Boolean(scheduleBusy)" compact :title="`${t('admin.modelIdentity.nextRun')}: ${formatTime(nextRun(row))}`" @change="toggleSchedule(row.plan)" />
-                <button type="button" class="btn btn-ghost min-h-11 min-w-11 p-2" :title="t('admin.modelIdentity.manualTrigger')" :aria-label="t('admin.modelIdentity.manualTrigger')" :disabled="Boolean(actionBusy) || accountHasActiveRun(row.account.id)" @click="runPlan(row.plan)"><Icon name="play" size="sm" /><span class="sr-only">{{ t('admin.modelIdentity.manualTrigger') }}</span></button>
-                <button type="button" class="btn btn-ghost min-h-11 min-w-11 p-2" :title="t('common.edit')" :aria-label="t('common.edit')" @click="editPlan(row)"><Icon name="edit" size="sm" /><span class="sr-only">{{ t('common.edit') }}</span></button>
-                <button type="button" class="btn btn-ghost min-h-11 min-w-11 p-2" :title="t('admin.modelIdentity.history')" :aria-label="t('admin.modelIdentity.history')" @click="loadHistory(row.plan)"><Icon name="clock" size="sm" /><span class="sr-only">{{ t('admin.modelIdentity.history') }}</span></button>
+                <button class="btn btn-ghost btn-sm" type="button" @click="loadHistory(row.plan)"><Icon name="clock" size="sm" />{{ t('admin.modelIdentity.history') }}</button>
+                <RowActions :label="`#${row.plan.id} · ${row.account.name} · ${row.plan.request_model}`">
+                  <button type="button" :disabled="loading || Boolean(actionBusy) || accountHasActiveRun(row.account.id)" @click="pendingRun = row.plan"><Icon name="play" size="sm" />{{ t('admin.modelIdentity.manualTrigger') }}</button>
+                  <button type="button" @click="editPlan(row)"><Icon name="edit" size="sm" />{{ t('common.edit') }}</button>
+                </RowActions>
               </div>
             </div>
             <p v-if="row.error" role="alert" class="pb-1 text-xs text-red-600 dark:text-red-400">{{ row.error }}</p>
@@ -119,10 +128,16 @@
           <p class="text-sm text-gray-500">{{ t('admin.modelIdentity.addPlanHint') }}</p>
           <p v-if="addConfig" class="text-xs text-gray-500">{{ t('admin.modelIdentity.sharedConfigHint') }}</p>
           <p class="text-xs text-gray-500">{{ t('admin.modelIdentity.remoteConsent') }}</p>
-          <div class="flex justify-end gap-2"><button v-if="editingPlanID" class="btn btn-ghost min-h-11 mr-auto text-red-600" type="button" :disabled="addBusy" @click="deleteCurrentPlan">{{ t('common.delete') }}</button><button class="btn btn-secondary min-h-11" type="button" :disabled="addBusy" @click="closeAddPlan">{{ t('common.cancel') }}</button><button class="btn btn-primary min-h-11" type="submit" :disabled="addBusy || accountsLoading || !addAccountID || !savedSettings?.test_user_id || !addGroupID || !addDraft.request_model.trim() || !addDraft.expected_model">{{ addBusy ? t('common.saving') : t(editingPlanID ? 'common.save' : 'admin.modelIdentity.addPlan') }}</button></div>
+          <div class="flex justify-end gap-2"><button v-if="editingPlanID" class="btn btn-ghost min-h-11 mr-auto text-red-600" type="button" :disabled="addBusy" @click="confirmRemoval = true">{{ t('common.delete') }}</button><button class="btn btn-secondary min-h-11" type="button" :disabled="addBusy" @click="closeAddPlan">{{ t('common.cancel') }}</button><button class="btn btn-primary min-h-11" type="submit" :disabled="addBusy || accountsLoading || !addAccountID || !savedSettings?.test_user_id || !addGroupID || !addDraft.request_model.trim() || !addDraft.expected_model">{{ addBusy ? t('common.saving') : t(editingPlanID ? 'common.save' : 'admin.modelIdentity.addPlan') }}</button></div>
         </form>
       </BaseDialog>
 
+      <ConfirmDialog :show="!!pendingRun" :title="t('admin.modelIdentity.manualTrigger')"
+        :message="t('admin.workbench.checkPlan', { id: pendingRun?.id, account: pendingRun?.account_id, model: pendingRun?.request_model })"
+        :confirm-text="t('admin.modelIdentity.manualTrigger')" :busy="!!actionBusy" @cancel="pendingRun = null" @confirm="confirmRun" />
+      <ConfirmDialog :show="confirmRemoval && addPlanOpen" :title="t('common.delete')" danger
+        :message="t('admin.workbench.removePlan', { id: editingPlanID, model: editingModel })"
+        :confirm-text="t('common.delete')" :busy="addSaving" @cancel="confirmRemoval = false" @confirm="deleteCurrentPlan" />
     </div>
   </AppLayout>
 </template>
@@ -135,6 +150,9 @@ import IdentityOfficialLink from '@/components/admin/account/IdentityOfficialLin
 import { Icon } from '@/components/icons'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import RowActions from '@/components/admin/RowActions.vue'
+import RecoveryNotice from '@/components/admin/RecoveryNotice.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import Select from '@/components/common/Select.vue'
 import IdentityRecentRuns from '@/components/admin/account/IdentityRecentRuns.vue'
@@ -177,6 +195,9 @@ const planRows = computed(() => rows.value.flatMap(row => row.plans.map(plan => 
   const history = row.history.filter(run => run.plan_id === plan.id)
   return { ...row, plan, history, latest: history[0], status: row.status === 'service_error' ? 'service_error' as IdentityStatus : row.config?.configuration_error ? 'configuration_error' as IdentityStatus : history[0] ? identityRunStatus(history[0]) : 'untested' as IdentityStatus }
 })))
+const pendingRun = ref<identityAPI.IdentityPlan | null>(null)
+const confirmRemoval = ref(false)
+const editingModel = computed(() => planRows.value.find(row => row.plan.id === editingPlanID.value)?.plan.request_model ?? addDraft.value.request_model)
 const filteredRows = computed(() => planRows.value.filter(row => statusFilter.value === 'all' || row.status === statusFilter.value))
 const addAccountOptions = computed(() => addAccounts.value.map(account => ({ value: account.id, label: `${account.name} (#${account.id})` })))
 const testUserOptions = computed(() => testUsers.value.map(user => ({ value: user.id, label: `${user.username || user.email} (#${user.id})` })))
@@ -237,7 +258,7 @@ async function selectPlan(id: number) {
   const row = planRows.value.find(row => row.plan.id === id)
   const run = row?.history.find(isActive) || row?.history[0]
   if (run) await openReport(run)
-  else { reportVersion++; selectedReport.value = null; reportError.value = '' }
+  else { reportVersion++; reportLoading.value = false; selectedReport.value = null; reportError.value = '' }
 }
 async function loadHistory(plan: identityAPI.IdentityPlan) {
   try { historyRuns.value = await identityAPI.history(plan.id); historyOpen.value = true }
@@ -253,8 +274,8 @@ async function loadRows() {
     if (page.value > lastPage) { page.value = lastPage; await loadRows(); return }
     rows.value = result.items.map(card => ({ account: { id: card.plan.account_id, name: card.account_name }, groupName: card.group_name, config: card.config, plans: [card.plan], history: card.recent_runs, latest: card.recent_runs[0], status: card.recent_runs[0] ? identityRunStatus(card.recent_runs[0]) : 'untested', error: card.config.configuration_error || '' }))
     total.value = result.total
-    const selected = planRows.value.find(row => row.plan.id === selectedPlanID.value)
-    if (!selected && planRows.value[0]) await selectPlan(planRows.value[0].plan.id)
+    const selected = filteredRows.value.find(row => row.plan.id === selectedPlanID.value)
+    if (!selected) await selectPlan(filteredRows.value[0]?.plan.id ?? 0)
     else if (selected?.history[0] && (!selectedReport.value || (isActive(selected.history[0]) && selectedReport.value.id !== selected.history[0].id))) await selectPlan(selected.plan.id)
   } catch (error) { if (version === loadVersion) loadError.value = message(error) }
   finally { if (version === loadVersion) loading.value = false }
@@ -268,7 +289,7 @@ async function searchAddAccountsNow() {
 }
 function searchAddAccounts(search: string) { accountSearch.value = search; void searchAddAccountsNow() }
 function openAddPlan() { closeAddPlan(); accountSearch.value = ''; addAccounts.value = []; addPlanOpen.value = true; void searchAddAccountsNow() }
-function closeAddPlan() { if (addSaving.value) return; addPlanOpen.value = false; accountSearchVersion++; addFormVersion++; editingPlanID.value = 0; addAccountID.value = 0; addBusy.value = false; accountsLoading.value = false; addAccount.value = null; addConfig.value = null; addCatalog.value = []; addGroupID.value = 0; addError.value = ''; addDraft.value = { request_model: '', expected_model: '', interval_minutes: 120, enabled: false, options: identityAPI.defaultIdentityOptions() } }
+function closeAddPlan() { if (addSaving.value) return; confirmRemoval.value = false; addPlanOpen.value = false; accountSearchVersion++; addFormVersion++; editingPlanID.value = 0; addAccountID.value = 0; addBusy.value = false; accountsLoading.value = false; addAccount.value = null; addConfig.value = null; addCatalog.value = []; addGroupID.value = 0; addError.value = ''; addDraft.value = { request_model: '', expected_model: '', interval_minutes: 120, enabled: false, options: identityAPI.defaultIdentityOptions() } }
 async function searchTestUsers(search: string) {
   const version = ++userSearchVersion
   usersLoading.value = true
@@ -318,7 +339,8 @@ function editPlan(row: IdentityRow & { plan: identityAPI.IdentityPlan }) {
   addPlanOpen.value = true; addAccountID.value = row.account.id
 }
 async function deleteCurrentPlan() {
-  if (addBusy.value || !editingPlanID.value) return
+  if (!confirmRemoval.value || addBusy.value || !editingPlanID.value) return
+  confirmRemoval.value = false
   addBusy.value = true; addSaving.value = true; addError.value = ''
   try { await identityAPI.deletePlan(editingPlanID.value); addSaving.value = false; closeAddPlan(); await loadRows() }
   catch (error) { addError.value = message(error) }
@@ -334,6 +356,17 @@ async function toggleSchedule(plan: identityAPI.IdentityPlan) {
     await loadRows()
   } catch (error) { loadError.value = message(error) }
   finally { scheduleBusy.value = 0 }
+}
+async function confirmRun() {
+  const plan = pendingRun.value
+  if (!plan || actionBusy.value) return
+  pendingRun.value = null
+  const current = planRows.value.find(row => row.plan.id === plan.id)?.plan
+  if (!current || current.account_id !== plan.account_id || current.request_model !== plan.request_model) {
+    loadError.value = t('admin.workbench.lastSnapshot')
+    return
+  }
+  await runPlan(current)
 }
 async function runPlan(plan: identityAPI.IdentityPlan) {
   if (actionBusy.value || accountHasActiveRun(plan.account_id)) return
@@ -359,9 +392,12 @@ async function openReport(run: identityAPI.IdentityRun) {
 async function refreshActiveReport() {
   const selected = selectedReport.value, version = reportVersion
   if (!selected || !isActive(selected)) return
-  try { const result = await identityAPI.runStatus(selected.id); if (version === reportVersion && selectedReport.value?.id === selected.id) selectedReport.value = result }
+  try { const result = await identityAPI.runStatus(selected.id); if (version === reportVersion && selectedReport.value?.id === selected.id) { selectedReport.value = result; reportError.value = '' } }
   catch (error) { if (version === reportVersion) reportError.value = message(error) }
 }
+watch(statusFilter, () => {
+  if (!filteredRows.value.some(row => row.plan.id === selectedPlanID.value)) void selectPlan(filteredRows.value[0]?.plan.id ?? 0)
+})
 watch(query, () => { clearTimeout(queryTimer); queryTimer = setTimeout(() => { page.value = 1; void loadRows() }, 300) })
 onMounted(async () => {
   await Promise.allSettled([loadConnectionSettings(), loadRows(), adminAPI.groups.getAll().then(result => { groups.value = result }).catch(error => { loadError.value = message(error) })])

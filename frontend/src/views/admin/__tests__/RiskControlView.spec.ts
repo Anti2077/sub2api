@@ -226,6 +226,29 @@ describe('admin RiskControlView', () => {
     }))
   })
 
+  it('recovers from a failed configuration read and differentiates stale status and failed logs', async () => {
+    getConfig.mockRejectedValueOnce(new Error('offline'))
+    listLogs.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true } } })
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('admin.riskControl.openSettings')
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('admin.riskControl.logsFailed')
+    expect(wrapper.text()).not.toContain('admin.riskControl.emptyLogs')
+    await wrapper.get('tbody [role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('admin.riskControl.emptyLogs')
+    getStatus.mockRejectedValueOnce(new Error('offline'))
+    await findButtonByText(wrapper, 'admin.riskControl.refreshStatus').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('admin.workbench.lastSnapshot')
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('admin.workbench.lastSnapshot')
+    wrapper.unmount()
+  })
+
   it.each(['openai', 'typesafe'] as const)('shows the selected draft engine keys while %s remains active', async (activeEngine) => {
     const openaiKey: ContentModerationAPIKeyStatus = {
       index: 1, key_hash: 'openai-hash', masked: '********oa01', status: 'frozen',

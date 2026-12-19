@@ -1,5 +1,5 @@
 <template>
-  <div v-if="!isDesktopViewport" class="space-y-3">
+  <div v-if="!isDesktopViewport" class="record-stack space-y-3" :aria-busy="loading">
     <template v-if="loading">
       <div v-for="i in 5" :key="i" class="rounded-lg border border-gray-200 bg-white p-4 dark:border-dark-700 dark:bg-dark-900">
         <div class="space-y-3">
@@ -48,7 +48,10 @@
       <div
         v-for="(row, index) in sortedData"
         :key="resolveRowKey(row, index)"
-        class="rounded-lg border border-gray-200 bg-white p-4 dark:border-dark-700 dark:bg-dark-900"
+        class="record-sheet"
+        :data-selected="selectable && isRowSelected(row, index)"
+        :tabindex="clickableRows ? 0 : undefined"
+        @keydown.enter.self.prevent="clickableRows && emit('rowClick', row)"
         :class="{
           'cursor-pointer': clickableRows,
           'border-primary-300 bg-primary-50/40 dark:border-primary-700 dark:bg-surface-selected': selectable && isRowSelected(row, index)
@@ -71,7 +74,7 @@
             v-for="column in dataColumns"
             :key="column.key"
             :data-field="column.key"
-            class="flex min-w-0 items-start justify-between gap-4"
+            class="record-field flex min-w-0 items-start justify-between gap-4"
           >
             <span class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-content-secondary">
               {{ column.label }}
@@ -94,6 +97,8 @@
     v-else
     ref="tableWrapperRef"
     class="table-wrapper"
+    :aria-busy="loading"
+    :tabindex="isScrollable ? 0 : undefined"
     :class="{
       'actions-expanded': actionsExpanded,
       'is-scrollable': isScrollable
@@ -130,6 +135,9 @@
               column.class
             ]"
             @click="column.sortable && handleSort(column.key)"
+            :tabindex="column.sortable ? 0 : undefined"
+            @keydown.enter.self.prevent="column.sortable && handleSort(column.key)"
+            @keydown.space.self.prevent="column.sortable && handleSort(column.key)"
           >
             <div :class="['flex items-center space-x-1', getHeaderContentAlignmentClass(column)]">
               <slot
@@ -220,6 +228,8 @@
               'bg-primary-50/40 dark:bg-surface-selected': selectable && isRowSelected(item.row, item.index)
             }"
             @click="clickableRows && emit('rowClick', item.row)"
+            :tabindex="clickableRows ? 0 : undefined"
+            @keydown.enter.self.prevent="clickableRows && emit('rowClick', item.row)"
           >
             <td v-if="selectable" class="w-11 min-w-11 px-3 py-4 text-center">
               <input
@@ -952,6 +962,44 @@ defineExpose({
 </script>
 
 <style scoped>
+.record-stack { min-width: 0; font-variant-numeric: tabular-nums; }
+.record-sheet {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  box-shadow: var(--panel-shadow);
+  padding: 1rem;
+}
+.record-sheet[data-selected='true'] {
+  border-color: var(--link);
+  background: var(--well);
+}
+.record-field > span { color: var(--muted); letter-spacing: .015em; text-transform: none; }
+.record-field:first-of-type { padding-bottom: .75rem; border-bottom: 1px solid var(--line); }
+.record-field > div { color: var(--ink); }
+.record-field > span:empty { display: none; }
+.table-wrapper :is(th,tr)[tabindex='0']:focus-visible { outline-offset: -3px; }
+.table-wrapper .table-header .sticky-header-cell {
+  background: var(--well);
+  color: var(--muted);
+  letter-spacing: .02em;
+  text-transform: none;
+}
+.table-wrapper .table-header .sticky-header-cell[aria-sort]:not([aria-sort='none']) {
+  color: var(--link);
+  box-shadow: inset 0 -2px var(--swell);
+}
+.table-wrapper .table-body, .table-wrapper tbody .sticky-col { background-color: var(--panel); }
+.table-wrapper tbody tr:is(:hover, :focus-within),
+.table-wrapper tbody tr:is(:hover, :focus-within) .sticky-col { background-color: var(--well); }
+.table-wrapper tbody tr[data-selected='true'],
+.table-wrapper tbody tr[data-selected='true'] .sticky-col {
+  background-color: color-mix(in srgb, var(--swell) 18%, var(--panel));
+}
+.table-wrapper tbody tr[data-selected='true'] > td:first-child { box-shadow: inset 3px 0 var(--link); }
+.table-wrapper .table-body > tr[data-row-id] > td { padding-block: var(--table-cell-y, .8rem); }
+.table-wrapper :is(th,td) { scroll-margin-block-start: 3.5rem; }
+
 /* 表格横向滚动 */
 .table-wrapper {
   --select-col-width: 52px; /* 勾选列宽度：px-6 (24px*2) + checkbox (16px) */

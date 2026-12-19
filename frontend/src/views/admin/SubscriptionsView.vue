@@ -1,170 +1,176 @@
 <template>
   <AppLayout>
-    <TablePageLayout>
-      <template #filters>
-        <!-- Top Toolbar: Left (search + filters) / Right (actions) -->
-        <div class="flex flex-wrap items-start justify-between gap-4">
-          <!-- Left: Fuzzy user search + filters (wrap to multiple lines) -->
-          <div class="flex flex-1 flex-wrap items-center gap-3">
-            <!-- User Search -->
-            <div
-              class="relative w-full sm:w-64"
-              data-filter-user-search
-            >
-              <Icon
-                name="search"
-                size="md"
-                class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-              />
-              <input
-                v-model="filterUserKeyword"
-                type="text"
-                :placeholder="t('admin.users.searchUsers')"
-                class="input pl-10 pr-8"
-                @input="debounceSearchFilterUsers"
-                @focus="showFilterUserDropdown = true"
-              />
-              <button
-                v-if="selectedFilterUser"
-                @click="clearFilterUser"
-                type="button"
-                class="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-                :title="t('common.clear')"
-              >
-                <Icon name="x" size="sm" :stroke-width="2" />
-              </button>
-
-              <!-- User Dropdown -->
-              <div
-                v-if="showFilterUserDropdown && (filterUserResults.length > 0 || filterUserKeyword)"
-                class="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-700 dark:bg-dark-800"
-              >
-                <div
-                  v-if="filterUserLoading"
-                  class="px-4 py-3 text-sm text-gray-500 dark:text-gray-400"
-                >
-                  {{ t('common.loading') }}
-                </div>
-                <div
-                  v-else-if="filterUserResults.length === 0 && filterUserKeyword"
-                  class="px-4 py-3 text-sm text-gray-500 dark:text-gray-400"
-                >
-                  {{ t('common.noOptionsFound') }}
+    <AdminListLayout :title="t('nav.subscriptions')" :total="pagination.total" :loading="loading"
+      :failed="listFailed" :fields="[filterUserKeyword, filters.status, filters.group_id, filters.platform]" @reset="resetFilters" @retry="loadSubscriptions">
+      <template #tools>
+        <button
+          @click="loadSubscriptions"
+          :disabled="loading"
+          class="btn btn-secondary"
+          :title="t('common.refresh')" :aria-label="t('common.refresh')"
+        >
+          <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
+        </button>
+        <!-- Column Settings Dropdown -->
+        <div class="relative" ref="columnDropdownRef" @keydown.esc.stop="showColumnDropdown = false; columnToggle?.focus()">
+          <button
+            ref="columnToggle" :aria-expanded="showColumnDropdown"
+            @click="showColumnDropdown = !showColumnDropdown"
+            class="btn btn-secondary px-2 md:px-3"
+            :title="t('admin.users.columnSettings')"
+          >
+            <svg class="h-4 w-4 md:mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 4.5v15m6-15v15m-10.875 0h15.75c.621 0 1.125-.504 1.125-1.125V5.625c0-.621-.504-1.125-1.125-1.125H4.125C3.504 4.5 3 5.004 3 5.625v12.75c0 .621.504 1.125 1.125 1.125z" />
+            </svg>
+            <span class="hidden md:inline">{{ t('admin.users.columnSettings') }}</span>
+          </button>
+          <!-- Dropdown menu -->
+          <div
+            v-if="showColumnDropdown"
+            class="absolute right-0 z-50 mt-2 w-48 origin-top-right rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-700 dark:bg-dark-800"
+          >
+            <div class="p-2">
+              <!-- User column mode selection -->
+              <div class="mb-2 border-b border-gray-200 pb-2 dark:border-dark-700">
+                <div class="px-3 py-1 text-xs font-medium text-gray-500 dark:text-gray-400">
+                  {{ t('admin.subscriptions.columns.user') }}
                 </div>
                 <button
-                  v-for="user in filterUserResults"
-                  :key="user.id"
-                  type="button"
-                  @click="selectFilterUser(user)"
-                  class="w-full px-4 py-2 text-left text-sm hover:bg-gray-100 dark:hover:bg-dark-700"
+                  @click="setUserColumnMode('email')"
+                  class="flex w-full items-center justify-between rounded-md px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-dark-700"
                 >
-                  <span class="font-medium text-gray-900 dark:text-white">{{ user.email }}</span>
-                  <span class="ml-2 text-gray-500 dark:text-gray-400">#{{ user.id }}</span>
+                  <span>{{ t('admin.users.columns.email') }}</span>
+                  <Icon v-if="userColumnMode === 'email'" name="check" size="sm" class="text-primary-500" />
+                </button>
+                <button
+                  @click="setUserColumnMode('username')"
+                  class="flex w-full items-center justify-between rounded-md px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-dark-700"
+                >
+                  <span>{{ t('admin.users.columns.username') }}</span>
+                  <Icon v-if="userColumnMode === 'username'" name="check" size="sm" class="text-primary-500" />
                 </button>
               </div>
-            </div>
-
-            <!-- Filters -->
-            <div class="w-full sm:w-40">
-              <Select
-                v-model="filters.status"
-                :options="statusOptions"
-                :placeholder="t('admin.subscriptions.allStatus')"
-                @change="applyFilters"
-              />
-            </div>
-            <div class="w-full sm:w-48">
-              <Select
-                v-model="filters.group_id"
-                :options="groupOptions"
-                :placeholder="t('admin.subscriptions.allGroups')"
-                @change="applyFilters"
-              />
-            </div>
-            <div class="w-full sm:w-40">
-              <Select
-                v-model="filters.platform"
-                :options="platformFilterOptions"
-                :placeholder="t('admin.subscriptions.allPlatforms')"
-                @change="applyFilters"
-              />
-            </div>
-          </div>
-
-          <!-- Right: Actions -->
-          <div class="ml-auto flex flex-wrap items-center justify-end gap-3">
-            <button
-              @click="loadSubscriptions"
-              :disabled="loading"
-              class="btn btn-secondary"
-              :title="t('common.refresh')"
-            >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
-            <!-- Column Settings Dropdown -->
-            <div class="relative" ref="columnDropdownRef">
+              <!-- Other columns toggle -->
               <button
-                @click="showColumnDropdown = !showColumnDropdown"
-                class="btn btn-secondary px-2 md:px-3"
-                :title="t('admin.users.columnSettings')"
+                v-for="col in toggleableColumns"
+                :key="col.key"
+                :aria-pressed="isColumnVisible(col.key)" @click="toggleColumn(col.key)"
+                class="flex w-full items-center justify-between rounded-md px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-dark-700"
               >
-                <svg class="h-4 w-4 md:mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.5">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 4.5v15m6-15v15m-10.875 0h15.75c.621 0 1.125-.504 1.125-1.125V5.625c0-.621-.504-1.125-1.125-1.125H4.125C3.504 4.5 3 5.004 3 5.625v12.75c0 .621.504 1.125 1.125 1.125z" />
-                </svg>
-                <span class="hidden md:inline">{{ t('admin.users.columnSettings') }}</span>
+                <span>{{ col.label }}</span>
+                <Icon v-if="isColumnVisible(col.key)" name="check" size="sm" class="text-primary-500" />
               </button>
-              <!-- Dropdown menu -->
-              <div
-                v-if="showColumnDropdown"
-                class="absolute right-0 z-50 mt-2 w-48 origin-top-right rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-700 dark:bg-dark-800"
-              >
-                <div class="p-2">
-                  <!-- User column mode selection -->
-                  <div class="mb-2 border-b border-gray-200 pb-2 dark:border-dark-700">
-                    <div class="px-3 py-1 text-xs font-medium text-gray-500 dark:text-gray-400">
-                      {{ t('admin.subscriptions.columns.user') }}
-                    </div>
-                    <button
-                      @click="setUserColumnMode('email')"
-                      class="flex w-full items-center justify-between rounded-md px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-dark-700"
-                    >
-                      <span>{{ t('admin.users.columns.email') }}</span>
-                      <Icon v-if="userColumnMode === 'email'" name="check" size="sm" class="text-primary-500" />
-                    </button>
-                    <button
-                      @click="setUserColumnMode('username')"
-                      class="flex w-full items-center justify-between rounded-md px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-dark-700"
-                    >
-                      <span>{{ t('admin.users.columns.username') }}</span>
-                      <Icon v-if="userColumnMode === 'username'" name="check" size="sm" class="text-primary-500" />
-                    </button>
-                  </div>
-                  <!-- Other columns toggle -->
-                  <button
-                    v-for="col in toggleableColumns"
-                    :key="col.key"
-                    @click="toggleColumn(col.key)"
-                    class="flex w-full items-center justify-between rounded-md px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-dark-700"
-                  >
-                    <span>{{ col.label }}</span>
-                    <Icon v-if="isColumnVisible(col.key)" name="check" size="sm" class="text-primary-500" />
-                  </button>
-                </div>
-              </div>
             </div>
-            <button
-              @click="showGuideModal = true"
-              class="btn btn-secondary"
-              :title="t('admin.subscriptions.guide.showGuide')"
-            >
-              <Icon name="questionCircle" size="md" />
-            </button>
-            <button @click="showAssignModal = true" class="btn btn-primary">
-              <Icon name="plus" size="md" class="mr-2" />
-              {{ t('admin.subscriptions.assignSubscription') }}
-            </button>
           </div>
         </div>
+        <button
+          @click="showGuideModal = true"
+          class="btn btn-secondary"
+          :title="t('admin.subscriptions.guide.showGuide')"
+        >
+          <Icon name="questionCircle" size="md" />
+        </button>
+        <button @click="showAssignModal = true" class="btn btn-primary">
+          <Icon name="plus" size="md" class="mr-2" />
+          {{ t('admin.subscriptions.assignSubscription') }}
+        </button>
+      </template>
+      <template #filters>
+        <div class="admin-fields">
+          <!-- User Search -->
+          <div
+            class="relative w-full sm:w-64"
+            data-filter-user-search @keydown.esc="showFilterUserDropdown = false"
+          >
+            <Icon
+              name="search"
+              size="md"
+              class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+            />
+            <input
+              v-model="filterUserKeyword"
+              :aria-label="t('admin.users.searchUsers')"
+              type="text"
+              :placeholder="t('admin.users.searchUsers')"
+              class="input pl-10 pr-8"
+              @input="debounceSearchFilterUsers"
+              @focus="showFilterUserDropdown = !selectedFilterUser"
+            />
+            <button
+              v-if="selectedFilterUser"
+              :aria-label="t('admin.workbench.reset')"
+              @click="clearFilterUser"
+              type="button"
+              class="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+              :title="t('common.clear')"
+            >
+              <Icon name="x" size="sm" :stroke-width="2" />
+            </button>
+
+            <!-- User Dropdown -->
+            <div
+              v-if="showFilterUserDropdown && (filterUserResults.length > 0 || filterUserKeyword)"
+              class="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-lg border border-gray-200 bg-white shadow-lg dark:border-dark-700 dark:bg-dark-800"
+            >
+              <div
+                v-if="filterUserLoading"
+                class="px-4 py-3 text-sm text-gray-500 dark:text-gray-400"
+              >
+                {{ t('common.loading') }}
+              </div>
+              <div
+                v-else-if="filterUserResults.length === 0 && filterUserKeyword"
+                class="px-4 py-3 text-sm text-gray-500 dark:text-gray-400"
+              >
+                {{ t('common.noOptionsFound') }}
+              </div>
+              <button
+                v-for="user in filterUserResults"
+                :key="user.id"
+                type="button"
+                @click="selectFilterUser(user)"
+                class="w-full px-4 py-2 text-left text-sm hover:bg-gray-100 dark:hover:bg-dark-700"
+              >
+                <span class="font-medium text-gray-900 dark:text-white">{{ user.email }}</span>
+                <span class="ml-2 text-gray-500 dark:text-gray-400">#{{ user.id }}</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Filters -->
+          <div class="w-full sm:w-40">
+            <Select
+              v-model="filters.status"
+              :options="statusOptions"
+              :placeholder="t('admin.subscriptions.allStatus')"
+              :aria-label="t('admin.subscriptions.allStatus')"
+              @change="applyFilters"
+            />
+          </div>
+          <div class="w-full sm:w-48">
+            <Select
+              v-model="filters.group_id"
+              :options="groupOptions"
+              :placeholder="t('admin.subscriptions.allGroups')"
+              :aria-label="t('admin.subscriptions.allGroups')"
+              @change="applyFilters"
+            />
+          </div>
+          <div class="w-full sm:w-40">
+            <Select
+              v-model="filters.platform"
+              :options="platformFilterOptions"
+              :placeholder="t('admin.subscriptions.allPlatforms')"
+              :aria-label="t('admin.subscriptions.allPlatforms')"
+              @change="applyFilters"
+            />
+          </div>
+        </div>
+      </template>
+      <template #notice>
+        <p v-if="unresolvedUser" role="status" class="px-4 pb-3 text-sm text-[var(--link)]">{{ t('admin.workbench.chooseUser') }}</p>
+      </template>
+      <template #selection>
         <div
           v-if="selectedCount > 0"
           class="mt-3 space-y-2 rounded-xl border border-primary-200 bg-primary-50 p-3 dark:border-primary-800 dark:bg-primary-900/20"
@@ -180,7 +186,7 @@
               type="button"
               :class="action === 'revoke' ? 'btn btn-danger btn-sm' : 'btn btn-secondary btn-sm'"
               :data-test="`bulk-${action}`"
-              :disabled="loading || bulkTargets[action].length === 0"
+              :disabled="loading || listFailed || unresolvedUser || bulkTargets[action].length === 0"
               @click="openBulkAction(action)"
             >
               {{ t(`admin.subscriptions.bulk.${action}`) }} ({{ bulkTargets[action].length }})
@@ -195,6 +201,7 @@
 
       <!-- Subscriptions Table -->
       <template #table>
+        <div class="contents" :inert="loading || listFailed || unresolvedUser">
         <DataTable
           :columns="columns"
           :data="subscriptions"
@@ -426,23 +433,25 @@
                 <Icon name="calendar" size="sm" />
                 <span class="text-xs">{{ t('admin.subscriptions.adjust') }}</span>
               </button>
-              <button
-                v-if="row.status === 'active'"
-                @click="handleResetQuota(row)"
-                :disabled="resettingQuota && resettingSubscription?.id === row.id"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-orange-50 hover:text-orange-600 dark:hover:bg-orange-900/20 dark:hover:text-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <Icon name="refresh" size="sm" />
-                <span class="text-xs">{{ t('admin.subscriptions.resetQuota') }}</span>
-              </button>
-              <button
-                v-if="row.status === 'active'"
-                @click="handleRevoke(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
-              >
-                <Icon name="ban" size="sm" />
-                <span class="text-xs">{{ t('admin.subscriptions.revoke') }}</span>
-              </button>
+              <RowActions v-if="row.status === 'active'" :label="`#${row.id} · ${row.group?.name ?? row.group_id}`">
+                <button
+                  v-if="row.status === 'active'"
+                  @click="handleResetQuota(row)"
+                  :disabled="resettingQuota && resettingSubscription?.id === row.id"
+                  class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-orange-50 hover:text-orange-600 dark:hover:bg-orange-900/20 dark:hover:text-orange-400 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Icon name="refresh" size="sm" />
+                  <span class="text-xs">{{ t('admin.subscriptions.resetQuota') }}</span>
+                </button>
+                <button
+                  v-if="row.status === 'active'"
+                  data-danger @click="handleRevoke(row)"
+                  class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
+                >
+                  <Icon name="ban" size="sm" />
+                  <span class="text-xs">{{ t('admin.subscriptions.revoke') }}</span>
+                </button>
+              </RowActions>
               <button
                 v-if="row.status === 'revoked'"
                 @click="handleRestore(row)"
@@ -455,7 +464,10 @@
           </template>
 
           <template #empty>
-            <EmptyState
+            <button v-if="!listFailed && hasFilters" type="button" class="btn btn-secondary" @click="resetFilters">
+              {{ t('admin.workbench.noResults') }} · {{ t('admin.workbench.reset') }}
+            </button>
+            <EmptyState v-else-if="!listFailed"
               :title="t('admin.subscriptions.noSubscriptionsYet')"
               :description="t('admin.subscriptions.assignFirstSubscription')"
               :action-text="t('admin.subscriptions.assignSubscription')"
@@ -463,6 +475,7 @@
             />
           </template>
         </DataTable>
+        </div>
       </template>
 
       <!-- Pagination -->
@@ -476,7 +489,7 @@
         @update:pageSize="handlePageSizeChange"
       />
       </template>
-    </TablePageLayout>
+    </AdminListLayout>
 
     <BulkSubscriptionActionDialog
       v-if="bulkAction !== null"
@@ -726,37 +739,43 @@
 
     <!-- Revoke Confirmation Dialog -->
     <ConfirmDialog
-      :show="showRevokeDialog"
+      :show="showRevokeDialog" :busy="mutationBusy"
       :title="t('admin.subscriptions.revokeSubscription')"
-      :message="t('admin.subscriptions.revokeConfirm', { user: revokingSubscription?.user?.email })"
+      :message="t('admin.subscriptions.revokeConfirm', { user: revokingSubscription?.user?.email ?? `#${revokingSubscription?.user_id}` })"
       :confirm-text="t('admin.subscriptions.revoke')"
       :cancel-text="t('common.cancel')"
       :danger="true"
       @confirm="confirmRevoke"
       @cancel="showRevokeDialog = false"
-    />
+    >
+      <p class="text-sm font-semibold">#{{ revokingSubscription?.id }} · {{ revokingSubscription?.group?.name ?? revokingSubscription?.group_id }}</p>
+    </ConfirmDialog>
 
     <!-- Restore Confirmation Dialog -->
     <ConfirmDialog
-      :show="showRestoreDialog"
+      :show="showRestoreDialog" :busy="mutationBusy"
       :title="t('admin.subscriptions.restoreSubscription')"
-      :message="t('admin.subscriptions.restoreConfirm', { user: restoringSubscription?.user?.email })"
+      :message="t('admin.subscriptions.restoreConfirm', { user: restoringSubscription?.user?.email ?? `#${restoringSubscription?.user_id}` })"
       :confirm-text="t('admin.subscriptions.restore')"
       :cancel-text="t('common.cancel')"
       @confirm="confirmRestore"
       @cancel="showRestoreDialog = false"
-    />
+    >
+      <p class="text-sm font-semibold">#{{ restoringSubscription?.id }} · {{ restoringSubscription?.group?.name ?? restoringSubscription?.group_id }}</p>
+    </ConfirmDialog>
 
     <!-- Reset Quota Confirmation Dialog -->
     <ConfirmDialog
-      :show="showResetQuotaConfirm"
+      :show="showResetQuotaConfirm" :busy="resettingQuota" :danger="true"
       :title="t('admin.subscriptions.resetQuotaTitle')"
-      :message="t('admin.subscriptions.resetQuotaConfirm', { user: resettingSubscription?.user?.email })"
+      :message="t('admin.subscriptions.resetQuotaConfirm', { user: resettingSubscription?.user?.email ?? `#${resettingSubscription?.user_id}` })"
       :confirm-text="t('admin.subscriptions.resetQuota')"
       :cancel-text="t('common.cancel')"
       @confirm="confirmResetQuota"
       @cancel="showResetQuotaConfirm = false"
-    />
+    >
+      <p class="text-sm font-semibold">#{{ resettingSubscription?.id }} · {{ resettingSubscription?.group?.name ?? resettingSubscription?.group_id }}</p>
+    </ConfirmDialog>
     <!-- Subscription Guide Modal -->
     <teleport to="body">
       <transition name="modal">
@@ -853,7 +872,8 @@ import type { Column } from '@/components/common/types'
 import { formatDateTimeToMinute } from '@/utils/format'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import RowActions from '@/components/admin/RowActions.vue'
+import AdminListLayout from '@/components/admin/AdminListLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -1009,6 +1029,9 @@ const statusOptions = computed(() => [
 
 const subscriptions = ref<UserSubscription[]>([])
 const groups = ref<Group[]>([])
+const listFailed = ref(false)
+const columnToggle = ref<HTMLButtonElement>()
+const mutationBusy = ref(false)
 const loading = ref(false)
 let abortController: AbortController | null = null
 
@@ -1033,7 +1056,7 @@ const handleSelectedKeysUpdate = (keys: Array<string | number>) => {
   setSelectedIds(keys.filter((key): key is number => typeof key === 'number' && visibleIds.has(key)))
 }
 const openBulkAction = (action: SubscriptionBulkAction) => {
-  if (loading.value || bulkTargets.value[action].length === 0) return
+  if (loading.value || listFailed.value || unresolvedUser.value || bulkTargets.value[action].length === 0) return
   bulkSubscriptions.value = [...bulkTargets.value[action]]
   bulkAction.value = action
 }
@@ -1128,6 +1151,13 @@ const subscriptionGroupOptions = computed(() =>
     }))
 )
 
+const unresolvedUser = computed(() => !!filterUserKeyword.value.trim() && !selectedFilterUser.value)
+const hasFilters = computed(() => !!filterUserKeyword.value || Object.values(filters).some(Boolean))
+function resetFilters() {
+  Object.assign(filters, { status: '', group_id: '', platform: '' })
+  clearFilterUser()
+}
+
 const applyFilters = () => {
   clearSelection()
   pagination.page = 1
@@ -1160,6 +1190,7 @@ const loadSubscriptions = async () => {
       }
     )
     if (signal.aborted || abortController !== requestController) return
+    listFailed.value = false
     subscriptions.value = response.items
     const visibleIds = new Set(response.items.map((subscription) => subscription.id))
     setSelectedIds(selectedIds.value.filter((id) => visibleIds.has(id)))
@@ -1169,6 +1200,7 @@ const loadSubscriptions = async () => {
     if (signal.aborted || error?.name === 'AbortError' || error?.code === 'ERR_CANCELED') {
       return
     }
+    listFailed.value = true
     appStore.showError(t('admin.subscriptions.failedToLoad'))
     console.error('Error loading subscriptions:', error)
   } finally {
@@ -1188,40 +1220,40 @@ const loadGroups = async () => {
 }
 
 // Toolbar user filter search with debounce
-const debounceSearchFilterUsers = () => {
-  if (filterUserSearchTimeout) {
-    clearTimeout(filterUserSearchTimeout)
-  }
-  filterUserSearchTimeout = setTimeout(searchFilterUsers, 300)
+let userFilterVersion = 0
+function stopFilterSearch() {
+  userFilterVersion++
+  if (filterUserSearchTimeout) clearTimeout(filterUserSearchTimeout)
+  filterUserLoading.value = false
+  filterUserResults.value = []
 }
-
-const searchFilterUsers = async () => {
+function debounceSearchFilterUsers() {
+  stopFilterSearch()
+  clearSelection()
   const keyword = filterUserKeyword.value.trim()
-
-  // Clear active user filter if user modified the search keyword
-  if (selectedFilterUser.value && keyword !== selectedFilterUser.value.email) {
+  if (selectedFilterUser.value) {
     selectedFilterUser.value = null
     filters.user_id = null
     applyFilters()
   }
-
-  if (!keyword) {
-    filterUserResults.value = []
-    return
-  }
-
+  showFilterUserDropdown.value = !!keyword
+  if (!keyword) return
+  const version = userFilterVersion
   filterUserLoading.value = true
-  try {
-    filterUserResults.value = await adminAPI.usage.searchUsers(keyword)
-  } catch (error) {
-    console.error('Failed to search users:', error)
-    filterUserResults.value = []
-  } finally {
-    filterUserLoading.value = false
-  }
+  filterUserSearchTimeout = setTimeout(async () => {
+    try {
+      const results = await adminAPI.usage.searchUsers(keyword)
+      if (version === userFilterVersion) filterUserResults.value = results
+    } catch {
+      if (version === userFilterVersion) appStore.showError(t('common.error'))
+    } finally {
+      if (version === userFilterVersion) filterUserLoading.value = false
+    }
+  }, 300)
 }
 
 const selectFilterUser = (user: SimpleUser) => {
+  stopFilterSearch()
   selectedFilterUser.value = user
   filterUserKeyword.value = user.email
   showFilterUserDropdown.value = false
@@ -1230,6 +1262,7 @@ const selectFilterUser = (user: SimpleUser) => {
 }
 
 const clearFilterUser = () => {
+  stopFilterSearch()
   selectedFilterUser.value = null
   filterUserKeyword.value = ''
   filterUserResults.value = []
@@ -1435,17 +1468,19 @@ const handleRevoke = (subscription: UserSubscription) => {
 }
 
 const confirmRevoke = async () => {
-  if (!revokingSubscription.value) return
-
+  if (!revokingSubscription.value || !showRevokeDialog.value || mutationBusy.value) return
+  mutationBusy.value = true
   try {
     await adminAPI.subscriptions.revoke(revokingSubscription.value.id)
     appStore.showSuccess(t('admin.subscriptions.subscriptionRevoked'))
     showRevokeDialog.value = false
     revokingSubscription.value = null
-    loadSubscriptions()
+    await loadSubscriptions()
   } catch (error: any) {
     appStore.showError(error.response?.data?.detail || t('admin.subscriptions.failedToRevoke'))
     console.error('Error revoking subscription:', error)
+  } finally {
+    mutationBusy.value = false
   }
 }
 
@@ -1455,17 +1490,19 @@ const handleRestore = (subscription: UserSubscription) => {
 }
 
 const confirmRestore = async () => {
-  if (!restoringSubscription.value) return
-
+  if (!restoringSubscription.value || !showRestoreDialog.value || mutationBusy.value) return
+  mutationBusy.value = true
   try {
     await adminAPI.subscriptions.restore(restoringSubscription.value.id)
     appStore.showSuccess(t('admin.subscriptions.subscriptionRestored'))
     showRestoreDialog.value = false
     restoringSubscription.value = null
-    loadSubscriptions()
+    await loadSubscriptions()
   } catch (error: any) {
     appStore.showError(error.response?.data?.detail || t('admin.subscriptions.failedToRestore'))
     console.error('Error restoring subscription:', error)
+  } finally {
+    mutationBusy.value = false
   }
 }
 
@@ -1616,9 +1653,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   document.removeEventListener('click', handleClickOutside)
-  if (filterUserSearchTimeout) {
-    clearTimeout(filterUserSearchTimeout)
-  }
+  abortController?.abort()
+  stopFilterSearch()
   if (userSearchTimeout) {
     clearTimeout(userSearchTimeout)
   }

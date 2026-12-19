@@ -24,6 +24,24 @@ async function openRefund(overrides: Partial<PaymentOrder> = {}) {
 const warning = 'payment.admin.insufficientBalance'
 
 describe('refund balance warning', () => {
+  it('keeps the payment currency separate and blocks invalid or in-flight submissions', async () => {
+    const wrapper = await openRefund({ currency: 'CNY', pay_amount: 710, status: 'PARTIALLY_REFUNDED', refund_amount: 80 })
+    expect(wrapper.text()).toContain('710.00 CNY')
+    expect(wrapper.text()).toContain('$20.00')
+    await wrapper.get('textarea').setValue('test')
+    for (const value of ['', '0', '-2', '20.01']) {
+      await wrapper.get('input[type="number"]').setValue(value)
+      await wrapper.get('form').trigger('submit')
+    }
+    await wrapper.get('input[type="number"]').setValue('20')
+    await wrapper.setProps({ submitting: true })
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('confirm')).toBeUndefined()
+    await wrapper.setProps({ submitting: false })
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('confirm')).toEqual([[{ amount: 20, reason: 'test', deduct_balance: true, force: false }]])
+  })
+
   it('compares the available balance with the edited refund amount', async () => {
     const wrapper = await openRefund()
     expect(wrapper.text()).toContain(warning)

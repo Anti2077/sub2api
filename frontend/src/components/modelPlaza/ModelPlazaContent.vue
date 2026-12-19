@@ -1,9 +1,17 @@
 <template>
   <div class="space-y-5">
+    <ModelServiceNav v-if="embedded" :busy="loading" :failed="error" :model="linkedModel(names)"
+      :summary="error ? t('modelPlaza.loadFailed') : t('serviceRail.models', { count: names.length, groups: filteredGroups.length })" />
     <!-- 页头(独立形态下展示标题;后台形态 AppHeader 已有页面标题) -->
-    <div v-if="!embedded">
-      <h1 class="text-2xl font-bold tracking-tight text-gray-900 dark:text-white sm:text-3xl">{{ t('modelPlaza.title') }}</h1>
-      <p class="mt-1.5 text-sm text-gray-500 dark:text-dark-400">{{ t('modelPlaza.description') }}</p>
+    <div v-if="!embedded" data-smoke-quiet>
+      <div class="flex flex-wrap items-center gap-2">
+        <h1 class="me-auto text-2xl font-bold tracking-tight text-gray-900 dark:text-white sm:text-3xl">{{ t('modelPlaza.title') }}</h1>
+        <div class="flex items-center rounded-xl bg-[var(--paper)]">
+          <PublicThemeButton />
+          <SmokeToggle compact />
+        </div>
+      </div>
+      <p class="mt-1.5 text-sm text-gray-700 dark:text-dark-300">{{ t('modelPlaza.description') }}</p>
     </div>
 
     <!-- 全局价格说明(管理员配置,Markdown) -->
@@ -16,7 +24,7 @@
     <!-- 未登录提示 -->
     <p
       v-if="!isAuthenticated"
-      class="flex items-center gap-1.5 text-xs text-gray-400 dark:text-dark-500"
+      class="flex items-center gap-1.5 text-xs text-gray-700 dark:text-dark-300"
     >
       <Icon name="infoCircle" size="xs" class="h-3.5 w-3.5" />
       {{ t('modelPlaza.anonymousHint') }}
@@ -30,11 +38,13 @@
       v-else-if="error"
       class="rounded-2xl border border-red-200 bg-red-50 px-5 py-8 text-center text-sm text-red-600 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300"
     >
-      {{ t('modelPlaza.loadFailed') }}
+      <span role="alert">{{ t('modelPlaza.loadFailed') }}</span>
+      <button type="button" class="btn btn-secondary mx-3" @click="$emit('retry')">{{ t('common.tryAgain') }}</button>
     </div>
     <template v-else>
       <!-- 筛选区:平台 → 分组 → 倍率 -->
       <PlazaFilterBar
+        class="card p-4"
         :platforms="platforms"
         :groups="groupOptions"
         :rates="rates"
@@ -47,14 +57,25 @@
         @update:rate="selectedRate = $event"
         @update:search="searchQuery = $event"
       />
+      <button v-if="searchActive" type="button" class="btn btn-secondary btn-sm" @click="resetFilters">
+        <Icon name="refresh" size="sm" />{{ t('serviceRail.reset') }}
+      </button>
 
       <!-- 分组分节的模型清单(默认按生效倍率升序) -->
-      <div v-if="filteredGroups.length > 0" class="space-y-5">
-        <PlazaGroupSection v-for="g in filteredGroups" :key="g.id" :group="g" />
+      <div v-if="filteredGroups.length > 0" v-tide-results="filteredGroups" class="space-y-5">
+        <PlazaGroupSection v-for="g in filteredGroups" :key="g.id" :group="g">
+          <template v-if="showChannels" #actions="{ model }">
+            <RouterLink v-if="!model.includes(',')" :to="{ path: '/available-channels', query: { model } }"
+              class="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[var(--link)] hover:bg-[var(--well)]"
+              :aria-label="t('serviceRail.find', { model })">
+              <Icon name="server" size="xs" />{{ t('nav.availableChannels') }}
+            </RouterLink>
+          </template>
+        </PlazaGroupSection>
       </div>
       <div
         v-else
-        class="rounded-2xl border border-dashed border-gray-300 px-5 py-12 text-center text-sm text-gray-500 dark:border-dark-600 dark:text-dark-400"
+        class="rounded-2xl border border-dashed border-gray-300 bg-[var(--panel)] px-5 py-12 text-center text-sm text-[var(--muted)] dark:border-dark-600"
       >
         {{ searchActive ? t('modelPlaza.noSearchResult') : t('modelPlaza.empty') }}
       </div>
@@ -65,13 +86,20 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { vTideResults } from '@/components/common/tideResults'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import Icon from '@/components/icons/Icon.vue'
+import PublicThemeButton from '@/components/publicPages/PublicThemeButton.vue'
+import SmokeToggle from '@/components/common/SmokeToggle.vue'
 import PlazaFilterBar from './PlazaFilterBar.vue'
+import ModelServiceNav from './ModelServiceNav.vue'
+import { useModelSearch } from '@/composables/useModelSearch'
 import PlazaGroupSection from './PlazaGroupSection.vue'
 import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
 import { useAuthStore } from '@/stores/auth'
+import { useAppStore } from '@/stores/app'
+import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 
 const props = defineProps<{
   response: ModelPlazaResponse | null
@@ -84,13 +112,22 @@ const props = defineProps<{
 const { t } = useI18n()
 const authStore = useAuthStore()
 const isAuthenticated = computed(() => authStore.isAuthenticated)
+const appStore = useAppStore()
+const showChannels = computed(() => props.embedded && isAuthenticated.value && !authStore.isSimpleMode &&
+  !appStore.backendModeEnabled && isFeatureFlagEnabled(FeatureFlags.availableChannels))
 
 const selectedPlatform = ref<string>('all')
 const selectedGroupId = ref<number | 'all'>('all')
 const selectedRate = ref<number | 'all'>('all')
-const searchQuery = ref('')
+defineEmits<{ retry: [] }>()
+const { searchQuery, matches, linkedModel } = useModelSearch(Boolean(props.embedded))
 
-const searchActive = computed(() => searchQuery.value.trim() !== '')
+const searchActive = computed(() => Boolean(searchQuery.value.trim()) || selectedPlatform.value !== 'all' ||
+  selectedGroupId.value !== 'all' || selectedRate.value !== 'all')
+function resetFilters() {
+  selectedPlatform.value = selectedGroupId.value = selectedRate.value = 'all'
+  searchQuery.value = ''
+}
 
 const descriptionHtml = computed(() => {
   const md = props.response?.description?.trim()
@@ -150,7 +187,7 @@ const filteredGroups = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   if (q) {
     groups = groups
-      .map((g) => ({ ...g, models: g.models.filter((m) => m.name.toLowerCase().includes(q)) }))
+      .map((g) => ({ ...g, models: g.models.filter((model) => matches(model.name)) }))
       .filter((g) => g.models.length > 0)
   }
   // 专属倍率会改变生效值,不能只依赖后端按默认倍率的排序。
@@ -158,6 +195,7 @@ const filteredGroups = computed(() => {
     (a, b) => effectiveRate(a) - effectiveRate(b) || a.name.localeCompare(b.name)
   )
 })
+const names = computed(() => [...new Set(filteredGroups.value.flatMap(group => group.models.map(model => model.name)))])
 </script>
 
 <style scoped>

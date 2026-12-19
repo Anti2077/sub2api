@@ -1,103 +1,98 @@
 <template>
-  <div class="space-y-6">
-    <!-- Date Range Filter -->
-    <div class="card p-4">
-      <div class="flex flex-wrap items-center gap-4">
-        <div class="flex items-center gap-2">
-          <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('dashboard.timeRange') }}:</span>
-          <DateRangePicker :start-date="startDate" :end-date="endDate" @update:startDate="$emit('update:startDate', $event)" @update:endDate="$emit('update:endDate', $event)" @change="$emit('dateRangeChange', $event)" />
-        </div>
-        <button @click="$emit('refresh')" :disabled="loading" class="btn btn-secondary">
-          {{ t('common.refresh') }}
-        </button>
-        <div class="ml-auto flex items-center gap-2">
-          <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('dashboard.granularity') }}:</span>
-          <div class="w-28">
-            <Select :model-value="granularity" :options="[{value:'day', label:t('dashboard.day')}, {value:'hour', label:t('dashboard.hour')}]" @update:model-value="$emit('update:granularity', $event)" @change="$emit('granularityChange')" />
-          </div>
-        </div>
+  <div class="activity">
+    <div class="filters">
+      <div class="range" role="group" :aria-label="t('dashboard.timeRange')">
+        <DateRangePicker
+          :start-date="startDate"
+          :end-date="endDate"
+          @update:start-date="$emit('update:startDate', $event)"
+          @update:end-date="$emit('update:endDate', $event)"
+        />
       </div>
+      <span class="text-sm">{{ t('dashboard.rangeScope') }}</span>
     </div>
-
-    <!-- Charts Grid -->
-    <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
-      <!-- Model Distribution Chart -->
-      <div class="card relative overflow-hidden p-4">
-        <div v-if="loading" class="absolute inset-0 z-10 flex items-center justify-center bg-white/50 backdrop-blur-sm dark:bg-dark-800/50">
-          <LoadingSpinner size="md" />
+    <section class="dash-panel trend" aria-labelledby="trend-heading">
+      <header class="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="trend-heading" class="dash-heading">{{ t('dashboard.lens.trend') }}</h2>
+        <div class="resolution" role="group" :aria-label="t('dashboard.granularity')">
+          <button
+            v-for="unit in units"
+            :key="unit"
+            type="button"
+            :aria-pressed="granularity === unit"
+            @click="$emit('update:granularity', unit)"
+          >{{ t(`dashboard.${unit}`) }}</button>
         </div>
-        <h3 class="mb-4 text-sm font-semibold text-gray-900 dark:text-white">{{ t('dashboard.modelDistribution') }}</h3>
-        <div class="flex flex-col items-center gap-4 sm:flex-row sm:gap-6">
-          <div class="h-48 w-48 shrink-0">
-            <Doughnut v-if="modelData" :data="modelData" :options="doughnutOptions" />
-            <div v-else class="flex h-full items-center justify-center text-sm text-gray-500 dark:text-gray-400">{{ t('dashboard.noDataAvailable') }}</div>
-          </div>
-          <div class="max-h-48 w-full min-w-0 flex-1 overflow-auto">
-            <table class="w-full text-xs">
-              <thead>
-                <tr class="text-gray-500 dark:text-gray-400">
-                  <th class="pb-2 text-left">{{ t('dashboard.model') }}</th>
-                  <th class="pb-2 text-right">{{ t('dashboard.requests') }}</th>
-                  <th class="pb-2 text-right">{{ t('dashboard.tokens') }}</th>
-                  <th class="pb-2 text-right">{{ t('dashboard.actual') }}</th>
-                  <th class="pb-2 text-right">{{ t('dashboard.standard') }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="model in models" :key="model.model" class="border-t border-gray-100 dark:border-dark-700">
-                  <td class="max-w-[100px] truncate py-1.5 font-medium text-gray-900 dark:text-white" :title="model.model">{{ model.model }}</td>
-                  <td class="py-1.5 text-right text-gray-600 dark:text-gray-400">{{ formatNumber(model.requests) }}</td>
-                  <td class="py-1.5 text-right text-gray-600 dark:text-gray-400">{{ formatTokens(model.total_tokens) }}</td>
-                  <td class="py-1.5 text-right text-green-600 dark:text-green-400">${{ formatCost(model.actual_cost) }}</td>
-                  <td class="py-1.5 text-right text-gray-400 dark:text-gray-500">${{ formatCost(model.cost) }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      <!-- Token Usage Trend Chart -->
-      <TokenUsageTrend :trend-data="trend" :loading="loading" />
-    </div>
+      </header>
+      <p v-if="loading" role="status" class="empty">{{ t('common.loading') }}</p>
+      <DashboardNotice v-else-if="trendFailed" class="mt-5" :message="t('dashboard.trendFailed')" @retry="$emit('retryTrend')" />
+      <DashboardTrend v-else-if="trend.length" v-model:metric="metric" :points="trend" />
+      <p v-else role="status" class="empty">{{ t('dashboard.noDataAvailable') }}</p>
+    </section>
+    <slot />
+    <section class="dash-panel distribution tide-number" aria-labelledby="distribution-heading">
+      <h2 id="distribution-heading" class="dash-heading">{{ t('dashboard.modelDistribution') }}</h2>
+      <p v-if="modelsLoading" role="status" class="empty">{{ t('common.loading') }}</p>
+      <DashboardNotice v-else-if="modelsFailed" class="mt-4" :message="t('dashboard.modelsFailed')" @retry="$emit('retryModels')" />
+      <ModelOrbit v-else-if="models.length" v-model:metric="metric" :models="models" />
+      <p v-else role="status" class="empty">{{ t('dashboard.noDataAvailable') }}</p>
+    </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import ModelOrbit from './ModelOrbit.vue'
+import { ref } from 'vue'
+import type { UsageMetric } from './usageLens'
 import { useI18n } from 'vue-i18n'
-import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
-import Select from '@/components/common/Select.vue'
-import { Doughnut } from 'vue-chartjs'
-import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import type { TrendDataPoint, ModelStat } from '@/types'
-import { formatCostFixed as formatCost, formatNumberLocaleString as formatNumber, formatTokensK as formatTokens } from '@/utils/format'
-import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, ArcElement, Title, Tooltip, Legend, Filler } from 'chart.js'
-ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, ArcElement, Title, Tooltip, Legend, Filler)
+import DashboardNotice from './DashboardNotice.vue'
+import DashboardTrend from './DashboardTrend.vue'
 
-const props = defineProps<{ loading: boolean, startDate: string, endDate: string, granularity: string, trend: TrendDataPoint[], models: ModelStat[] }>()
-defineEmits(['update:startDate', 'update:endDate', 'update:granularity', 'dateRangeChange', 'granularityChange', 'refresh'])
+const units = ['day', 'hour'] as const
+const metric = ref<UsageMetric>('total_tokens')
+type Unit = typeof units[number]
+defineProps<{
+  loading: boolean
+  modelsLoading: boolean
+  trendFailed: boolean
+  modelsFailed: boolean
+  startDate: string
+  endDate: string
+  granularity: Unit
+  trend: TrendDataPoint[]
+  models: ModelStat[]
+}>()
+defineEmits<{
+  'update:startDate': [date: string]
+  'update:endDate': [date: string]
+  'update:granularity': [unit: Unit]
+  retryTrend: []
+  retryModels: []
+}>()
 const { t } = useI18n()
-
-const modelData = computed(() => !props.models?.length ? null : {
-  labels: props.models.map((m: ModelStat) => m.model),
-  datasets: [{
-    data: props.models.map((m: ModelStat) => m.total_tokens),
-    backgroundColor: ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16']
-  }]
-})
-
-const doughnutOptions = {
-  responsive: true,
-  maintainAspectRatio: false,
-  plugins: {
-    legend: { display: false },
-    tooltip: {
-      callbacks: {
-        label: (context: any) => `${context.label}: ${formatTokens(context.parsed)} tokens`
-      }
-    }
-  }
-}
 </script>
+
+<style scoped>
+.activity { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--panel-space); }
+.filters { display: flex; gap: .5rem 1rem; flex-wrap: wrap; align-items: center; color: var(--muted); }
+.range { max-width: 100%; }
+.range :deep(.date-picker-trigger) { color: var(--ink); background: var(--panel); min-height: 2.75rem; border-color: var(--field-line); }
+.range :deep(.date-picker-dropdown) { min-width: 0; width: min(22rem, 100cqi); }
+.resolution { display: inline-flex; background: var(--well); padding: .1875rem; border-radius: var(--control-radius); }
+.resolution button { color: var(--muted); font-size: .8125rem; min-height: 2.5rem; padding: .25rem .875rem; border-radius: .5rem; }
+.resolution button[aria-pressed='true'] { background: var(--panel); color: var(--link); font-weight: 650; box-shadow: var(--panel-shadow); }
+.empty { display: grid; place-items: center; color: var(--muted); font-size: .875rem; min-height: 7rem; }
+.trend .empty { min-height: 15rem; }
+@container (min-width: 56rem) {
+  .activity { grid-template-columns: minmax(0, 1.35fr) minmax(22rem, 1fr); align-items: start; }
+  .filters { grid-column: 1 / -1; }
+  .trend, .distribution { grid-column: 1; }
+  .activity > :nth-child(3) { grid-column: 2; grid-row: 2 / span 2; }
+}
+@container (max-width: 23rem) {
+  .range :deep(.date-picker-custom) { flex-direction: column; align-items: stretch; }
+  .range :deep(.date-picker-separator) { display: none; }
+}
+</style>

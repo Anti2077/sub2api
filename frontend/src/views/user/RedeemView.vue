@@ -1,27 +1,21 @@
 <template>
   <component :is="embedded ? 'div' : AppLayout">
-    <div class="relative mx-auto max-w-3xl space-y-6">
+    <div class="redeem-desk relative mx-auto" :class="{ 'redeem-embedded': embedded }">
       <RedeemCeremony ref="ceremony" @active="ceremonyActive = $event" @progress="updateCeremonyProgress" />
-      <!-- Current Balance Card -->
-      <div class="card overflow-hidden">
-        <div class="bg-gradient-to-br from-primary-500 to-primary-600 px-6 py-8 text-center">
-          <div
-            class="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-white/20 backdrop-blur-sm"
-          >
-            <Icon name="creditCard" size="xl" class="text-white" />
-          </div>
-          <p class="text-sm font-medium text-primary-100">{{ t('redeem.currentBalance') }}</p>
-          <p class="relative mt-2 text-4xl font-bold tabular-nums text-white">
+      <div class="redeem-column">
+        <section class="balance-slip tide-enter">
+          <TideArtwork />
+          <h2 class="relative text-sm font-medium">{{ t('redeem.currentBalance') }}</h2>
+          <p class="relative mt-2 text-4xl font-semibold tabular-nums text-white">
             <span class="relative inline-block">
-            <span ref="balanceTarget" :class="{ 'redeem-arrived': ceremonyActive && ceremonyProgress >= 1 }">${{ displayedBalance.toFixed(2) }}</span>
+            <span :class="{ 'redeem-arrived': ceremonyActive && ceremonyProgress >= 1 }">${{ displayedBalance.toFixed(2) }}</span>
             <span v-if="ceremonyActive && ceremonyProgress > 0 && animationResult?.type === 'balance'" class="redeem-gain text-primary-100" aria-hidden="true">+${{ animationResult.value.toFixed(2) }}</span>
             </span>
           </p>
-          <p class="mt-6 text-sm text-primary-100 sm:mt-2">
-            {{ t('redeem.concurrency') }}: <span ref="concurrencyTarget">{{ displayedConcurrency }} {{ t('redeem.requests') }}</span>
+          <p class="relative mt-6 text-sm sm:mt-2">
+            {{ t('redeem.concurrency') }}: <span>{{ displayedConcurrency }} {{ t('redeem.requests') }}</span>
           </p>
-        </div>
-      </div>
+        </section>
 
       <RedeemTicket ref="ticket" v-model="redeemCode" :locked="submitting" :invalid="invalidCode === redeemCode.trim()" @redeem="handleRedeem" />
 
@@ -29,7 +23,6 @@
       <transition name="fade">
         <div
           v-if="redeemResult && redeemResult.type !== 'card'"
-          ref="resultTarget"
           role="status"
           class="card border-emerald-200 bg-emerald-50 dark:border-emerald-800/50 dark:bg-emerald-900/20"
         >
@@ -85,6 +78,7 @@
       <transition name="fade">
         <div
           v-if="errorMessage"
+          role="alert"
           class="card border-red-200 bg-red-50 dark:border-red-800/50 dark:bg-red-900/20"
         >
           <div class="p-6">
@@ -111,24 +105,9 @@
         </div>
       </transition>
 
-      <!-- Information Card -->
-      <div
-        class="card border-primary-200 bg-primary-50 dark:border-primary-800/50 dark:bg-primary-900/20"
-      >
-        <div class="p-6">
-          <div class="flex items-start gap-4">
-            <div
-              class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-primary-100 dark:bg-primary-900/30"
-            >
-              <Icon name="infoCircle" size="md" class="text-primary-600 dark:text-primary-400" />
-            </div>
-            <div class="flex-1">
-              <h3 class="text-sm font-semibold text-primary-800 dark:text-primary-300">
-                {{ t('redeem.aboutCodes') }}
-              </h3>
-              <ul
-                class="mt-2 list-inside list-disc space-y-1 text-sm text-primary-700 dark:text-primary-400"
-              >
+      <details class="redeem-rules">
+        <summary>{{ t('redeem.aboutCodes') }}</summary>
+        <ul class="mt-2 list-outside list-disc space-y-1 pl-5 text-sm">
                 <li>{{ t('redeem.codeRule1') }}</li>
                 <li>{{ t('redeem.codeRule2') }}</li>
                 <li>
@@ -141,22 +120,28 @@
                   </span>
                 </li>
                 <li>{{ t('redeem.codeRule4') }}</li>
-              </ul>
-            </div>
-          </div>
-        </div>
+        </ul>
+      </details>
       </div>
 
       <!-- Recent Activity -->
-      <div class="card">
-        <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
+      <div class="card redeem-ledger" :aria-busy="loadingHistory">
+        <div class="card-header flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
             {{ t('redeem.recentActivity') }}
           </h2>
+          <span v-if="loadingHistory" role="status" class="text-sm">{{ t('common.loading') }}</span>
         </div>
-        <div class="p-6">
+        <div class="card-body">
+          <div v-if="historyFailure" role="alert" class="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span>{{ t('redeem.historyLoadFailed') }}</span>
+            <button type="button" class="btn btn-secondary" data-testid="history-retry"
+              :disabled="loadingHistory || submitting" @click="fetchHistory(historyFailure.page, historyFailure.size)">
+              {{ t('common.tryAgain') }}
+            </button>
+          </div>
           <!-- Loading State -->
-          <div v-if="loadingHistory" class="flex items-center justify-center py-8">
+          <div v-if="loadingHistory && !history.length" class="flex items-center justify-center py-8">
             <svg class="h-6 w-6 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24">
               <circle
                 class="opacity-25"
@@ -175,11 +160,11 @@
           </div>
 
           <!-- History List -->
-          <div v-else-if="history.length > 0" class="space-y-3">
+          <div v-else-if="history.length > 0" class="ledger-list tide-number">
             <div
               v-for="item in history"
               :key="item.id"
-              class="flex flex-col gap-3 rounded-xl bg-gray-50 p-4 dark:bg-dark-800 sm:flex-row sm:items-center sm:justify-between"
+              class="ledger-entry flex flex-wrap items-center justify-between gap-3 py-3"
             >
               <div class="flex min-w-0 items-center gap-4">
                 <div
@@ -274,7 +259,7 @@
           </div>
 
           <!-- Empty State -->
-          <div v-else class="empty-state py-8">
+          <div v-else-if="!historyFailure" class="empty-state py-8">
             <div
               class="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-gray-100 dark:bg-dark-800"
             >
@@ -284,7 +269,7 @@
               {{ t('redeem.historyWillAppear') }}
             </p>
           </div>
-          <div class="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+          <div v-if="!historyFailure || history.length" class="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
             <span>{{ t('common.total') }}: {{ historyTotal }} {{ t('pagination.results') }}</span>
             <label>
               {{ t('pagination.perPage') }}
@@ -326,6 +311,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import RedeemCeremony from '@/components/redeem/RedeemCeremony.vue'
 import RedeemTicket from '@/components/redeem/RedeemTicket.vue'
+import TideArtwork from '@/components/common/TideArtwork.vue'
 import { formatDateTime } from '@/utils/format'
 
 defineProps<{ embedded?: boolean }>()
@@ -339,6 +325,7 @@ const user = computed(() => authStore.user)
 
 const redeemCode = ref('')
 const submitting = ref(false)
+defineExpose({ submitting })
 const redeemResult = ref<RedeemResult | null>(null)
 const errorMessage = ref('')
 const invalidCode = ref<string | null>(null)
@@ -346,9 +333,6 @@ watch(redeemCode, () => { invalidCode.value = null; errorMessage.value = '' })
 
 const ceremony = ref<InstanceType<typeof RedeemCeremony>>()
 const ticket = ref<InstanceType<typeof RedeemTicket>>()
-const balanceTarget = ref<HTMLElement | null>(null)
-const concurrencyTarget = ref<HTMLElement | null>(null)
-const resultTarget = ref<HTMLElement | null>(null)
 const ceremonyActive = ref(false)
 const ceremonyProgress = ref(0)
 const balanceOverride = ref<number | null>(null)
@@ -373,6 +357,7 @@ onBeforeUnmount(() => { disposed = true; ceremony.value?.stop(); historyRequest+
 // History data
 const history = ref<RedeemHistoryItem[]>([])
 const loadingHistory = ref(false)
+const historyFailure = ref<{ page: number; size: number } | null>(null)
 const historyPage = ref(1)
 const historyPageSize = ref(20)
 const historyTotal = ref(0)
@@ -425,9 +410,9 @@ const formatHistoryValue = (item: RedeemHistoryItem) => {
   }
 }
 
-const fetchHistory = async (page = 1) => {
+const fetchHistory = async (page = 1, pageSize = historyPageSize.value) => {
   const request = ++historyRequest
-  const pageSize = historyPageSize.value
+  historyFailure.value = null
   loadingHistory.value = true
   try {
     const result = await redeemAPI.getHistory(page, pageSize)
@@ -440,6 +425,7 @@ const fetchHistory = async (page = 1) => {
   } catch (error) {
     if (request !== historyRequest) return
     historyPageSize.value = loadedHistoryPageSize
+    historyFailure.value = { page, size: pageSize }
     appStore.showError(t('redeem.historyLoadFailed'))
     console.error('Failed to fetch history:', error)
   } finally {
@@ -540,6 +526,32 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.redeem-desk {
+  display: grid;
+  gap: clamp(1rem, 2vw, 2rem);
+  max-width: 78rem;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.redeem-column { display: grid; min-width: 0; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+.balance-slip {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--panel-radius);
+  padding: 1.5rem;
+  background: var(--ocean);
+  color: white;
+  overflow-wrap: anywhere;
+}
+.balance-slip :deep(.tide-art) { left: 20%; }
+.redeem-rules { color: var(--muted); padding: 0 .5rem; overflow-wrap: anywhere; }
+.redeem-rules summary { cursor: pointer; color: var(--link); font-weight: 600; padding-block: .75rem; font-size: .875rem; }
+.redeem-ledger { min-width: 0; }
+.ledger-entry + .ledger-entry { border-top: 1px solid var(--line); }
+.ledger-entry { overflow-wrap: anywhere; }
+@media (min-width: 1240px) {
+  .redeem-desk { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+}
 .redeem-arrived { display: inline-block; animation: redeem-arrival .5s ease-out both; }
 .redeem-gain { position: absolute; left: 100%; top: 50%; font-size: .875rem; white-space: nowrap; animation: redeem-gain .4s ease-out both; }
 @keyframes redeem-arrival { 50% { transform: scale(1.045); } }

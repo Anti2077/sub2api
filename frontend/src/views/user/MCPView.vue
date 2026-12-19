@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-5xl space-y-6">
+    <div class="tide-enter mx-auto max-w-5xl space-y-6">
       <section class="card p-5 sm:p-6" aria-labelledby="mcp-connection-title" :aria-busy="connectionLoading">
         <div class="flex items-start gap-3">
           <div class="rounded-xl bg-primary-50 p-3 text-primary-600 dark:bg-primary-900/20 dark:text-primary-400">
@@ -39,11 +39,18 @@
           <button data-testid="refresh-grants" type="button" class="btn btn-secondary" :disabled="loading || revoking" @click="loadGrants">{{ t('common.refresh') }}</button>
         </div>
         <div class="p-5 sm:p-6" :aria-busy="loading">
+          <div v-if="!loading && !loadError && grants.length" class="mb-4 flex flex-wrap gap-2" role="group" :aria-label="t('mcp.grantsTitle')">
+            <button v-for="option in grantFilters" :key="option.key" type="button" class="btn btn-sm"
+              :class="scope === option.key ? 'btn-primary' : 'btn-secondary'" :aria-pressed="scope === option.key" @click="scope = option.key">
+              {{ t(`mcp.${option.key}`) }} · {{ option.count }}
+            </button>
+          </div>
           <p v-if="loadError" role="alert" class="text-sm text-red-600 dark:text-red-400">{{ loadError }}</p>
           <p v-else-if="loading" role="status" class="py-8 text-center text-sm text-gray-500 dark:text-gray-400">{{ t('mcp.loading') }}</p>
           <p v-else-if="grants.length === 0" class="rounded-xl border border-dashed border-gray-200 px-4 py-10 text-center text-sm text-gray-500 dark:border-dark-700 dark:text-gray-400">{{ t('mcp.empty') }}</p>
+          <p v-else-if="!filteredGrants.length" role="status" class="py-8 text-center text-sm text-[var(--muted)]">{{ t('mcp.noMatches') }}</p>
           <ul v-else class="divide-y divide-gray-100 dark:divide-dark-700">
-            <li v-for="grant in grants" :key="grant.id" class="flex items-start justify-between gap-4 py-5 first:pt-0 last:pb-0" :data-grant-id="grant.id">
+            <li v-for="grant in filteredGrants" :key="grant.id" class="flex items-start justify-between gap-4 py-5 first:pt-0 last:pb-0" :data-grant-id="grant.id">
               <div class="min-w-0 space-y-2">
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="break-all font-medium text-gray-900 dark:text-white">{{ grant.client_name }}</span>
@@ -67,6 +74,9 @@
 
     <BaseDialog :show="!!revokeTarget" :title="t('mcp.revokeTitle')" width="narrow" :close-on-escape="!revoking" :show-close-button="!revoking" @close="closeRevoke">
       <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('mcp.revokeConfirm', { name: revokeTarget?.client_name || '' }) }}</p>
+      <p v-if="revokeTarget" class="mt-3 break-all rounded-lg bg-[var(--well)] p-3 text-sm">
+        {{ revokeTarget.client_id }} · {{ t(revokeTarget.scope === 'admin' ? 'mcp.adminScope' : 'mcp.userScope') }} · {{ t(revokeTarget.read_only ? 'mcp.readOnly' : 'mcp.readWrite') }}
+      </p>
       <p v-if="revokeError" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-400">{{ revokeError }}</p>
       <template #footer>
         <div class="flex justify-end gap-3">
@@ -79,7 +89,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { mcpAPI, type MCPGrant } from '@/api/mcp'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -96,6 +106,19 @@ const endpoint = ref('')
 const connectionLoading = ref(false)
 const connectionError = ref('')
 const grants = ref<MCPGrant[]>([])
+const scope = ref<'allGrants' | 'activeGrants' | 'pastGrants'>('allGrants')
+const now = ref(Date.now())
+let clock: ReturnType<typeof setInterval> | undefined
+const activeGrants = computed(() => grants.value.filter(isActive))
+const grantFilters = computed(() => [
+  { key: 'allGrants', count: grants.value.length },
+  { key: 'activeGrants', count: activeGrants.value.length },
+  { key: 'pastGrants', count: grants.value.length - activeGrants.value.length },
+] as const)
+const filteredGrants = computed(() => {
+  if (scope.value === 'allGrants') return grants.value
+  return scope.value === 'activeGrants' ? activeGrants.value : grants.value.filter(grant => !isActive(grant))
+})
 const loading = ref(false)
 const loadError = ref('')
 const revokeTarget = ref<MCPGrant | null>(null)
@@ -124,7 +147,7 @@ async function loadConnection(): Promise<void> {
 }
 
 function isActive(grant: MCPGrant): boolean {
-  return !grant.revoked_at && !grant.invalidated && new Date(grant.expires_at).getTime() > Date.now()
+  return !grant.revoked_at && !grant.invalidated && new Date(grant.expires_at).getTime() > now.value
 }
 
 function grantStatus(grant: MCPGrant): string {
@@ -139,6 +162,7 @@ async function loadGrants(): Promise<void> {
   loadError.value = ''
   try {
     const result = await mcpAPI.listGrants()
+    now.value = Date.now()
     if (!unmounted) grants.value = result
   } catch (error) {
     if (!unmounted) loadError.value = errorMessage(error, t('mcp.loadFailed'))
@@ -172,8 +196,9 @@ async function revokeGrant(): Promise<void> {
 }
 
 onMounted(() => {
+  clock = setInterval(() => { now.value = Date.now() }, 15000)
   void loadConnection()
   void loadGrants()
 })
-onBeforeUnmount(() => { unmounted = true })
+onBeforeUnmount(() => { unmounted = true; clearInterval(clock) })
 </script>

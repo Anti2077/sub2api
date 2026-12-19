@@ -40,6 +40,25 @@ describe('UseKeyModal', () => {
     saveAsMock.mockClear()
   })
 
+  it('masks the preview, copies complete configuration and conceals again on reopen', async () => {
+    const wrapper = mount(UseKeyModal, {
+      props: { show: true, apiKey: 'sk-synthetic-example', baseUrl: 'https://example.com', platform: 'anthropic' },
+      global: { stubs: { BaseDialog: { template: '<div><slot /></div>' }, Icon: true } }
+    })
+    expect(wrapper.html()).not.toContain('sk-synthetic-example')
+    await wrapper.get('.setup-file button').trigger('click')
+    await flushPromises()
+    expect(copyToClipboardMock).toHaveBeenCalledWith(expect.stringContaining('sk-synthetic-example'), 'keys.copied')
+    expect(wrapper.html()).not.toContain('sk-synthetic-example')
+    await wrapper.get('[data-testid="toggle-key-visibility"]').trigger('click')
+    expect(wrapper.get('pre').text()).toContain('sk-synthetic-example')
+    await wrapper.setProps({ show: false })
+    await wrapper.setProps({ show: true })
+    expect(wrapper.html()).not.toContain('sk-synthetic-example')
+    wrapper.unmount()
+    copyToClipboardMock.mockClear()
+  })
+
   it('shows only Claude Code for Claude Code-only groups', async () => {
     const wrapper = mount(UseKeyModal, {
       props: {
@@ -142,6 +161,7 @@ describe('UseKeyModal', () => {
         }
       }
     })
+    await wrapper.get('[data-testid="toggle-key-visibility"]').trigger('click')
 
     const grokTab = wrapper.findAll('button').find((button) =>
       button.text().includes('keys.useKeyModal.cliTabs.grokCli')
@@ -235,6 +255,7 @@ describe('UseKeyModal', () => {
         }
       }
     })
+    await wrapper.get('[data-testid="toggle-key-visibility"]').trigger('click')
 
     const claudeTab = wrapper.findAll('button').find((button) =>
       button.text().includes('keys.useKeyModal.cliTabs.claudeCode')
@@ -338,6 +359,7 @@ describe('UseKeyModal', () => {
         }
       }
     })
+    await wrapper.get('[data-testid="toggle-key-visibility"]').trigger('click')
 
     const codexTab = wrapper.findAll('button').find((button) =>
       button.text().includes('keys.useKeyModal.cliTabs.codexCli')
@@ -398,6 +420,7 @@ describe('UseKeyModal', () => {
         }
       }
     })
+    await wrapper.get('[data-testid="toggle-key-visibility"]').trigger('click')
 
     await wrapper.get('[data-testid="codex-auth-mode-legacy"]').trigger('click')
     await nextTick()
@@ -484,6 +507,7 @@ describe('UseKeyModal', () => {
         }
       }
     })
+    await wrapper.get('[data-testid="toggle-key-visibility"]').trigger('click')
 
     const apiKeyMode = wrapper.get('[data-testid="codex-auth-mode-api-key"]')
     await nextTick()
@@ -537,6 +561,7 @@ describe('UseKeyModal', () => {
         }
       }
     })
+    await wrapper.get('[data-testid="toggle-key-visibility"]').trigger('click')
 
     await wrapper.get('[data-testid="codex-auth-mode-legacy"]').trigger('click')
 
@@ -588,6 +613,7 @@ describe('UseKeyModal', () => {
         }
       }
     })
+    await wrapper.get('[data-testid="toggle-key-visibility"]').trigger('click')
 
     const apiKeyMode = wrapper.get('[data-testid="codex-auth-mode-api-key"]')
     await apiKeyMode.trigger('click')

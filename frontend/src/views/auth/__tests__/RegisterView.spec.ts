@@ -109,6 +109,20 @@ describe('RegisterView', () => {
     registerMock.mockResolvedValue({})
   })
 
+  it('restores the registration policy on retry instead of allowing a disabled sign-up', async () => {
+    getPublicSettingsMock.mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ ...publicSettings, registration_enabled: false })
+    const wrapper = mountRegister()
+    await flushPromises()
+    expect(wrapper.get('button[type=submit]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[role=alert] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('auth.registrationDisabled')
+    expect(wrapper.find('form').exists()).toBe(false)
+    expect(registerMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('does not flash the promo-code field before disabled settings finish loading', async () => {
     let resolveSettings!: (settings: typeof publicSettings) => void
     getPublicSettingsMock.mockReturnValueOnce(

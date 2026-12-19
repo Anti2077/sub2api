@@ -3,15 +3,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import AffiliateView from '../AffiliateView.vue'
 
-const { copyToClipboard, getAffiliateDetail } = vi.hoisted(() => ({
+const { copyToClipboard, getAffiliateDetail, transferAffiliateQuota } = vi.hoisted(() => ({
   copyToClipboard: vi.fn(),
   getAffiliateDetail: vi.fn(),
+  transferAffiliateQuota: vi.fn(),
 }))
 
 vi.mock('@/api/user', () => ({
   default: {
     getAffiliateDetail,
-    transferAffiliateQuota: vi.fn(),
+    transferAffiliateQuota,
   },
 }))
 
@@ -59,6 +60,23 @@ describe('AffiliateView', () => {
       effective_rebate_rate_percent: 10,
       invitees: [],
     })
+  })
+
+  it('confirms the transfer and blocks repeated submissions until an uncertain balance is refreshed', async () => {
+    getAffiliateDetail.mockResolvedValueOnce({ aff_count: 2, aff_quota: 7, aff_frozen_quota: 0, aff_history_quota: 7, aff_code: 'DEMO', invitees: [] })
+    transferAffiliateQuota.mockRejectedValueOnce(new Error('timeout'))
+    const wrapper = mount(AffiliateView, { global: { stubs: {
+      AppLayout: { template: '<main><slot /></main>' }, Icon: true, ConfirmDialog: true,
+    } } })
+    await flushPromises()
+    const button = wrapper.get('button.btn-primary')
+    await button.trigger('click')
+    expect(transferAffiliateQuota).not.toHaveBeenCalled()
+    wrapper.getComponent({ name: 'ConfirmDialog' }).vm.$emit('confirm')
+    await flushPromises()
+    expect(transferAffiliateQuota).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[role=alert]').text()).toContain('unknownTransfer')
+    expect(button.attributes('disabled')).toBeDefined()
   })
 
   it('stacks long values and copy controls on mobile while retaining desktop rows', async () => {

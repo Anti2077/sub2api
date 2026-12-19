@@ -1,18 +1,8 @@
 <template>
   <AppLayout>
-    <TablePageLayout class="min-w-0">
-      <template #filters>
-        <div class="grid min-w-0 gap-4 lg:grid-cols-[14rem_minmax(0,1fr)]" data-testid="account-toolbar">
-          <AccountFolderSidebar ref="folderSidebar" :model-value="params.folder" @select="selectFolder" @tagged="handleAccountTagsChanged" @changed="handleAccountTagsChanged" />
-          <div class="flex min-w-0 flex-wrap-reverse items-end justify-between gap-3 lg:min-h-48 lg:flex-col lg:flex-nowrap lg:items-stretch" data-testid="account-toolbar-controls">
-          <AccountTableFilters
-            v-model:searchQuery="params.search"
-            :filters="params"
-            :groups="groups"
-            @update:filters="(newFilters) => Object.assign(params, newFilters)"
-            @change="debouncedReload"
-            @update:searchQuery="debouncedReload"
-          />
+    <AdminListLayout :title="t('nav.accounts')" :total="pagination.total" :loading="loading || waitingForFilter"
+      :failed="listFailed" :fields="filterFields" :busy="batchBusy" :start-collapsed="reviewErrors" @reset="resetFilters" @retry="handleManualRefresh">
+      <template #tools>
           <AccountTableActions
             class="ml-auto"
             :loading="loading"
@@ -30,7 +20,7 @@
                   class="btn btn-secondary px-2 md:px-3"
                   :title="t('admin.accounts.autoRefresh')"
                 >
-                  <Icon name="refresh" size="sm" :class="[autoRefreshEnabled ? 'animate-spin' : '']" />
+                  <Icon name="refresh" size="sm" :class="{ 'animate-spin': autoRefreshFetching }" />
                   <span class="hidden md:inline">
                     {{
                       autoRefreshEnabled
@@ -145,8 +135,31 @@
               </div>
             </template>
           </AccountTableActions>
+      </template>
+      <template #scope>
+        <div v-if="reviewErrors" class="flex flex-wrap items-center gap-2 bg-[var(--well)] px-4 py-2 text-sm">
+          <Icon name="infoCircle" size="sm" />
+          <strong v-if="params.status === 'error'">{{ t('admin.workbench.review') }}</strong>
+          {{ t('admin.workbench.reviewHint') }}
+          <button type="button" class="ml-auto font-semibold text-[var(--link)]" :disabled="batchBusy" @click="restoreFilters">{{ t('admin.workbench.restore') }}</button>
+        </div>
+      </template>
+      <template #filters>
+        <div class="grid w-full min-w-0 gap-3 lg:grid-cols-[15rem_minmax(0,1fr)]" data-testid="account-toolbar">
+          <AccountFolderSidebar ref="folderSidebar" :model-value="params.folder" @select="selectFolder" @tagged="handleAccountTagsChanged" @changed="handleAccountTagsChanged" />
+          <div class="flex min-w-0 items-start" data-testid="account-toolbar-controls">
+          <AccountTableFilters
+            v-model:searchQuery="params.search"
+            :filters="params"
+            :groups="groups"
+            @update:filters="(newFilters) => Object.assign(params, newFilters)"
+            @change="debouncedReload"
+            @update:searchQuery="debouncedReload"
+          />
           </div>
         </div>
+      </template>
+      <template #notice>
         <div
           v-if="hasPendingListSync"
           class="mt-2 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-700/40 dark:bg-amber-900/20 dark:text-amber-200"
@@ -160,25 +173,32 @@
           </button>
         </div>
       </template>
-      <template #table>
+      <template #selection>
+        <p v-if="batchNotice || batchBusy" role="status" class="mt-2 text-sm text-[var(--link)]">
+          {{ batchBusy ? t('admin.workbench.processing', { count: selIds.length }) : batchNotice }}
+        </p>
         <AccountBulkActionsBar
+          :inert="locked || previewing"
+          :class="{ 'opacity-60': locked || previewing }"
           :selected-ids="selIds"
           :total-results="pagination.total"
           :selecting-all="selectingAllResults"
           :all-results-selected="allResultsSelected"
           @manage-tags="folderSidebar?.openTags(selIds)"
-          @delete="handleBulkDelete"
-          @reset-status="handleBulkResetStatus"
-          @refresh-token="handleBulkRefreshToken"
+          @delete="requestBatch('delete')"
+          @reset-status="requestBatch('resetStatus')"
+          @refresh-token="requestBatch('refreshToken')"
           @probe-upstream-billing="handleBulkProbeUpstreamBilling"
           @edit-selected="openBulkEditSelected"
           @edit-filtered="openBulkEditFiltered"
           @clear="clearSelection"
           @select-page="selectPage"
           @select-all-results="handleSelectAllResults"
-          @toggle-schedulable="handleBulkToggleSchedulable"
+          @toggle-schedulable="requestBatch($event ? 'enableScheduling' : 'disableScheduling')"
         />
-        <div ref="accountTableRef" class="flex min-h-0 flex-1 flex-col overflow-hidden" :aria-busy="loading" :inert="loading && accounts.length > 0">
+      </template>
+      <template #table>
+        <div ref="accountTableRef" class="flex min-h-0 flex-1 flex-col overflow-hidden" :aria-busy="loading" :inert="locked || selectingAllResults || previewing">
         <DataTable
           ref="dataTableRef"
           :columns="cols"
@@ -198,13 +218,14 @@
             <input
               type="checkbox"
               class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-500"
+              :aria-label="t('admin.accounts.bulkActions.selectCurrentPage')"
               :checked="allVisibleSelected"
               @click.stop
               @change="toggleSelectAllVisible($event)"
             />
           </template>
           <template #cell-select="{ row }">
-            <input type="checkbox" :checked="isSelected(row.id)" @change="toggleSel(row.id)" class="rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
+            <input type="checkbox" :aria-label="row.name" :checked="isSelected(row.id)" @change="toggleSel(row.id)" class="rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
           </template>
           <template #cell-id="{ value }">
             <span class="font-mono text-xs text-gray-500 dark:text-gray-400">#{{ value }}</span>
@@ -456,7 +477,13 @@
         </div>
       </template>
       <template #pagination><Pagination v-if="pagination.total > 0" :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" /></template>
-    </TablePageLayout>
+    </AdminListLayout>
+    <ConfirmDialog :show="!!batchTarget" :title="batchLabel" :confirm-text="batchLabel"
+      :danger="batchTarget?.action === 'delete' || batchTarget?.action === 'disableScheduling'"
+      :message="batchTarget?.action === 'delete' ? t('admin.accounts.bulkActions.confirmDelete', { count: batchTarget.ids.length }) : t('admin.workbench.confirmAction', { count: batchTarget?.ids.length ?? 0, action: batchLabel })"
+      @cancel="batchTarget = null" @confirm="confirmBatch">
+      <p v-if="batchTarget" class="max-h-36 overflow-auto break-words text-sm">{{ t('admin.workbench.checkTargets', { ids: batchTarget.ids.join(', ') }) }}</p>
+    </ConfirmDialog>
     <CreateAccountModal :show="showCreate" :proxies="proxies" :groups="groups" @close="showCreate = false" @created="handleAccountsCreated" />
     <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :groups="groups" @close="showEdit = false" @updated="handleAccountUpdated" />
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
@@ -469,7 +496,7 @@
     <ImportDataModal :show="showImportData" @close="showImportData = false" @imported="handleDataImported" />
     <BulkEditAccountModal
       :show="showBulkEdit"
-      :account-ids="selIds"
+      :account-ids="bulkEditTarget?.mode === 'selected' ? bulkEditTarget.accountIds : []"
       :selected-platforms="selPlatforms"
       :selected-types="selTypes"
       :target="bulkEditTarget ?? undefined"
@@ -494,7 +521,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted, toRaw, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, toRaw, watch, inject } from 'vue'
 import { useIntervalFn } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -507,7 +534,8 @@ import { useTableSelection } from '@/composables/useTableSelection'
 import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import AdminListLayout from '@/components/admin/AdminListLayout.vue'
+import { routeLocationKey, routerKey } from 'vue-router'
 import DataTable from '@/components/common/DataTable.vue'
 import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import Pagination from '@/components/common/Pagination.vue'
@@ -1152,6 +1180,18 @@ const syncAccountListDerivedParams = () => {
 const getSavedFolder = () => {
   try { const value = localStorage.getItem('account-selected-folder') || ''; return value === 'unfiled' || /^[1-9]\d*$/.test(value) ? value : '' } catch { return '' }
 }
+const currentRoute = inject(routeLocationKey, null)
+const accountRouter = inject(routerKey, null)
+const reviewErrors = ref(currentRoute?.query.review === 'errors')
+const originalFilters = { ...loadInitialAccountFilterValues(), folder: getSavedFolder() }
+const listFailed = ref(false)
+const waitingForFilter = ref(false)
+const previewing = ref(false)
+const batchBusy = ref(false)
+const batchNotice = ref('')
+type BatchAction = 'delete' | 'resetStatus' | 'refreshToken' | 'enableScheduling' | 'disableScheduling'
+const batchTarget = ref<{ action: BatchAction; ids: number[] } | null>(null)
+const batchLabel = computed(() => batchTarget.value ? t(`admin.accounts.bulkActions.${batchTarget.value.action}`) : '')
 const {
   items: accounts,
   loading,
@@ -1163,13 +1203,18 @@ const {
   handlePageChange: baseHandlePageChange,
   handlePageSizeChange: baseHandlePageSizeChange
 } = useTableLoader<AccountListItem, any>({
-  fetchFn: adminAPI.accounts.list,
+  fetchFn: async (page, size, filters, options) => {
+    waitingForFilter.value = false
+    const response = await adminAPI.accounts.list(page, size, filters, options)
+    if (!options?.signal?.aborted) listFailed.value = false
+    return response
+  },
+  onError: () => { listFailed.value = true },
   initialParams: {
-    ...loadInitialAccountFilterValues(),
+    ...(reviewErrors.value ? { platform: '', status: 'error', folder: '' } : originalFilters),
     type: '',
     privacy_mode: '',
     group: '',
-    folder: getSavedFolder(),
     search: '',
     lite: '1',
     include_scheduler_score: shouldIncludeSchedulerScore() ? '1' : '0',
@@ -1197,6 +1242,8 @@ const {
   getId: (account) => account.id
 })
 
+const filterFields = computed(() => [params.search, params.folder, params.platform, params.status, params.type, params.group, params.privacy_mode])
+const locked = computed(() => loading.value || waitingForFilter.value || listFailed.value || batchBusy.value)
 const selectingAllResults = ref(false)
 const selectedAllResultIDs = ref<Set<number> | null>(null)
 const selectionRequestVersion = ref(0)
@@ -1207,6 +1254,8 @@ const allResultsSelected = computed(() => {
 })
 
 const clearSelection = () => {
+  batchNotice.value = ''
+  batchTarget.value = null
   selectionRequestVersion.value++
   selectingAllResults.value = false
   selectedAllResultIDs.value = null
@@ -1264,7 +1313,7 @@ const selectFolder = async (folder: string) => {
   if (params.folder === folder) return
   clearSelection()
   params.folder = folder
-  try { localStorage.setItem("account-selected-folder", folder) } catch { /* Storage is optional. */ }
+  if (!reviewErrors.value) try { localStorage.setItem("account-selected-folder", folder) } catch { /* Storage is optional. */ }
   await reload()
 }
 const handleAccountTagsChanged = async () => { clearSelection(); await reload() }
@@ -1384,7 +1433,27 @@ const refreshUpstreamBillingSortedList = async (force = false) => {
 
 useIntervalFn(() => { void refreshUpstreamBillingRates() }, 5 * 60_000, { immediate: false })
 
+const restoreFilters = () => {
+  reviewErrors.value = false
+  if (currentRoute) void accountRouter?.replace({ query: { ...currentRoute.query, review: undefined } })
+  clearSelection()
+  Object.assign(params, originalFilters, { type: '', search: '', group: '', privacy_mode: '' })
+  void reload()
+}
+
+const resetFilters = () => {
+  if (batchBusy.value) return
+  clearSelection()
+  Object.assign(params, { folder: '', platform: '', status: '', type: '', search: '', group: '', privacy_mode: '' })
+  if (!reviewErrors.value) {
+    saveAccountFilterValues()
+    try { localStorage.removeItem('account-selected-folder') } catch { void 0 }
+  }
+  void reload()
+}
+
 const saveAccountFilterValues = () => {
+  if (reviewErrors.value) return
   try {
     localStorage.setItem(ACCOUNT_FILTER_STORAGE_KEY, JSON.stringify({
       platform: params.platform,
@@ -1402,6 +1471,7 @@ const debouncedReload = () => {
   hasPendingListSync.value = false
   resetAutoRefreshCache()
   pendingTodayStatsRefresh.value = true
+  waitingForFilter.value = true
   baseDebouncedReload()
 }
 
@@ -1465,6 +1535,7 @@ watch(accounts, (rows) => {
 
 const isAnyModalOpen = computed(() => {
   return (
+    batchBusy.value || Boolean(batchTarget.value) || previewing.value ||
     showCreate.value ||
     showEdit.value ||
     showSync.value ||
@@ -1661,7 +1732,7 @@ const { pause: pauseAutoRefresh, resume: resumeAutoRefresh } = useIntervalFn(
   async () => {
     if (!autoRefreshEnabled.value) return
     if (document.hidden) return
-    if (loading.value || autoRefreshFetching.value) return
+    if (locked.value || autoRefreshFetching.value) return
     if (isAnyModalOpen.value) return
     if (menu.show || showAccountToolsDropdown.value || showAutoRefreshDropdown.value) return
     if (inAutoRefreshSilentWindow()) {
@@ -1976,60 +2047,44 @@ const toggleSelectAllVisible = (event: Event) => {
   const target = event.target as HTMLInputElement
   toggleVisible(target.checked)
 }
-const handleBulkDelete = async () => {
-  const accountIds = [...selIds.value]
-  if (!confirm(t('admin.accounts.bulkActions.confirmDelete', { count: accountIds.length }))) return
+function requestBatch(action: BatchAction) {
+  if (locked.value || selectingAllResults.value || !selIds.value.length) return
+  batchTarget.value = { action, ids: [...selIds.value] }
+}
+
+async function confirmBatch() {
+  if (!batchTarget.value || locked.value) return
+  const { action, ids } = batchTarget.value
+  batchTarget.value = null
+  batchBusy.value = true
+  batchNotice.value = ''
   try {
-    const result = await adminAPI.accounts.batchDelete(accountIds)
-    if (result.failed > 0) {
-      appStore.showError(t('admin.accounts.bulkActions.partialSuccess', {
-        success: result.success,
-        failed: result.failed
-      }))
-      setSelectedIds(result.failed_ids?.length ? result.failed_ids : accountIds)
+    if (action === 'enableScheduling' || action === 'disableScheduling') {
+      await handleBulkToggleSchedulable(action === 'enableScheduling', ids)
+      return
+    }
+    const handlers = { delete: adminAPI.accounts.batchDelete, resetStatus: adminAPI.accounts.batchClearError, refreshToken: adminAPI.accounts.batchRefresh }
+    const result = await handlers[action](ids)
+    if (result.failed > 0 || result.success !== ids.length) {
+      const failed = [...new Set(result.failed_ids?.length ? result.failed_ids : result.errors?.map(item => item.account_id) ?? [])]
+      const known = failed.length > 0 && failed.length === result.failed && failed.every(id => ids.includes(id))
+      setSelectedIds(known ? failed : action === 'delete' ? [] : ids)
+      batchNotice.value = t(known ? 'admin.workbench.retryScope' : 'admin.workbench.unknownScope')
+      appStore.showError(t('admin.accounts.bulkActions.partialSuccess', { success: result.success, failed: result.failed }))
     } else {
-      appStore.showSuccess(t('admin.accounts.bulkActions.deleteSuccess', { count: result.success }))
       clearSelection()
+      appStore.showSuccess(t(`admin.accounts.bulkActions.${action}Success`, { count: result.success }))
     }
     await reload()
-  } catch (error) {
-    console.error('Failed to bulk delete accounts:', error)
-    appStore.showError(String(error))
-  }
-}
-const handleBulkResetStatus = async () => {
-  if (!confirm(t('common.confirm'))) return
-  try {
-    const result = await adminAPI.accounts.batchClearError(selIds.value)
-    if (result.failed > 0) {
-      appStore.showError(t('admin.accounts.bulkActions.partialSuccess', { success: result.success, failed: result.failed }))
-    } else {
-      appStore.showSuccess(t('admin.accounts.bulkActions.resetStatusSuccess', { count: result.success }))
+  } catch {
+    if (action === 'delete') {
       clearSelection()
+      await reload()
     }
-    reload()
-  } catch (error) {
-    console.error('Failed to bulk reset status:', error)
-    appStore.showError(String(error))
-  }
-}
-const handleBulkRefreshToken = async () => {
-  if (!confirm(t('common.confirm'))) return
-  const accountIds = [...selIds.value]
-  try {
-    const result = await adminAPI.accounts.batchRefresh(accountIds)
-    if (result.failed > 0) {
-      appStore.showError(t('admin.accounts.bulkActions.partialSuccess', { success: result.success, failed: result.failed }))
-      const failedIds = result.errors?.map(error => error.account_id) ?? []
-      setSelectedIds(failedIds.length > 0 ? failedIds : accountIds)
-    } else {
-      appStore.showSuccess(t('admin.accounts.bulkActions.refreshTokenSuccess', { count: result.success }))
-      clearSelection()
-    }
-    reload()
-  } catch (error) {
-    console.error('Failed to bulk refresh token:', error)
-    appStore.showError(String(error))
+    batchNotice.value = t('admin.workbench.unknownScope')
+    appStore.showError(batchNotice.value)
+  } finally {
+    batchBusy.value = false
   }
 }
 const handleBulkProbeUpstreamBilling = async () => {
@@ -2131,8 +2186,7 @@ const normalizeBulkSchedulableResult = (
     hasCounts: hasExplicitCounts
   }
 }
-const handleBulkToggleSchedulable = async (schedulable: boolean) => {
-  const accountIds = [...selIds.value]
+const handleBulkToggleSchedulable = async (schedulable: boolean, accountIds: number[]) => {
   try {
     const result = await adminAPI.accounts.bulkUpdate(accountIds, { schedulable })
     const { successIds, failedIds, successCount, failedCount, hasIds, hasCounts } = normalizeBulkSchedulableResult(result, accountIds)
@@ -2227,17 +2281,24 @@ const openBulkEditSelected = () => {
 }
 
 const openBulkEditFiltered = async () => {
+  if (previewing.value || locked.value) return
   const filters = buildBulkEditFilterSnapshot()
-  const preview = await adminAPI.accounts.list(1, 100, filters)
-  const { selectedPlatforms, selectedTypes } = collectSelectionMetadata(preview.items)
-  bulkEditTarget.value = {
-    mode: 'filtered',
-    filters,
-    previewCount: preview.total,
-    selectedPlatforms,
-    selectedTypes
+  const version = selectionRequestVersion.value
+  previewing.value = true
+  try {
+    const preview = await adminAPI.accounts.list(1, 100, filters)
+    if (selectionRequestVersion.value !== version) return
+    if (!preview.total) {
+      appStore.showError(t('admin.workbench.noMatches'))
+      return
+    }
+    bulkEditTarget.value = { mode: 'filtered', filters, previewCount: preview.total, ...collectSelectionMetadata(preview.items) }
+    showBulkEdit.value = true
+  } catch {
+    appStore.showError(t('admin.workbench.previewFailed'))
+  } finally {
+    previewing.value = false
   }
-  showBulkEdit.value = true
 }
 
 const handleBulkUpdated = () => {
@@ -2611,7 +2672,24 @@ const confirmCreateSparkShadow = async () => {
   }
 }
 const handleDelete = (a: Account) => { deletingAcc.value = a; showDeleteDialog.value = true }
-const confirmDelete = async () => { if(!deletingAcc.value) return; try { await adminAPI.accounts.delete(deletingAcc.value.id); showDeleteDialog.value = false; deletingAcc.value = null; reload() } catch (error) { console.error('Failed to delete account:', error) } }
+const deleting = ref(false)
+const confirmDelete = async () => {
+  if (!deletingAcc.value || deleting.value) return
+  const id = deletingAcc.value.id
+  deleting.value = true
+  try {
+    await adminAPI.accounts.delete(id)
+    removeSelectedAccounts([id])
+    showDeleteDialog.value = false
+    deletingAcc.value = null
+    appStore.showSuccess(t('common.success'))
+    await reload()
+  } catch {
+    appStore.showError(t('admin.accounts.failedToDelete'))
+  } finally {
+    deleting.value = false
+  }
+}
 const handleToggleSchedulable = async (a: Account) => {
   const nextSchedulable = !a.schedulable
   togglingSchedulable.value = a.id

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import PlazaModelPricingTable from '../PlazaModelPricingTable.vue'
 import type { PlazaModel } from '@/api/modelPlaza'
 
@@ -84,6 +84,25 @@ describe('PlazaModelPricingTable', () => {
     }
 
     expect(copyToClipboard.mock.calls).toEqual([[model.name], [model.name]])
+    wrapper.unmount()
+  })
+
+  it('confirms only the latest successful copy and clears the previous indicator on failure', async () => {
+    const wrapper = mountTable([tokenModel(), tokenModel({ name: 'other' })], 1)
+    const buttons = wrapper.findAll('tbody button.tide-copy')
+    let finishFirst!: (success: boolean) => void
+    copyToClipboard.mockReturnValueOnce(new Promise<boolean>(resolve => { finishFirst = resolve }))
+    await buttons[0].trigger('click')
+    await buttons[1].trigger('click')
+    await flushPromises()
+    finishFirst(true)
+    await flushPromises()
+    expect(buttons[0].classes()).not.toContain('is-copied')
+    expect(buttons[1].classes()).toContain('is-copied')
+    copyToClipboard.mockResolvedValueOnce(false)
+    await buttons[0].trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.is-copied').exists()).toBe(false)
     wrapper.unmount()
   })
 

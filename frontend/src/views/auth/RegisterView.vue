@@ -1,8 +1,8 @@
 <template>
   <AuthLayout>
     <div class="space-y-6">
-      <!-- Title -->
-      <div class="text-center">
+      <AccessStatus v-if="!settingsLoaded" :failed="settingsFailed" @retry="loadSettings" />
+      <div class="access-heading">
         <h2 class="text-2xl font-bold text-gray-900 dark:text-white">
           {{ t('auth.createAccount') }}
         </h2>
@@ -27,21 +27,26 @@
       </div>
 
       <!-- Registration Form -->
-      <form v-else @submit.prevent="handleRegister" class="space-y-5">
+      <form ref="accessForm" novalidate :aria-busy="isLoading" @input="errorMessage = ''" v-else @submit.prevent="handleRegister" class="space-y-5">
         <!-- Username Input -->
         <div>
           <label for="username" class="input-label">{{ t('profile.username') }}</label>
           <input
             id="username"
+            :aria-invalid="!!(errors.username)"
+            :aria-describedby="(errors.username) ? 'access-username-error' : undefined"
+            @input="errors.username = ''"
             v-model="formData.username"
             type="text"
             required
+            autofocus
             autocomplete="username"
             :disabled="registrationActionDisabled"
             class="input"
             :class="{ 'input-error': errors.username }"
             :placeholder="t('profile.enterUsername')"
           />
+          <p v-if="errors.username" id="access-username-error" class="input-error-text">{{ errors.username }}</p>
         </div>
 
         <!-- Email Input -->
@@ -55,10 +60,12 @@
             </div>
             <input
               id="email"
+              :aria-invalid="!!(errors.email)"
+              :aria-describedby="(errors.email) ? 'access-email-error' : undefined"
+              @input="errors.email = ''"
               v-model="formData.email"
               type="email"
               required
-              autofocus
               autocomplete="email"
               :disabled="registrationActionDisabled"
               class="input pl-11"
@@ -66,6 +73,7 @@
               :placeholder="t('auth.emailPlaceholder')"
             />
           </div>
+          <p v-if="errors.email" id="access-email-error" class="input-error-text">{{ errors.email }}</p>
         </div>
 
         <!-- Password Input -->
@@ -79,6 +87,9 @@
             </div>
             <input
               id="password"
+              :aria-invalid="!!(errors.password)"
+              :aria-describedby="(errors.password) ? 'access-password-error' : undefined"
+              @input="errors.password = ''"
               v-model="formData.password"
               :type="showPassword ? 'text' : 'password'"
               required
@@ -92,12 +103,16 @@
               type="button"
               :disabled="registrationActionDisabled"
               @click="showPassword = !showPassword"
+              :aria-label="t('accessPanel.password')"
+              :aria-pressed="showPassword"
+              aria-controls="password"
               class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-dark-300"
             >
               <Icon v-if="showPassword" name="eyeOff" size="md" />
               <Icon v-else name="eye" size="md" />
             </button>
           </div>
+          <p v-if="errors.password" id="access-password-error" class="input-error-text">{{ errors.password }}</p>
           <p class="input-hint">
             {{ t('auth.passwordHint') }}
           </p>
@@ -114,6 +129,9 @@
             </div>
             <input
               id="confirmPassword"
+              :aria-invalid="!!(errors.confirmPassword)"
+              :aria-describedby="(errors.confirmPassword) ? 'access-confirmPassword-error' : undefined"
+              @input="errors.confirmPassword = ''"
               v-model="confirmPassword"
               :type="showConfirmPassword ? 'text' : 'password'"
               required
@@ -127,12 +145,16 @@
               type="button"
               :disabled="registrationActionDisabled"
               @click="showConfirmPassword = !showConfirmPassword"
+              :aria-label="t('accessPanel.confirmation')"
+              :aria-pressed="showConfirmPassword"
+              aria-controls="confirmPassword"
               class="absolute inset-y-0 right-0 flex items-center pr-3.5 text-gray-400 transition-colors hover:text-gray-600 dark:hover:text-dark-300"
             >
               <Icon v-if="showConfirmPassword" name="eyeOff" size="md" />
               <Icon v-else name="eye" size="md" />
             </button>
           </div>
+          <p v-if="errors.confirmPassword" id="access-confirmPassword-error" class="input-error-text">{{ errors.confirmPassword }}</p>
         </div>
 
         <!-- Invitation Code Input (Required when enabled) -->
@@ -146,6 +168,8 @@
             </div>
             <input
               id="invitation_code"
+              :aria-invalid="!!(errors.invitation_code || (invitationValidation.invalid ? invitationValidation.message : ''))"
+              :aria-describedby="(errors.invitation_code || (invitationValidation.invalid ? invitationValidation.message : '')) ? 'access-invitation_code-error' : undefined"
               v-model="formData.invitation_code"
               type="text"
               :disabled="registrationActionDisabled"
@@ -171,6 +195,7 @@
               <Icon name="exclamationCircle" size="md" class="text-red-500" />
             </div>
           </div>
+          <p v-if="errors.invitation_code || (invitationValidation.invalid ? invitationValidation.message : '')" id="access-invitation_code-error" class="input-error-text">{{ errors.invitation_code || (invitationValidation.invalid ? invitationValidation.message : '') }}</p>
           <!-- Invitation code validation result -->
           <transition name="fade">
             <div v-if="invitationValidation.valid" class="mt-2 flex items-center gap-2 rounded-lg bg-green-50 px-3 py-2 dark:bg-green-900/20">
@@ -282,11 +307,14 @@
           @open="showAgreementModal = true"
         />
 
+        <p v-if="errorMessage" role="alert" class="access-error">{{ errorMessage }}</p>
+
         <!-- Submit Button -->
         <button
           type="submit"
           :disabled="registrationActionDisabled || (turnstileEnabled && !turnstileToken)"
-          class="btn btn-primary w-full"
+          :aria-busy="isLoading"
+          class="btn btn-primary orbit-action w-full"
         >
           <svg
             v-if="isLoading"
@@ -381,7 +409,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, reactive, onMounted, onUnmounted, watch } from 'vue'
+import AccessStatus from './AccessStatus.vue'
+import { useAccessSettings } from './useAccessSettings'
+import { computed, ref, reactive, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { AuthLayout } from '@/components/layout'
@@ -395,7 +425,6 @@ import TurnstileWidget from '@/components/CaptchaChallenge.vue'
 import { useAuthStore, useAppStore } from '@/stores'
 import {
   buildOAuthLoginStartURL,
-  getPublicSettings,
   isWeChatWebOAuthEnabled,
   startOAuthLogin,
   type OAuthLoginStart,
@@ -429,7 +458,7 @@ const appStore = useAppStore()
 // ==================== State ====================
 
 const isLoading = ref<boolean>(false)
-const settingsLoaded = ref<boolean>(false)
+const accessForm = ref<HTMLFormElement | null>(null)
 const errorMessage = ref<string>('')
 const showPassword = ref<boolean>(false)
 const showConfirmPassword = ref<boolean>(false)
@@ -576,55 +605,48 @@ function syncAffiliateReferralCode(): string {
 
 // ==================== Lifecycle ====================
 
-onMounted(async () => {
+onMounted(() => {
   syncAffiliateReferralCode()
+})
 
-  try {
-    const settings = await getPublicSettings()
-    registrationEnabled.value = settings.registration_enabled
-    emailVerifyEnabled.value = settings.email_verify_enabled
-    promoCodeEnabled.value = settings.promo_code_enabled
-    invitationCodeEnabled.value = settings.invitation_code_enabled
-    affiliateEnabled.value = settings.affiliate_enabled
-    turnstileEnabled.value = settings.turnstile_enabled
-    turnstileSiteKey.value = settings.turnstile_site_key || ''
-    tencentCaptchaEnabled.value = settings.tencent_captcha_enabled === true
-    tencentCaptchaAppId.value = settings.tencent_captcha_app_id || ''
-    tencentCaptchaRegion.value = settings.tencent_captcha_region || 'cn'
-    aliyunCaptchaEnabled.value = settings.aliyun_captcha_enabled === true
-    aliyunCaptchaSceneId.value = settings.aliyun_captcha_scene_id || ''
-    aliyunCaptchaPrefix.value = settings.aliyun_captcha_prefix || ''
-    aliyunCaptchaRegion.value = settings.aliyun_captcha_region || 'cn'
-    siteName.value = settings.site_name || 'Sub2API'
-    linuxdoOAuthEnabled.value = settings.linuxdo_oauth_enabled
-    wechatOAuthEnabled.value = isWeChatWebOAuthEnabled(settings)
-    oidcOAuthEnabled.value = settings.oidc_oauth_enabled
-    oidcOAuthProviderName.value = settings.oidc_oauth_provider_name || 'OIDC'
-    githubOAuthEnabled.value = settings.github_oauth_enabled
-    googleOAuthEnabled.value = settings.google_oauth_enabled
-    registrationEmailSuffixWhitelist.value = normalizeRegistrationEmailSuffixWhitelist(
-      settings.registration_email_suffix_whitelist || []
-    )
-    emailDomainQuotaEnabled.value = settings.registration_email_domain_quota_enabled === true
-    applyLoginAgreementSettings(settings)
+const { settingsLoaded, settingsFailed, loadSettings } = useAccessSettings(async (settings) => {
+  registrationEnabled.value = settings.registration_enabled
+  emailVerifyEnabled.value = settings.email_verify_enabled
+  promoCodeEnabled.value = settings.promo_code_enabled
+  invitationCodeEnabled.value = settings.invitation_code_enabled
+  affiliateEnabled.value = settings.affiliate_enabled
+  turnstileEnabled.value = settings.turnstile_enabled
+  turnstileSiteKey.value = settings.turnstile_site_key || ''
+  tencentCaptchaEnabled.value = settings.tencent_captcha_enabled === true
+  tencentCaptchaAppId.value = settings.tencent_captcha_app_id || ''
+  tencentCaptchaRegion.value = settings.tencent_captcha_region || 'cn'
+  aliyunCaptchaEnabled.value = settings.aliyun_captcha_enabled === true
+  aliyunCaptchaSceneId.value = settings.aliyun_captcha_scene_id || ''
+  aliyunCaptchaPrefix.value = settings.aliyun_captcha_prefix || ''
+  aliyunCaptchaRegion.value = settings.aliyun_captcha_region || 'cn'
+  siteName.value = settings.site_name || 'Sub2API'
+  linuxdoOAuthEnabled.value = settings.linuxdo_oauth_enabled
+  wechatOAuthEnabled.value = isWeChatWebOAuthEnabled(settings)
+  oidcOAuthEnabled.value = settings.oidc_oauth_enabled
+  oidcOAuthProviderName.value = settings.oidc_oauth_provider_name || 'OIDC'
+  githubOAuthEnabled.value = settings.github_oauth_enabled
+  googleOAuthEnabled.value = settings.google_oauth_enabled
+  registrationEmailSuffixWhitelist.value = normalizeRegistrationEmailSuffixWhitelist(
+    settings.registration_email_suffix_whitelist || []
+  )
+  emailDomainQuotaEnabled.value = settings.registration_email_domain_quota_enabled === true
+  applyLoginAgreementSettings(settings)
 
-    // Read promo code from URL parameter only if promo code is enabled
-    if (promoCodeEnabled.value) {
-      const promoParam = route.query.promo as string
-      if (promoParam) {
-        formData.promo_code = promoParam
-        // Validate the promo code from URL
-        await validatePromoCodeDebounced(promoParam)
-      }
+  // Read promo code from URL parameter only if promo code is enabled
+  if (promoCodeEnabled.value) {
+    const promoParam = route.query.promo as string
+    if (promoParam) {
+      formData.promo_code = promoParam
+      // Validate the promo code from URL
+      await validatePromoCodeDebounced(promoParam)
     }
-    syncAffiliateReferralCode()
-  } catch (error) {
-    console.error('Failed to load public settings:', error)
-    loginAgreementEnabled.value = false
-    agreementAccepted.value = true
-  } finally {
-    settingsLoaded.value = true
   }
+  syncAffiliateReferralCode()
 })
 
 watch(
@@ -1028,11 +1050,13 @@ function containsControlCharacters(value: string): boolean {
 // ==================== Form Handlers ====================
 
 async function handleRegister(): Promise<void> {
-  // Clear previous error
+  if (registrationActionDisabled.value || !registrationEnabled.value) return
   errorMessage.value = ''
 
   // Validate form
   if (!validateForm()) {
+    await nextTick()
+    accessForm.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
     return
   }
 
@@ -1071,6 +1095,7 @@ async function handleRegister(): Promise<void> {
         errorMessage.value = t('auth.invitationCodeInvalidCannotRegister')
         return
       }
+      errorMessage.value = ''
     }
   }
 

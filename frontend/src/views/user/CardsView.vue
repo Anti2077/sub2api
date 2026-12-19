@@ -1,106 +1,53 @@
 <template>
   <AppLayout>
-    <div class="reward-page">
-      <RewardsNav current="cards" />
-      <header class="rw-header">
-        <div>
-          <p class="rw-eyebrow">
-            YOUR REWARDS / 02
-          </p><h1>
-            {{ t('rewards.cards') }}<span class="rw-title-mark">
-              .
-            </span>
-          </h1><p>
-            {{ t('rewards.cardNote') }}
-          </p>
-        </div><div class="rw-stats">
+    <div class="reward-page tide-enter">
+      <RewardsNav current="bag" />
+      <div class="bag-status">
+        <header class="bag-heading">
           <div>
-            <small>
-              {{ t('rewards.unused') }}
-            </small><strong>
-              {{ unusedCount.toString().padStart(2,'0') }}
-            </strong>
-          </div><div>
-            <small>
-              {{ t('rewards.active') }}
-            </small><strong>
-              {{ activeCount.toString().padStart(2,'0') }}
-            </strong>
-          </div><div>
-            <small>
-              {{ t('rewards.availableTokens') }}
-            </small><strong>
-              {{ availableTokens.toLocaleString() }}
-            </strong>
+            <h2>{{ t(tab === 'records' ? 'rewards.records' : 'rewards.bag') }}</h2>
+            <p class="rw-caption">{{ t(tab === 'records' ? 'rewards.reconciliation' : 'rewards.cardNote') }}</p>
           </div>
-        </div>
-      </header>
-      <div class="farm-toolbar">
-        <nav class="rw-segments"
-             :aria-label="t('rewards.cards')">
-          <button v-for="v in tabs"
-                  :key="v"
-                  :aria-pressed="tab===v"
-                  @click="select(v)">
-            {{ t(`rewards.${v}`) }}<span v-if="v==='bag'">
-              {{ cards.length }}
-            </span>
-          </button>
-        </nav><button class="rw-link"
-                      :disabled="busy||loading"
-                      @click="load">
-          <RewardIcon name="refresh" />{{ t('rewards.refresh') }}
-        </button>
+          <div class="bag-actions">
+            <RouterLink v-if="tab === 'bag'" class="rw-link" to="/cards?tab=records">
+              <RewardIcon name="clock" />{{ t('rewards.records') }}
+            </RouterLink>
+            <RouterLink v-else class="rw-link" to="/cards?tab=bag">
+              <RewardIcon name="bag" />{{ t('rewards.viewBag') }}
+            </RouterLink>
+            <button type="button" class="rw-link" :disabled="busy || loading" @click="load">
+              <RewardIcon name="refresh" />{{ t('rewards.refresh') }}
+            </button>
+          </div>
+        </header>
+        <p v-if="notice" role="status" class="rw-success"><RewardIcon name="check" />{{ notice }}</p>
+        <p v-if="error" role="alert" class="rw-alert">
+          {{ error }}
+          <button type="button" class="rw-link" :disabled="busy || loading" @click="load">{{ t('dashboard.retry') }}</button>
+        </p>
+        <p v-if="loading" role="status" class="rw-caption">{{ t('rewards.loading') }}</p>
       </div>
-      <p v-if="error"
-         role="alert"
-         class="rw-alert">
-        {{ error }}
-      </p><p v-if="notice"
-             role="status"
-             class="rw-success">
-        <RewardIcon name="check" />{{ notice }}
-      </p>
-      <section v-if="tab==='redeem'"
-               class="rw-panel cards-redeem">
-        <div class="redeem-heading">
-          <span class="ticket-symbol">
-            <RewardIcon name="ticket" />
-          </span><div>
-            <p class="rw-eyebrow">
-              A LITTLE SOMETHING FOR YOU
-            </p><h2>
-              {{ t('rewards.redeem') }}
-            </h2><p class="rw-caption">
-              {{ t('rewards.redeemHint') }}
-            </p>
-          </div>
-        </div><RedeemView embedded @redeemed="load" />
-        <button class="rw-link" @click="select('bag')">{{ t('rewards.viewBag') }}<RewardIcon name="arrow" /></button>
-      </section>
-      <template v-else-if="tab==='bag'">
-        <nav v-if="cards.length" class="cards-filter" :aria-label="t('rewards.bag')">
-          <button v-for="state in filters" :key="state" :aria-pressed="filter===state" @click="filter=state">{{ t(`rewards.${state==='history'?'historyCards':state}`) }}<span>{{ filterCount(state) }}</span></button>
-        </nav>
-        <p v-if="loading"
-           role="status"
-           class="rw-caption">
-          {{ t('rewards.loading') }}
-        </p><div v-else-if="!cards.length"
-                 class="rw-empty">
-          <RewardIcon name="ticket" /><h3>
-            {{ t('rewards.bagWaiting') }}
-          </h3><p>
-            {{ t('rewards.empty') }}
-          </p><RouterLink class="btn btn-primary"
-                          to="/incentives">
-            {{ t('rewards.benefits') }}
-          </RouterLink><RouterLink class="btn btn-secondary"
-                                   to="/farm">
-            {{ t('rewards.farm') }}
-          </RouterLink>
+      <template v-if="tab === 'bag'">
+        <div v-if="cards.length" class="bag-options">
+          <nav class="cards-filter" :aria-label="t('rewards.bag')">
+            <button v-for="state in filters" :key="state" type="button" :aria-pressed="filter === state" @click="filter = state">
+              {{ t(`rewards.${state === 'history' ? 'historyCards' : state}`) }}<span>{{ filterCount(state) }}</span>
+            </button>
+          </nav>
+          <span v-if="activeTokens > 0" class="token-balance tide-number">
+            <RewardIcon name="crystal" />{{ t('rewards.activeTokens') }} <strong>{{ activeTokens.toLocaleString() }}</strong>
+          </span>
         </div>
-        <p v-if="!loading && cards.length && !filteredCards.length" class="rw-empty">{{ t('rewards.noFilteredCards') }}</p>
+        <div v-if="!loading && !error && !cards.length" class="rw-panel rw-empty">
+          <RewardIcon name="ticket" />
+          <h3>{{ t('rewards.bagWaiting') }}</h3>
+          <p>{{ t('rewards.empty') }}</p>
+          <RouterLink class="btn btn-primary" to="/incentives">{{ t('rewards.claimBenefits') }}</RouterLink>
+        </div>
+        <p v-if="!loading && !error && cards.length && !filteredCards.length" class="rw-empty">
+          {{ t('rewards.noFilteredCards') }}
+          <button type="button" class="rw-link" @click="filter = 'all'">{{ t('common.reset') }}</button>
+        </p>
         <div v-if="loading && !cards.length" class="cards-skeleton" aria-hidden="true"><span/><span/><span/></div>
         <div class="cards-grid">
           <article v-for="card in filteredCards"
@@ -161,7 +108,7 @@
                 </span>
               </p><button v-if="card.status==='unused'"
                           class="btn btn-primary"
-                          :disabled="busy"
+                          :disabled="busy || loading || !!error"
                           @click="pendingCard=card">
                 {{ t('rewards.activate') }}<RewardIcon class="rw-button-icon"
                                                        name="arrow" />
@@ -180,20 +127,9 @@
           <RewardIcon name="shield" />{{ t('rewards.typeNote') }}
         </p>
       </template>
-      <section v-else
-               class="rw-panel cards-records">
-        <div class="rw-section-title">
-          <div>
-            <h2>
-              {{ t('rewards.records') }}
-            </h2><p class="rw-caption">
-              {{ t('rewards.reconciliation') }}
-            </p>
-          </div><RewardIcon name="shield" />
-        </div><p v-if="!records.length"
-                 class="rw-empty">
-          {{ t('rewards.noRecords') }}
-        </p><article v-for="row in records"
+      <section v-else-if="tab === 'records' && !loading && !error" class="rw-panel cards-records">
+        <p v-if="!records.length" class="rw-empty">{{ t('rewards.noRecords') }}</p>
+        <article v-for="row in records"
                      :key="row.id"
                      class="usage-row">
           <div class="usage-heading">
@@ -254,38 +190,107 @@
 </template>
 <script setup lang="ts">
 import { templateModels } from '@/components/rewards/templateValidation'
-import { computed,onMounted,ref,watch } from 'vue'
-import { useRoute,useRouter } from 'vue-router'
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import RewardsNav from '@/components/rewards/RewardsNav.vue'
 import RewardIcon from '@/components/rewards/RewardIcon.vue'
 import RewardTerms from '@/components/rewards/RewardTerms.vue'
-import RedeemView from './RedeemView.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import { rewardsAPI,rewardError,type RewardCard,type RewardUsage } from '@/api/rewards'
-const {t}=useI18n(),route=useRoute(),router=useRouter()
-const tabs=['bag','redeem','records'] as const
-type Tab=typeof tabs[number]
-const tab=ref<Tab>(route.query.tab==='redeem'?'redeem':route.query.tab==='records'?'records':'bag')
-const cards=ref<RewardCard[]>([]),records=ref<RewardUsage[]>([]),loading=ref(true),busy=ref(false),error=ref(''),notice=ref('')
-const unusedCount=computed(()=>cards.value.filter(c=>c.status==='unused').length)
-const activeCount=computed(()=>cards.value.filter(c=>c.status==='active').length)
-const filters=['all','active','unused','history'] as const
-type Filter=typeof filters[number]
-const filter=ref<Filter>('all')
-const matchesFilter=(c:RewardCard,state:Filter)=>state==='all'||(state==='history'?!['unused','active'].includes(c.status):c.status===state)
-const filterCount=(state:Filter)=>cards.value.filter(c=>matchesFilter(c,state)).length
-const filteredCards=computed(()=>cards.value.filter(c=>matchesFilter(c,filter.value)).sort((a,b)=>{const rank=(c:RewardCard)=>c.status==='active'?0:c.status==='unused'?1:2;return rank(a)-rank(b)||b.id-a.id}))
-watch(()=>route.query.tab,(v)=>{tab.value=v==='redeem'?'redeem':v==='records'?'records':'bag'})
-const availableTokens=computed(()=>cards.value.filter(c=>['unused','active'].includes(c.status)&&c.template.kind==='model_tokens').reduce((n,c)=>n+c.remaining_tokens,0))
-const pendingCard=ref<RewardCard>()
-const cardIcon=(c:RewardCard)=>c.template.kind==='model_tokens'?'crystal':c.template.kind==='group_rate'?'spark':'sun'
-const tokenPercent=(c:RewardCard)=>c.template.tokens>0?Math.max(0,Math.min(100,c.remaining_tokens/c.template.tokens*100)):0
-async function confirmActivate(){const card=pendingCard.value;pendingCard.value=undefined;if(card)await activate(card)}
-const date=(v?:string)=>v?new Date(v).toLocaleString():'—',money=(v:number)=>Number(v).toFixed(8)
-function select(v:Tab){tab.value=v;void router.replace({query:{...route.query,tab:v}});if(v!=='redeem')void load()}
-async function load(){error.value='';loading.value=true;try{[cards.value,records.value]=await Promise.all([rewardsAPI.cards(),rewardsAPI.records()])}catch(e){error.value=rewardError(e)}finally{loading.value=false}}
-async function activate(c:RewardCard){if(busy.value)return;busy.value=true;error.value='';notice.value='';try{await rewardsAPI.activate(c.id);notice.value=t('rewards.activatedCard',{name:c.template.name});await load()}catch(e){error.value=rewardError(e)}finally{busy.value=false}}
-onMounted(load)
+const { t } = useI18n()
+const route = useRoute()
+const tab = computed(() => route.query.tab === 'records' ? 'records' : 'bag')
+const cards = ref<RewardCard[]>([])
+const records = ref<RewardUsage[]>([])
+const loading = ref(false)
+const busy = ref(false)
+const error = ref('')
+const notice = ref('')
+const pendingCard = ref<RewardCard>()
+const filters = ['all', 'active', 'unused', 'history'] as const
+type Filter = typeof filters[number]
+const filter = ref<Filter>('all')
+const matchesFilter = (card: RewardCard, state: Filter) => state === 'all' ||
+  (state === 'history' ? !['unused', 'active'].includes(card.status) : card.status === state)
+const filterCount = (state: Filter) => cards.value.filter(card => matchesFilter(card, state)).length
+const rank = (card: RewardCard) => card.status === 'active' ? 0 : card.status === 'unused' ? 1 : 2
+const filteredCards = computed(() => cards.value.filter(card => matchesFilter(card, filter.value))
+  .sort((left, right) => rank(left) - rank(right) || right.id - left.id))
+const activeTokens = computed(() => cards.value
+  .filter(card => card.status === 'active' && card.template.kind === 'model_tokens')
+  .reduce((total, card) => total + card.remaining_tokens, 0))
+const cardIcon = (card: RewardCard) => card.template.kind === 'model_tokens' ? 'crystal' : card.template.kind === 'group_rate' ? 'spark' : 'sun'
+const tokenPercent = (card: RewardCard) => card.template.tokens > 0 ? Math.max(0, Math.min(100, card.remaining_tokens / card.template.tokens * 100)) : 0
+const date = (value?: string) => value ? new Date(value).toLocaleString() : '—'
+const money = (value: number) => Number(value).toFixed(8)
+let sequence = 0
+
+async function load() {
+  const request = ++sequence
+  const current = tab.value
+  loading.value = true
+  error.value = ''
+  try {
+    if (current === 'records') {
+      const rows = await rewardsAPI.records()
+      if (request === sequence) records.value = rows
+    } else {
+      const rows = await rewardsAPI.cards()
+      if (request === sequence) cards.value = rows
+    }
+  } catch (reason) {
+    if (request === sequence) error.value = rewardError(reason)
+  } finally {
+    if (request === sequence) loading.value = false
+  }
+}
+
+async function confirmActivate() {
+  const card = pendingCard.value
+  if (!card || busy.value || loading.value || error.value) return
+  pendingCard.value = undefined
+  busy.value = true
+  notice.value = ''
+  try {
+    await rewardsAPI.activate(card.id)
+    if (tab.value !== 'bag') return
+    notice.value = t('rewards.activatedCard', { name: card.template.name })
+    filter.value = 'active'
+    await load()
+  } catch (reason) {
+    if (tab.value === 'bag') error.value = rewardError(reason)
+  } finally {
+    busy.value = false
+  }
+}
+
+watch(tab, () => {
+  ++sequence
+  pendingCard.value = undefined
+  loading.value = false
+  notice.value = ''
+  error.value = ''
+  void load()
+}, { immediate: true })
 </script>
+
+<style scoped>
+.bag-heading, .bag-options, .bag-actions, .token-balance { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+.bag-heading, .bag-options { justify-content: space-between; margin-bottom: 1.125rem; }
+.bag-heading h2 { font-size: 1.375rem; font-weight: 650; margin-bottom: .25rem; }
+.bag-actions { gap: 1.25rem; }
+.bag-actions .rw-link { font-size: .875rem; }
+.bag-options .cards-filter { margin: 0; }
+.token-balance { gap: .5rem; font-size: .8125rem; color: var(--muted); }
+.token-balance svg { width: 1.125rem; height: 1.125rem; color: var(--link); }
+.token-balance strong { font-size: 1.125rem; color: var(--ink); }
+.rw-alert { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.reward-ticket { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 540px) {
+  .bag-options .cards-filter { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .cards-filter button { justify-content: space-between; }
+  .bag-heading { gap: .25rem; }
+}
+</style>

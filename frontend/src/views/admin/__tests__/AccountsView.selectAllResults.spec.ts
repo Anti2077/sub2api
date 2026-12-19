@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { routeLocationKey } from 'vue-router'
 
 import AccountsView from '../AccountsView.vue'
+import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 
 enableAutoUnmount(afterEach)
 
@@ -102,8 +104,9 @@ const AccountTableFiltersStub = {
   template: '<button data-test="change-filter" @click="$emit(\'change\')">change filter</button>'
 }
 
-const mountView = () => mount(AccountsView, {
+const mountView = (query: Record<string, string> = {}) => mount(AccountsView, {
   global: {
+    provide: { [routeLocationKey as symbol]: { query } },
     stubs: {
         AccountFolderSidebar: true,
       AppLayout: { template: '<div><slot /></div>' },
@@ -173,6 +176,21 @@ describe('admin AccountsView select all filtered results', () => {
     vi.restoreAllMocks()
   })
 
+  it('temporarily scopes dashboard review to all errors and restores saved filters', async () => {
+    const saved = JSON.stringify({ platform: 'openai', status: 'active' })
+    localStorage.setItem('account-selected-folder', '7')
+    localStorage.setItem('account-filter-values', saved)
+    listAccounts.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 0 })
+    const wrapper = mountView({ review: 'errors' })
+    await flushPromises()
+    expect(listAccounts.mock.calls[0][2]).toMatchObject({ platform: '', status: 'error', folder: '' })
+    await wrapper.findAll('button').find(button => button.text().includes('admin.workbench.restore'))!.trigger('click')
+    await flushPromises()
+    expect(listAccounts.mock.calls.at(-1)![2]).toMatchObject({ platform: 'openai', status: 'active', folder: '7' })
+    expect(localStorage.getItem('account-selected-folder')).toBe('7')
+    expect(localStorage.getItem('account-filter-values')).toBe(saved)
+  })
+
   it('keeps the saved folder scope when selecting every result', async () => {
     localStorage.setItem('account-selected-folder', '7')
     listAccounts.mockResolvedValue({ items: makeAccounts(2), total: 2, page: 1, page_size: 20, pages: 1 })
@@ -191,11 +209,12 @@ describe('admin AccountsView select all filtered results', () => {
   ])('$name after a batch token refresh and table reload', async ({ result, expectedIds }) => {
     listAccounts.mockResolvedValue({ items: makeAccounts(3), total: 3, page: 1, page_size: 20, pages: 1 })
     batchRefresh.mockResolvedValue(result)
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const wrapper = mountView()
     await flushPromises()
     await wrapper.get('[data-test="select-page"]').trigger('click')
     await wrapper.get('[data-test="refresh-token"]').trigger('click')
+    expect(batchRefresh).not.toHaveBeenCalled()
+    wrapper.findAllComponents(ConfirmDialog).find(dialog => dialog.props('show'))!.vm.$emit('confirm')
     await flushPromises()
 
     expect(batchRefresh).toHaveBeenCalledWith([1, 2, 3])
@@ -206,6 +225,7 @@ describe('admin AccountsView select all filtered results', () => {
     if (result.failed > 0) {
       expect(showError).toHaveBeenCalledWith('admin.accounts.bulkActions.partialSuccess')
       await wrapper.get('[data-test="refresh-token"]').trigger('click')
+      wrapper.findAllComponents(ConfirmDialog).find(dialog => dialog.props('show'))!.vm.$emit('confirm')
       await flushPromises()
       expect(batchRefresh).toHaveBeenLastCalledWith(expectedIds)
     }

@@ -1,12 +1,13 @@
 <template>
   <AppLayout>
-    <div class="space-y-4">
+    <div class="tide-enter mx-auto max-w-7xl space-y-4">
       <!-- Filters -->
       <div class="card p-4">
         <div class="flex flex-wrap items-center gap-3">
-          <Select v-model="currentFilter" :options="statusFilters" class="w-36" @change="handlePageChange(1)" />
+          <label class="tide-kicker" for="orders-status">{{ t('payment.orders.status') }}</label>
+          <Select id="orders-status" v-model="currentFilter" :aria-label="t('payment.orders.status')" :options="statusFilters" class="w-44" @change="handlePageChange(1)" />
           <div class="flex flex-1 items-center justify-end gap-2">
-            <button @click="fetchOrders" :disabled="loading" class="btn btn-secondary" :title="t('common.refresh')">
+            <button @click="fetchOrders" :disabled="loading" class="btn btn-secondary" :title="t('common.refresh')" :aria-label="t('common.refresh')">
               <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
             </button>
             <button class="btn btn-primary" @click="router.push('/purchase')">{{ t('payment.result.backToRecharge') }}</button>
@@ -15,14 +16,18 @@
       </div>
 
       <!-- Table -->
-      <OrderTable :orders="orders" :loading="loading">
+      <div v-if="loadFailed" role="alert" class="card flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+        {{ t(orders.length ? 'checkoutUX.keeping' : 'checkoutUX.failed') }}
+        <button class="btn btn-secondary" @click="fetchOrders">{{ t('common.tryAgain') }}</button>
+      </div>
+      <OrderTable v-if="!loadFailed || orders.length" :orders="orders" :loading="loading">
         <template #actions="{ row }">
           <div class="flex items-center gap-2">
-            <button v-if="row.status === 'PENDING'" @click="handleCancel(row.id)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-yellow-600 hover:bg-yellow-50 dark:text-yellow-400 dark:hover:bg-yellow-900/20">
+            <button v-if="row.status === 'PENDING'" :disabled="actionLoading || loadFailed" @click="cancelTarget = row" class="btn btn-secondary min-h-10 text-sm">
               <Icon name="x" size="sm" />
               <span>{{ t('payment.orders.cancel') }}</span>
             </button>
-            <button v-if="canRequestRefund(row)" @click="openRefundDialog(row)" class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-purple-600 hover:bg-purple-50 dark:text-purple-400 dark:hover:bg-purple-900/20">
+            <button v-if="canRequestRefund(row)" :disabled="actionLoading || loadFailed" @click="openRefundDialog(row)" class="btn btn-secondary min-h-10 text-sm">
               <Icon name="dollar" size="sm" />
               <span>{{ t('payment.orders.requestRefund') }}</span>
             </button>
@@ -42,18 +47,22 @@
     </div>
 
     <!-- Cancel Confirm Dialog -->
-    <BaseDialog :show="!!cancelTargetId" :title="t('payment.orders.cancel')" width="narrow" @close="cancelTargetId = null">
+    <BaseDialog :show="!!cancelTarget" :title="t('payment.orders.cancel')" width="narrow" @close="!actionLoading && (cancelTarget = null)">
+      <div v-if="cancelTarget" class="tide-number mb-4 grid gap-1 rounded-xl bg-[var(--well)] p-4">
+        <strong>#{{ cancelTarget.id }} · {{ formatPaymentAmount(cancelTarget.pay_amount, cancelTarget.currency) }} {{ normalizePaymentCurrency(cancelTarget.currency) }}</strong>
+        <span class="break-all font-mono text-sm">{{ cancelTarget.out_trade_no }}</span>
+      </div>
       <p class="text-sm text-gray-600 dark:text-gray-300">{{ t('payment.confirmCancel') }}</p>
       <template #footer>
         <div class="flex justify-end gap-3">
-          <button class="btn btn-secondary" @click="cancelTargetId = null">{{ t('common.cancel') }}</button>
+          <button class="btn btn-secondary" :disabled="actionLoading" @click="cancelTarget = null">{{ t('checkoutUX.keep') }}</button>
           <button class="btn btn-danger" :disabled="actionLoading" @click="confirmCancel">{{ actionLoading ? t('common.processing') : t('payment.orders.cancel') }}</button>
         </div>
       </template>
     </BaseDialog>
 
     <!-- Refund Dialog -->
-    <BaseDialog :show="!!refundTarget" :title="t('payment.orders.requestRefund')" @close="refundTarget = null">
+    <BaseDialog :show="!!refundTarget" :title="t('payment.orders.requestRefund')" @close="!actionLoading && (refundTarget = null)">
       <div v-if="refundTarget" class="space-y-4">
         <div class="rounded-xl bg-gray-50 p-4 dark:bg-dark-800">
           <div class="flex justify-between text-sm">
@@ -61,18 +70,19 @@
             <span class="font-mono text-gray-900 dark:text-white">#{{ refundTarget.id }}</span>
           </div>
           <div class="mt-2 flex justify-between text-sm">
-            <span class="text-gray-500 dark:text-gray-400">{{ t('payment.orders.amount') }}</span>
+            <span class="text-gray-500 dark:text-gray-400">{{ t('checkoutUX.credit') }}</span>
             <span class="text-gray-900 dark:text-white">${{ refundTarget.amount.toFixed(2) }}</span>
           </div>
         </div>
         <div>
-          <label class="input-label">{{ t('payment.refundReason') }}</label>
-          <textarea v-model="refundReason" rows="3" class="input mt-1 w-full" :placeholder="t('payment.refundReasonPlaceholder')" />
+          <p class="mb-4 text-sm text-[var(--muted)]">{{ t('checkoutUX.refund') }}</p>
+          <label class="input-label" for="refund-reason">{{ t('payment.refundReason') }}</label>
+          <textarea id="refund-reason" v-model="refundReason" :disabled="actionLoading" rows="3" class="input mt-1 w-full" :placeholder="t('payment.refundReasonPlaceholder')" />
         </div>
       </div>
       <template #footer>
         <div class="flex justify-end gap-3">
-          <button class="btn btn-secondary" @click="refundTarget = null">{{ t('common.cancel') }}</button>
+          <button class="btn btn-secondary" :disabled="actionLoading" @click="refundTarget = null">{{ t('common.cancel') }}</button>
           <button class="btn btn-primary" :disabled="actionLoading || !refundReason.trim()" @click="confirmRefund">{{ actionLoading ? t('common.processing') : t('payment.orders.requestRefund') }}</button>
         </div>
       </template>
@@ -94,6 +104,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
 import OrderTable from '@/components/payment/OrderTable.vue'
+import { formatPaymentAmount, normalizePaymentCurrency } from '@/components/payment/currency'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -104,20 +115,29 @@ const actionLoading = ref(false)
 const orders = ref<PaymentOrder[]>([])
 const refundEligibleProviders = ref<Set<string>>(new Set())
 const currentFilter = ref('')
-const cancelTargetId = ref<number | null>(null)
+const cancelTarget = ref<PaymentOrder | null>(null)
+const loadFailed = ref(false)
+let requestVersion = 0
+let displayedQuery = ''
 const refundTarget = ref<PaymentOrder | null>(null)
 const refundReason = ref('')
 const pagination = reactive({ page: 1, page_size: 20, total: 0 })
 
 const statusFilters = computed(() => [
   { value: '', label: t('common.all') },
-  { value: 'PENDING', label: t('payment.status.pending') },
-  { value: 'COMPLETED', label: t('payment.status.completed') },
-  { value: 'FAILED', label: t('payment.status.failed') },
-  { value: 'REFUNDED', label: t('payment.status.refunded') },
+  ...['PENDING', 'PAID', 'RECHARGING', 'COMPLETED', 'EXPIRED', 'CANCELLED', 'FAILED',
+    'REFUND_REQUESTED', 'REFUNDING', 'REFUND_PENDING', 'PARTIALLY_REFUNDED', 'REFUNDED', 'REFUND_FAILED']
+    .map(value => ({ value, label: t(`payment.status.${value.toLowerCase()}`) })),
 ])
 
-async function fetchOrders() {
+async function fetchOrders(): Promise<void> {
+  const version = ++requestVersion
+  const query = `${pagination.page}:${pagination.page_size}:${currentFilter.value}`
+  if (query !== displayedQuery) {
+    orders.value = []
+    pagination.total = 0
+  }
+  loadFailed.value = false
   loading.value = true
   try {
     const res = await paymentAPI.getMyOrders({
@@ -125,27 +145,32 @@ async function fetchOrders() {
       page_size: pagination.page_size,
       status: currentFilter.value || undefined,
     })
+    if (version !== requestVersion) return
+    if (!res.data.items?.length && pagination.page > 1 && res.data.total < (pagination.page - 1) * pagination.page_size + 1) {
+      pagination.page = Math.max(1, Math.ceil(res.data.total / pagination.page_size))
+      return fetchOrders()
+    }
+    displayedQuery = query
     orders.value = res.data.items || []
     pagination.total = res.data.total || 0
-  } catch (err: unknown) {
-    appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
+  } catch {
+    if (version === requestVersion) loadFailed.value = true
   } finally {
-    loading.value = false
+    if (version === requestVersion) loading.value = false
   }
 }
 
 function handlePageChange(page: number) { pagination.page = page; fetchOrders() }
 function handlePageSizeChange(size: number) { pagination.page_size = size; pagination.page = 1; fetchOrders() }
 
-function handleCancel(orderId: number) { cancelTargetId.value = orderId }
-
 async function confirmCancel() {
-  if (!cancelTargetId.value) return
+  if (!cancelTarget.value || actionLoading.value) return
   actionLoading.value = true
   try {
-    await paymentAPI.cancelOrder(cancelTargetId.value)
-    appStore.showSuccess(t('common.success'))
-    cancelTargetId.value = null
+    const response = await paymentAPI.cancelOrder(cancelTarget.value.id)
+    if (response.data.message === 'already_paid') appStore.showInfo(t('checkoutUX.paid'))
+    else appStore.showSuccess(t('checkoutUX.cancelled'))
+    cancelTarget.value = null
     await fetchOrders()
   } catch (err: unknown) {
     appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
@@ -157,11 +182,11 @@ async function confirmCancel() {
 function openRefundDialog(order: PaymentOrder) { refundTarget.value = order; refundReason.value = '' }
 
 async function confirmRefund() {
-  if (!refundTarget.value || !refundReason.value.trim()) return
+  if (!refundTarget.value || !refundReason.value.trim() || actionLoading.value) return
   actionLoading.value = true
   try {
     await paymentAPI.requestRefund(refundTarget.value.id, { reason: refundReason.value.trim() })
-    appStore.showSuccess(t('common.success'))
+    appStore.showSuccess(t('checkoutUX.requested'))
     refundTarget.value = null
     refundReason.value = ''
     await fetchOrders()
@@ -173,7 +198,7 @@ async function confirmRefund() {
 }
 
 function canRequestRefund(order: PaymentOrder): boolean {
-  if (order.status !== 'COMPLETED') return false
+  if (order.order_type !== 'balance' || order.status !== 'COMPLETED') return false
   if (!order.provider_instance_id) return false
   return refundEligibleProviders.value.has(order.provider_instance_id)
 }

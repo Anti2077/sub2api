@@ -7,7 +7,9 @@ export default {
       outputTps: 'Per-request output TPS',
       outputTpsSamples: 'Valid samples: {count}',
       overview: 'Overview',
+      lastComplete: 'Last complete update: {time}',
       routingMonitor: {
+        failuresOnly: 'Failures only', paused: 'Paused',
         lastUpdated: "Last synced:",
         pause: "Pause view",
         resume: "Resume live",

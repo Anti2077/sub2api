@@ -1,45 +1,39 @@
 <template>
   <AppLayout>
-    <TablePageLayout>
+    <AdminListLayout :title="t('admin.announcements.title')" :loading="loading" :total="pagination.total"
+      :fields="[searchQuery, filters.status]" :failed="failed" :busy="deleting" @reset="resetFilters" @retry="loadAnnouncements">
       <template #filters>
         <div class="flex flex-wrap items-center gap-3">
           <!-- Left: Search + Filters -->
-          <div class="flex-1 sm:max-w-64">
+          <div class="min-w-40 flex-1 sm:max-w-64">
             <input
               v-model="searchQuery"
-              type="text"
+              type="search" :aria-label="t('admin.announcements.searchAnnouncements')"
               :placeholder="t('admin.announcements.searchAnnouncements')"
               class="input"
               @input="handleSearch"
             />
           </div>
           <Select
-            v-model="filters.status"
+            v-model="filters.status" :aria-label="t('admin.announcements.columns.status')"
             :options="statusFilterOptions"
             class="w-40"
             @change="handleStatusChange"
           />
 
-          <!-- Right: Action buttons -->
-          <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
-            <button
-              @click="loadAnnouncements"
-              :disabled="loading"
-              class="btn btn-secondary"
-              :title="t('common.refresh')"
-            >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
-            <button @click="openCreateDialog" class="btn btn-primary">
-              <Icon name="plus" size="md" class="mr-1" />
-              {{ t('admin.announcements.createAnnouncement') }}
-            </button>
-          </div>
         </div>
+      </template>
+      <template #tools>
+        <button type="button" class="btn btn-secondary" :aria-label="t('common.refresh')" :disabled="loading || deleting" @click="loadAnnouncements">
+          <Icon name="refresh" size="md" :class="{ 'motion-safe:animate-spin': loading }" />
+        </button>
+        <button type="button" class="btn btn-primary" @click="openCreateDialog">
+          <Icon name="plus" size="sm" />{{ t('admin.announcements.createAnnouncement') }}
+        </button>
       </template>
 
       <template #table>
-        <DataTable
+        <DataTable v-if="!failed"
           :columns="columns"
           :data="announcements"
           :loading="loading"
@@ -113,35 +107,21 @@
           </template>
 
           <template #cell-actions="{ row }">
-            <div class="flex items-center space-x-1">
-              <button
-                @click="openPreview(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
-                :title="t('admin.announcements.preview')"
-              >
-                <Icon name="eye" size="sm" />
+            <div class="flex items-center gap-2 whitespace-nowrap">
+              <button type="button" class="btn btn-secondary btn-sm" @click="openPreview(row)">
+                <Icon name="eye" size="sm" />{{ t('admin.announcements.preview') }}
               </button>
-              <button
-                @click="openReadStatus(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
-                :title="t('admin.announcements.readStatus')"
-              >
-                <Icon name="chartBar" size="sm" />
-              </button>
-              <button
-                @click="openEditDialog(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-dark-600 dark:hover:text-gray-300"
-                :title="t('common.edit')"
-              >
-                <Icon name="edit" size="sm" />
-              </button>
-              <button
-                @click="handleDelete(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
-                :title="t('common.delete')"
-              >
-                <Icon name="trash" size="sm" />
-              </button>
+              <RowActions :label="`#${row.id} · ${row.title}`">
+                <button type="button" class="btn" @click="openEditDialog(row)">
+                  <Icon name="edit" size="sm" />{{ t('common.edit') }}
+                </button>
+                <button type="button" class="btn" @click="openReadStatus(row)">
+                  <Icon name="chartBar" size="sm" />{{ t('admin.announcements.readStatus') }}
+                </button>
+                <button type="button" class="btn" data-danger @click="handleDelete(row)">
+                  <Icon name="trash" size="sm" />{{ t('common.delete') }}
+                </button>
+              </RowActions>
             </div>
           </template>
 
@@ -158,7 +138,7 @@
 
       <template #pagination>
         <Pagination
-          v-if="pagination.total > 0"
+          v-if="!failed && pagination.total > 0"
           :page="pagination.page"
           :total="pagination.total"
           :page-size="pagination.page_size"
@@ -166,7 +146,7 @@
           @update:pageSize="handlePageSizeChange"
         />
       </template>
-    </TablePageLayout>
+    </AdminListLayout>
 
     <!-- Create/Edit Dialog -->
     <BaseDialog
@@ -211,10 +191,16 @@
           </div>
         </div>
 
+        <p v-if="invalidWindow" role="alert" class="text-sm text-red-600 dark:text-red-300">{{ t('admin.workbench.invalidWindow') }}</p>
+        <p class="rounded-lg bg-[var(--well)] p-3 text-sm" role="status">
+          {{ statusLabel(form.status) }} · {{ targetingSummary(form.targeting) }} ·
+          {{ t(`admin.announcements.notifyModeLabels.${form.notify_mode}`) }}
+        </p>
         <AnnouncementTargetingEditor
           v-model="form.targeting"
           :groups="subscriptionGroups"
         />
+        <p v-if="saveFailed" role="alert" class="rounded-lg bg-[var(--well)] p-3 text-sm text-[var(--ink)]">{{ t('admin.workbench.savedDraft') }}</p>
       </form>
 
       <template #footer>
@@ -222,7 +208,7 @@
           <button type="button" @click="closeEdit" class="btn btn-secondary">
             {{ t('common.cancel') }}
           </button>
-          <button type="submit" form="announcement-form" :disabled="saving" class="btn btn-primary">
+          <button type="submit" form="announcement-form" :disabled="saving || invalidWindow" class="btn btn-primary">
             {{ saving ? t('common.saving') : t('common.save') }}
           </button>
         </div>
@@ -236,10 +222,12 @@
       :message="t('admin.announcements.deleteConfirm')"
       :confirm-text="t('common.delete')"
       :cancel-text="t('common.cancel')"
-      danger
+      danger :busy="deleting"
       @confirm="confirmDelete"
       @cancel="showDeleteDialog = false"
-    />
+    >
+      <p class="break-all rounded-lg bg-[var(--well)] p-3 font-semibold">#{{ deletingAnnouncement?.id }} · {{ deletingAnnouncement?.title }}</p>
+    </ConfirmDialog>
 
     <!-- Read Status Dialog -->
     <AnnouncementReadStatusDialog
@@ -267,7 +255,8 @@ import type { AdminGroup, Announcement, AnnouncementTargeting } from '@/types'
 import type { Column } from '@/components/common/types'
 
 import AppLayout from '@/components/layout/AppLayout.vue'
-import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import AdminListLayout from '@/components/admin/AdminListLayout.vue'
+import RowActions from '@/components/admin/RowActions.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -285,6 +274,9 @@ const appStore = useAppStore()
 
 const announcements = ref<Announcement[]>([])
 const loading = ref(false)
+const failed = ref(false)
+const deleting = ref(false)
+const saveFailed = ref(false)
 
 const filters = reactive({
   status: '',
@@ -364,6 +356,7 @@ async function loadAnnouncements() {
 
     if (signal.aborted || currentController !== requestController) return
 
+    failed.value = false
     announcements.value = res.items
     pagination.total = res.total
     pagination.pages = res.pages
@@ -378,6 +371,7 @@ async function loadAnnouncements() {
     ) {
       return
     }
+    failed.value = true
     console.error('Error loading announcements:', error)
     appStore.showError(error.response?.data?.detail || t('admin.announcements.failedToLoad'))
   } finally {
@@ -412,6 +406,14 @@ function handleSort(key: string, order: 'asc' | 'desc') {
 }
 
 let searchDebounceTimer: number | null = null
+function resetFilters() {
+  if (searchDebounceTimer) window.clearTimeout(searchDebounceTimer)
+  searchQuery.value = ''
+  filters.status = ''
+  pagination.page = 1
+  loadAnnouncements()
+}
+
 function handleSearch() {
   if (searchDebounceTimer) window.clearTimeout(searchDebounceTimer)
   searchDebounceTimer = window.setTimeout(() => {
@@ -469,22 +471,25 @@ function fillFormFromAnnouncement(a: Announcement) {
   form.starts_at_str = a.starts_at ? formatDateTimeLocalInput(Math.floor(new Date(a.starts_at).getTime() / 1000)) : ''
   form.ends_at_str = a.ends_at ? formatDateTimeLocalInput(Math.floor(new Date(a.ends_at).getTime() / 1000)) : ''
 
-  form.targeting = a.targeting ?? { any_of: [] }
+  form.targeting = a.targeting ? JSON.parse(JSON.stringify(a.targeting)) : { any_of: [] }
 }
 
 function openCreateDialog() {
+  saveFailed.value = false
   editingAnnouncement.value = null
   resetForm()
   showEditDialog.value = true
 }
 
 function openEditDialog(row: Announcement) {
+  saveFailed.value = false
   editingAnnouncement.value = row
   fillFormFromAnnouncement(row)
   showEditDialog.value = true
 }
 
 function closeEdit() {
+  if (saving.value) return
   showEditDialog.value = false
   editingAnnouncement.value = null
 }
@@ -534,7 +539,11 @@ function buildUpdatePayload(original: Announcement) {
   return payload
 }
 
+const invalidWindow = computed(() => Boolean(form.starts_at_str && form.ends_at_str && form.starts_at_str >= form.ends_at_str))
+
 async function handleSave() {
+  if (saving.value || invalidWindow.value) return
+  saveFailed.value = false
   // Frontend validation for targeting (to avoid ANNOUNCEMENT_INVALID_TARGET)
   const anyOf = form.targeting?.any_of ?? []
   if (anyOf.length > 50) {
@@ -568,7 +577,7 @@ async function handleSave() {
     editingAnnouncement.value = null
     await loadAnnouncements()
   } catch (error: any) {
-    console.error('Failed to save announcement:', error)
+    saveFailed.value = true
     appStore.showError(error.response?.data?.detail || (editingAnnouncement.value ? t('admin.announcements.failedToUpdate') : t('admin.announcements.failedToCreate')))
   } finally {
     saving.value = false
@@ -585,17 +594,21 @@ function handleDelete(row: Announcement) {
 }
 
 async function confirmDelete() {
-  if (!deletingAnnouncement.value) return
+  if (!deletingAnnouncement.value || deleting.value) return
+  deleting.value = true
 
   try {
     await adminAPI.announcements.delete(deletingAnnouncement.value.id)
     appStore.showSuccess(t('common.success'))
     showDeleteDialog.value = false
     deletingAnnouncement.value = null
+    if (announcements.value.length === 1 && pagination.page > 1) pagination.page--
     await loadAnnouncements()
   } catch (error: any) {
     console.error('Failed to delete announcement:', error)
     appStore.showError(error.response?.data?.detail || t('admin.announcements.failedToDelete'))
+  } finally {
+    deleting.value = false
   }
 }
 

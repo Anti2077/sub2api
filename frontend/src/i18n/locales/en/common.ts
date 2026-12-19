@@ -120,6 +120,9 @@ export default {
   },
 
   leaderboard: {
+    myRank: 'My rank',
+    outsideTop: 'Outside the top 20',
+    relative: 'Relative to the leader',
     title: 'Token Leaderboard',
     description: 'Top 20 users by total tokens, shown by username or anonymously',
     heading: 'User Leaderboard',
@@ -346,6 +349,17 @@ export default {
 
   // Navigation
   nav: {
+    primary: 'Main navigation',
+    adminWorkspace: 'Admin workspace',
+    personalWorkspace: 'Personal workspace',
+    modelTools: 'Models',
+    billingTools: 'Billing & perks',
+    skipToContent: 'Skip to content',
+    findEntry: 'Search menu',
+    noEntry: 'No matching menu items',
+    locatePage: 'Locate current page',
+    jumpAdmin: 'Go to admin menu',
+    jumpPersonal: 'Go to personal menu',
     dashboard: 'Dashboard',
     modelIdentity: 'Model identity',
     personalDashboard: 'Personal Dashboard',

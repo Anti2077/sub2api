@@ -153,7 +153,8 @@
         <template #cell-actions="{ row }">
           <button
             type="button"
-            class="rounded p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-600 dark:hover:text-primary-400"
+            class="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-[var(--link)] hover:bg-[var(--well)] focus-visible:ring-2 focus-visible:ring-primary-500"
+            :aria-label="`${t('admin.ops.errorLog.details')} · #${row.id}`"
             :title="t('admin.ops.errorLog.details')"
             @click.stop="emit('openErrorDetail', row.id)"
           >

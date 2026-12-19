@@ -1,5 +1,13 @@
 export default {
   batchImage: {
+    retryCharge: '将重新提交 {count} 个失败项，可能产生新的费用。继续吗？',
+    pageStats: '本页进行中 {active} · 已完成 {done} · 有失败项 {errors}',
+    eligible: '可下载 {download} · 可删除 {remove}',
+    syncHint: '任务详情每 8 秒同步一次',
+    progress: '处理进度',
+    deleteCount: '本次删除 {count} 条任务记录',
+    clearSelection: '清空选择',
+    syncFailed: '同步失败，请手动刷新任务详情。',
     columns: {
       taskName: '任务名称',
       model: '模型',

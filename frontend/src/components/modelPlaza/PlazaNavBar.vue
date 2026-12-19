@@ -5,7 +5,8 @@
     <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
       <!-- 左:站点 logo + 名称 -->
       <div class="flex min-w-0 items-center gap-3">
-        <template v-if="settings">
+        <BrandWordmark v-if="settings && usesWordmark(siteName, siteLogo)" :name="siteName" />
+        <template v-else-if="settings">
           <span
             class="flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-gray-200 dark:bg-dark-800 dark:ring-dark-700"
           >
@@ -41,6 +42,8 @@
 </template>
 
 <script setup lang="ts">
+import BrandWordmark from '@/components/common/BrandWordmark.vue'
+import { usesWordmark } from '@/utils/branding'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { sanitizeUrl } from '@/utils/url'

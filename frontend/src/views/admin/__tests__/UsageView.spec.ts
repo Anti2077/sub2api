@@ -688,6 +688,32 @@ describe('admin UsageView errors tab filter forwarding', () => {
     vi.useRealTimers()
   })
 
+  it('opens model errors, ignores old responses and retries with the current status', async () => {
+    Object.assign(routeQuery, { tab: 'errors', model: 'Lyra Mini' })
+    let finish!: (result: unknown) => void
+    listErrorLogs.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = mountRouteFilteredUsageView()
+    try {
+      await flushPromises()
+      expect(listErrorLogs.mock.calls[0][0]).toMatchObject({ model: 'Lyra Mini', page: 1 })
+      listErrorLogs.mockRejectedValueOnce(new Error('offline'))
+      await wrapper.get('[data-status="502"]').trigger('click')
+      await flushPromises()
+      finish({ items: [{ id: 99 }], total: 1 })
+      await flushPromises()
+      await wrapper.get('[data-testid="retry-details"]').trigger('click')
+      await flushPromises()
+      expect(listErrorLogs.mock.lastCall?.[0]).toMatchObject({ model: 'Lyra Mini', status_codes: '502', page: 1 })
+      expect(wrapper.find('[data-testid="retry-details"]').exists()).toBe(false)
+      await wrapper.get('[data-status="502"]').trigger('click')
+      expect(listErrorLogs.mock.lastCall?.[0].status_codes).toBeUndefined()
+    } finally {
+      delete routeQuery.tab
+      delete routeQuery.model
+      wrapper.unmount()
+    }
+  })
+
   it('forwards model/account_id/group_id to listErrorLogs on the errors tab', async () => {
     const wrapper = mount(UsageView, {
       global: { stubs: {

@@ -99,6 +99,7 @@ function mountView() {
     global: {
       stubs: {
         AppLayout: AppLayoutStub,
+        RouterLink: true,
         TablePageLayout: TablePageLayoutStub,
         DataTable: DataTableStub,
         MonitorFiltersBar: true,

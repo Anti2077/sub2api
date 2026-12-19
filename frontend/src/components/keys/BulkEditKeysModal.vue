@@ -8,14 +8,14 @@
     @close="close"
   >
     <form id="bulk-edit-keys-form" class="space-y-5" @submit.prevent="submit">
-      <div class="space-y-1 text-sm">
+      <div class="bulk-summary space-y-1 text-sm">
         <p class="font-medium text-gray-900 dark:text-white">
           {{ t('keys.bulkEdit.selectedCount', { count: pendingKeys.length }) }}
         </p>
         <p class="text-gray-500 dark:text-gray-400">{{ t('keys.bulkEdit.hint') }}</p>
       </div>
 
-      <fieldset :disabled="submitting" class="space-y-5">
+      <fieldset :disabled="submitting" class="bulk-fields">
         <div class="space-y-2">
           <label class="flex items-center gap-2 text-sm font-medium">
             <input v-model="enabled.group_id" type="checkbox" class="checkbox" data-test="enable-group" />
@@ -296,3 +296,11 @@ const submit = async () => {
   }
 }
 </script>
+
+<style scoped>
+.bulk-summary { background: var(--well); border-inline-start: 3px solid var(--swell); padding: .875rem; border-radius: var(--control-radius); }
+.bulk-fields { display: grid; gap: .625rem; min-width: 0; }
+.bulk-fields > div { border: 1px solid var(--line); border-radius: var(--control-radius); padding: .75rem; min-width: 0; }
+.bulk-fields > div:has(> label input:checked) { background: var(--well); border-color: var(--swell); }
+.bulk-fields > div > label { cursor: pointer; min-height: 1.75rem; color: var(--ink); }
+</style>

@@ -1,5 +1,9 @@
 import { sanitizeUrl } from '@/utils/url'
 
+export function usesWordmark(name: string, logo: string) {
+  return /^anti2077\s*api$/i.test(name.trim()) && (!logo || logo === '/logo.svg')
+}
+
 export function updateFavicon(logoUrl: string): void {
   const sanitizedLogoUrl = sanitizeUrl(logoUrl, {
     allowRelative: true,

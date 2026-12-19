@@ -12,6 +12,7 @@ import {
   formatMonitorTokensPerSecond,
   healthScoreClass,
   healthStateClass,
+  monitorSignal,
   scoreToBand,
   tokensPerSecondFromTpm,
   ttftDisplayState,
@@ -19,6 +20,14 @@ import {
 import type { MonitorHealth } from '@/api/channelMonitorV2'
 
 describe('monitorFormat accuracy', () => {
+  it('uses public scores even if absolute request counts are redacted', () => {
+    const health: MonitorHealth = { overall: 'healthy', error_rate: 'warning', ttft: 'unknown',
+      minimum_sample: 10, score: 80, error_rate_score: 50, cache_score: 49 }
+    expect(monitorSignal(health, 'overall', 0)).toBe('healthy')
+    expect(monitorSignal(health, 'success', 0)).toBe('warning')
+    expect(monitorSignal(health, 'cache', 0)).toBe('critical')
+    expect(monitorSignal(health, 'ttft', 0)).toBe('unknown')
+  })
   it('converts backend TPM (per minute) to tokens/sec for display', () => {
     expect(tokensPerSecondFromTpm(60)).toBe(1)
     expect(tokensPerSecondFromTpm(6000)).toBe(100)

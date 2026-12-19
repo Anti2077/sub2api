@@ -1,53 +1,53 @@
 <template>
   <AppLayout>
-    <TablePageLayout>
+    <AdminListLayout :title="t('nav.channelPricing')" :total="pagination.total" :loading="loading || pendingSearch"
+      :failed="listFailed" :fields="[searchQuery, ...Object.values(filters)]" @reset="resetFilters" @retry="loadChannels">
+      <template #tools>
+        <button
+          @click="loadChannels"
+          :disabled="loading"
+          class="btn btn-secondary"
+          :title="t('common.refresh', 'Refresh')"
+          :aria-label="t('common.refresh')"
+        >
+          <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
+        </button>
+        <button @click="openCreateDialog" class="btn btn-primary">
+          <Icon name="plus" size="md" class="mr-2" />
+          {{ t('admin.channels.createChannel', 'Create Channel') }}
+        </button>
+      </template>
       <template #filters>
-        <div class="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-          <!-- Left: Search + Filters -->
-          <div class="flex flex-1 flex-wrap items-center gap-3">
-            <div class="relative w-full sm:w-64">
-              <Icon
-                name="search"
-                size="md"
-                class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
-              />
-              <input
-                v-model="searchQuery"
-                type="text"
-                :placeholder="t('admin.channels.searchChannels', 'Search channels...')"
-                class="input pl-10"
-                @input="handleSearch"
-              />
-            </div>
-
-            <Select
-              v-model="filters.status"
-              :options="statusFilterOptions"
-              :placeholder="t('admin.channels.allStatus', 'All Status')"
-              class="w-40"
-              @change="loadChannels"
+        <div class="admin-fields">
+          <div class="relative w-full sm:w-64">
+            <Icon
+              name="search"
+              size="md"
+              class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
+            />
+            <input
+              v-model="searchQuery"
+              :aria-label="t('admin.channels.searchChannels')"
+              type="text"
+              :placeholder="t('admin.channels.searchChannels', 'Search channels...')"
+              class="input pl-10"
+              @input="handleSearch"
             />
           </div>
 
-          <!-- Right: Actions -->
-          <div class="flex w-full flex-shrink-0 flex-wrap items-center justify-end gap-3 lg:w-auto">
-            <button
-              @click="loadChannels"
-              :disabled="loading"
-              class="btn btn-secondary"
-              :title="t('common.refresh', 'Refresh')"
-            >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
-            <button @click="openCreateDialog" class="btn btn-primary">
-              <Icon name="plus" size="md" class="mr-2" />
-              {{ t('admin.channels.createChannel', 'Create Channel') }}
-            </button>
-          </div>
+          <Select
+            v-model="filters.status"
+            :options="statusFilterOptions"
+            :placeholder="t('admin.channels.allStatus', 'All Status')"
+            :aria-label="t('admin.channels.allStatus', 'All Status')"
+            class="w-40"
+            @change="applyFilters"
+          />
         </div>
       </template>
 
       <template #table>
+        <div class="contents" :inert="loading || listFailed || pendingSearch || mutationBusy">
         <DataTable
           :columns="columns"
           :data="channels"
@@ -66,10 +66,11 @@
           </template>
 
           <template #cell-status="{ row }">
-            <Toggle
-              :modelValue="row.status === 'active'"
-              @update:modelValue="toggleChannelStatus(row)"
-            />
+            <div class="inline-flex items-center gap-2 text-xs">
+              <Toggle :model-value="row.status === 'active'" :aria-label="`${row.name} · ${t('admin.channels.columns.status')}`"
+                :disabled="mutationBusy" @update:model-value="requestStatusChange(row)" />
+              {{ t(row.status === 'active' ? 'admin.channels.statusActive' : 'admin.channels.statusDisabled') }}
+            </div>
           </template>
 
           <template #cell-group_count="{ row }">
@@ -82,12 +83,11 @@
           </template>
 
           <template #cell-pricing_count="{ row }">
-            <span
-              class="inline-flex items-center rounded bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-800 dark:bg-dark-600 dark:text-gray-300"
-            >
-              {{ (row.model_pricing || []).length }}
-              {{ t('admin.channels.pricingUnit', 'pricing rules') }}
-            </span>
+            <button v-if="row.model_pricing?.length" type="button" class="btn btn-secondary btn-sm gap-2" @click="priceChannel = row">
+              <span class="tide-number font-semibold text-[var(--link)]">{{ row.model_pricing.length }}</span>
+              {{ t('admin.workbench.pricingReview') }}<Icon name="eye" size="sm" />
+            </button>
+            <span v-else class="text-xs text-[var(--muted)]">0 {{ t('admin.channels.pricingUnit') }}</span>
           </template>
 
           <template #cell-created_at="{ value }">
@@ -116,7 +116,10 @@
           </template>
 
           <template #empty>
-            <EmptyState
+            <button v-if="!listFailed && hasFilters" type="button" class="btn btn-secondary" @click="resetFilters">
+              {{ t('admin.workbench.noResults') }} · {{ t('admin.workbench.reset') }}
+            </button>
+            <EmptyState v-else-if="!listFailed"
               :title="t('admin.channels.noChannelsYet', 'No Channels Yet')"
               :description="t('admin.channels.createFirstChannel', 'Create your first channel to manage model pricing')"
               :action-text="t('admin.channels.createChannel', 'Create Channel')"
@@ -124,6 +127,7 @@
             />
           </template>
         </DataTable>
+        </div>
       </template>
 
       <template #pagination>
@@ -136,7 +140,33 @@
           @update:pageSize="handlePageSizeChange"
         />
       </template>
-    </TablePageLayout>
+    </AdminListLayout>
+
+    <BaseDialog :show="!!priceChannel" :title="`${t('admin.workbench.pricingReview')} · ${priceChannel?.name ?? ''}`" width="wide" @close="priceChannel = null">
+      <p class="mb-3 text-sm text-[var(--muted)]">{{ t('admin.workbench.priceNote') }}</p>
+      <ul class="space-y-2">
+        <li v-for="(rule, index) in priceChannel?.model_pricing" :key="rule.id ?? index" class="flex flex-wrap justify-between gap-3 rounded-xl bg-[var(--well)] p-3 text-sm">
+          <div class="min-w-0 flex-1 basis-48">
+            <strong class="break-all">{{ rule.models?.join(', ') || '—' }}</strong>
+            <p class="mt-1 text-xs text-[var(--muted)]">{{ rule.platform }} · {{ t(`admin.workbench.modes.${rule.billing_mode}`) }}</p>
+            <span v-if="rule.intervals?.length || rule.time_pricing?.periods?.length" class="text-xs text-[var(--link)]">{{ t('admin.workbench.variableRate') }}</span>
+          </div>
+          <div class="tide-number sm:text-right">
+            <template v-if="rule.billing_mode === 'token'">
+              <strong>{{ perTokenToMTok(rule.input_price) ?? '—' }} / {{ perTokenToMTok(rule.output_price) ?? '—' }}</strong>
+              <p class="text-xs text-[var(--muted)]">{{ t('admin.workbench.tokenRate') }}</p>
+            </template>
+            <template v-else>
+              <strong>{{ rule.per_request_price ?? '—' }}</strong>
+              <p class="text-xs text-[var(--muted)]">{{ t(rule.billing_mode === 'image' ? 'admin.workbench.imageRate' : rule.billing_mode === 'video' ? 'admin.workbench.videoRate' : 'admin.workbench.requestRate') }}</p>
+            </template>
+          </div>
+        </li>
+      </ul>
+    </BaseDialog>
+    <ConfirmDialog :show="!!disableTarget" :danger="true" :busy="mutationBusy" :title="t('admin.workbench.disableChannel')"
+      :message="channelScope(disableTarget)" :confirm-text="t('admin.workbench.disableChannel')"
+      @confirm="disableTarget && toggleChannelStatus(disableTarget)" @cancel="disableTarget = null" />
 
     <!-- Create/Edit Dialog -->
     <BaseDialog
@@ -652,7 +682,7 @@
 
     <!-- Delete Confirmation -->
     <ConfirmDialog
-      :show="showDeleteDialog"
+      :show="showDeleteDialog" :busy="mutationBusy"
       :title="t('admin.channels.deleteChannel', 'Delete Channel')"
       :message="deleteConfirmMessage"
       :confirm-text="t('common.delete', 'Delete')"
@@ -660,7 +690,9 @@
       :danger="true"
       @confirm="confirmDelete"
       @cancel="showDeleteDialog = false"
-    />
+    >
+      <p class="text-sm font-semibold">{{ channelScope(deletingChannel) }}</p>
+    </ConfirmDialog>
   </AppLayout>
 </template>
 
@@ -678,7 +710,7 @@ import type { Column } from '@/components/common/types'
 import { platformTextClass, platformBadgeLightClass, platformLabel as catalogPlatformLabel } from '@/utils/platformColors'
 import { listPlatformIds, supportsPricingModelSync } from '@/constants/platformCatalog'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import AdminListLayout from '@/components/admin/AdminListLayout.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -783,6 +815,9 @@ const codexVideoReadBridgeOptions = computed(() => [
 
 // ── State ──
 const channels = ref<Channel[]>([])
+const listFailed = ref(false)
+const mutationBusy = ref(false)
+const pendingSearch = ref(false)
 const loading = ref(false)
 const searchQuery = ref('')
 const filters = reactive({ status: '' })
@@ -802,6 +837,13 @@ const editingChannel = ref<Channel | null>(null)
 const submitting = ref(false)
 const showDeleteDialog = ref(false)
 const deletingChannel = ref<Channel | null>(null)
+const priceChannel = ref<Channel | null>(null)
+const disableTarget = ref<Channel | null>(null)
+function channelScope(channel: Channel | null) {
+  return channel ? t('admin.workbench.channelScope', {
+    name: `#${channel.id} · ${channel.name}`, groups: channel.group_ids?.length ?? 0, rules: channel.model_pricing?.length ?? 0
+  }) : ''
+}
 const activeTab = ref<string>('basic')
 
 // Groups
@@ -1366,7 +1408,20 @@ function apiToForm(channel: Channel): PlatformSection[] {
 }
 
 // ── Load data ──
+const hasFilters = computed(() => Boolean(searchQuery.value || Object.values(filters).some(Boolean)))
+function resetFilters() {
+  searchQuery.value = ''
+  Object.assign(filters, { status: '' })
+  applyFilters()
+}
+function applyFilters() {
+  pagination.page = 1
+  void loadChannels()
+}
+
 async function loadChannels() {
+  clearTimeout(searchTimeout)
+  pendingSearch.value = false
   if (abortController) abortController.abort()
   const ctrl = new AbortController()
   abortController = ctrl
@@ -1381,11 +1436,14 @@ async function loadChannels() {
     }, { signal: ctrl.signal })
 
     if (ctrl.signal.aborted || abortController !== ctrl) return
+    listFailed.value = false
     channels.value = response.items || []
     pagination.total = response.total
   } catch (error: unknown) {
     const e = error as { name?: string; code?: string }
     if (e?.name === 'AbortError' || e?.code === 'ERR_CANCELED') return
+    if (ctrl.signal.aborted || abortController !== ctrl) return
+    listFailed.value = true
     appStore.showError(extractApiErrorMessage(error, t('admin.channels.loadError', 'Failed to load channels')))
   } finally {
     if (abortController === ctrl) {
@@ -1418,6 +1476,8 @@ async function loadAllChannelsForConflict() {
 
 let searchTimeout: ReturnType<typeof setTimeout>
 function handleSearch() {
+  pendingSearch.value = true
+  abortController?.abort()
   clearTimeout(searchTimeout)
   searchTimeout = setTimeout(() => {
     pagination.page = 1
@@ -1743,11 +1803,22 @@ async function handleSubmit() {
 }
 
 // ── Toggle status ──
+function requestStatusChange(channel: Channel) {
+  if (mutationBusy.value || listFailed.value || pendingSearch.value || loading.value) return
+  if (channel.status === 'active') disableTarget.value = channel
+  else void toggleChannelStatus(channel)
+}
+
 async function toggleChannelStatus(channel: Channel) {
+  if (mutationBusy.value) return
+  mutationBusy.value = true
   const newStatus = channel.status === 'active' ? 'disabled' : 'active'
   try {
     await adminAPI.channels.update(channel.id, { status: newStatus })
+    disableTarget.value = null
+    appStore.showSuccess(t('common.success'))
     if (filters.status && filters.status !== newStatus) {
+      if (channels.value.length === 1 && pagination.page > 1) pagination.page--
       // Item no longer matches the active filter — reload list
       await loadChannels()
     } else {
@@ -1756,6 +1827,8 @@ async function toggleChannelStatus(channel: Channel) {
   } catch (error) {
     appStore.showError(t('admin.channels.updateError', 'Failed to update channel'))
     console.error('Error toggling channel status:', error)
+  } finally {
+    mutationBusy.value = false
   }
 }
 
@@ -1766,16 +1839,19 @@ function handleDelete(channel: Channel) {
 }
 
 async function confirmDelete() {
-  if (!deletingChannel.value) return
-
+  if (!deletingChannel.value || !showDeleteDialog.value || mutationBusy.value) return
+  mutationBusy.value = true
   try {
     await adminAPI.channels.remove(deletingChannel.value.id)
     appStore.showSuccess(t('admin.channels.deleteSuccess', 'Channel deleted'))
     showDeleteDialog.value = false
     deletingChannel.value = null
-    loadChannels()
+    if (channels.value.length === 1 && pagination.page > 1) pagination.page--
+    await loadChannels()
   } catch (error: unknown) {
     appStore.showError(extractApiErrorMessage(error, t('admin.channels.deleteError', 'Failed to delete channel')))
+  } finally {
+    mutationBusy.value = false
   }
 }
 

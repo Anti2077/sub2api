@@ -1,50 +1,56 @@
 <template>
   <AppLayout>
-    <div
-      data-testid="profile-shell"
-      class="mx-auto max-w-[950px] space-y-6"
-    >
-      <ProfileInfoCard
-        :user="user"
-        :linuxdo-enabled="linuxdoOAuthEnabled"
-        :dingtalk-enabled="dingtalkOAuthEnabled"
-        :oidc-enabled="oidcOAuthEnabled"
-        :oidc-provider-name="oidcOAuthProviderName"
-        :wechat-enabled="wechatOAuthEnabled"
-        :wechat-open-enabled="wechatOAuthOpenEnabled"
-        :wechat-mp-enabled="wechatOAuthMPEnabled"
-      />
+    <div data-testid="profile-shell" class="tide-enter mx-auto max-w-[1050px] space-y-5">
+      <nav class="profile-nav" :aria-label="t('dashboard.accountSettings')">
+        <button v-for="item in sections" :key="item.key" type="button" :aria-pressed="section === item.key"
+          :aria-controls="`profile-${item.key}`" @click="section = item.key">
+          <Icon :name="item.icon" size="sm" aria-hidden="true" />{{ t(`dashboard.${item.key}`) }}
+        </button>
+      </nav>
+      <DashboardNotice v-if="failed" :message="t('dashboard.profileFailed')" @retry="loadProfile" />
+      <section v-show="section === 'identity'" id="profile-identity" :aria-label="t('dashboard.identity')" class="space-y-5">
+        <ProfileInfoCard
+          :user="user"
+          :linuxdo-enabled="linuxdoOAuthEnabled"
+          :dingtalk-enabled="dingtalkOAuthEnabled"
+          :oidc-enabled="oidcOAuthEnabled"
+          :oidc-provider-name="oidcOAuthProviderName"
+          :wechat-enabled="wechatOAuthEnabled"
+          :wechat-open-enabled="wechatOAuthOpenEnabled"
+          :wechat-mp-enabled="wechatOAuthMPEnabled"
+        />
 
-      <div
-        v-if="contactInfo"
-        class="card border-primary-200 bg-primary-50 p-6 dark:bg-primary-900/20"
-      >
-        <div class="flex items-center gap-4">
-          <div class="rounded-xl bg-primary-100 p-3 text-primary-600">
-            <Icon name="chat" size="lg" />
-          </div>
-          <div>
-            <h3 class="font-semibold text-primary-800 dark:text-primary-200">
-              {{ t('common.contactSupport') }}
-            </h3>
-            <p class="text-sm font-medium">{{ contactInfo }}</p>
+        <div
+          v-if="contactInfo"
+          class="card border-primary-200 bg-primary-50 p-6 dark:bg-primary-900/20"
+        >
+          <div class="flex items-center gap-4">
+            <div class="rounded-xl bg-primary-100 p-3 text-primary-600">
+              <Icon name="chat" size="lg" />
+            </div>
+            <div>
+              <h3 class="font-semibold text-primary-800 dark:text-primary-200">
+                {{ t('common.contactSupport') }}
+              </h3>
+              <p class="text-sm font-medium">{{ contactInfo }}</p>
+            </div>
           </div>
         </div>
-      </div>
-
-      <ProfilePasswordForm />
-
-      <ProfileBalanceNotifyCard
-        v-if="user && balanceLowNotifyEnabled"
-        :enabled="user.balance_notify_enabled ?? true"
-        :threshold="user.balance_notify_threshold"
-        :extra-emails="user.balance_notify_extra_emails ?? []"
-        :system-default-threshold="systemDefaultThreshold"
-        :user-email="user.email"
-      />
-
-      <ProfileTotpCard />
-      <ProfilePasskeyCard :enabled="passkeyEnabled" />
+      </section>
+      <section v-show="section === 'security'" id="profile-security" :aria-label="t('dashboard.security')" class="space-y-5">
+        <ProfilePasswordForm />
+        <ProfileTotpCard />
+        <ProfilePasskeyCard :enabled="passkeyEnabled" />
+      </section>
+      <section v-if="user && balanceLowNotifyEnabled" v-show="section === 'alerts'" id="profile-alerts" :aria-label="t('dashboard.alerts')">
+        <ProfileBalanceNotifyCard
+          :enabled="user.balance_notify_enabled ?? true"
+          :threshold="user.balance_notify_threshold"
+          :extra-emails="user.balance_notify_extra_emails ?? []"
+          :system-default-threshold="systemDefaultThreshold"
+          :user-email="user.email"
+        />
+      </section>
     </div>
   </AppLayout>
 </template>
@@ -53,6 +59,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@/components/icons'
+import DashboardNotice from '@/components/user/dashboard/DashboardNotice.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ProfileBalanceNotifyCard from '@/components/user/profile/ProfileBalanceNotifyCard.vue'
 import ProfileInfoCard from '@/components/user/profile/ProfileInfoCard.vue'
@@ -80,14 +87,20 @@ const oidcOAuthEnabled = ref(false)
 const oidcOAuthProviderName = ref('OIDC')
 const passkeyEnabled = ref(false)
 
-onMounted(async () => {
-  const profileRefresh = authStore.refreshUser().catch((error) => {
-    console.error('Failed to refresh profile:', error)
-  })
-
+const section = ref('identity')
+const sections = computed(() => [
+  { key: 'identity', icon: 'user' },
+  { key: 'security', icon: 'shield' },
+  ...(user.value && balanceLowNotifyEnabled.value ? [{ key: 'alerts', icon: 'bell' } as const] : [])
+] as const)
+const failed = ref(false)
+async function loadProfile() {
+  failed.value = false
+  const profileRefresh = authStore.refreshUser().catch(() => { failed.value = true })
   const settingsLoad = appStore.fetchPublicSettings()
     .then((settings) => {
       if (!settings) {
+        failed.value = true
         return
       }
       contactInfo.value = settings.contact_info || ''
@@ -106,10 +119,17 @@ onMounted(async () => {
       oidcOAuthProviderName.value = settings.oidc_oauth_provider_name || 'OIDC'
       passkeyEnabled.value = settings.passkey_enabled === true
     })
-    .catch((error) => {
-      console.error('Failed to load settings:', error)
-    })
-
+    .catch(() => { failed.value = true })
   await Promise.all([profileRefresh, settingsLoad])
-})
+  if (!sections.value.some(item => item.key === section.value)) section.value = 'identity'
+}
+onMounted(loadProfile)
 </script>
+
+<style scoped>
+.profile-nav { display: flex; flex-wrap: wrap; gap: .35rem; padding: .35rem; background: var(--panel); border: 1px solid var(--line); border-radius: var(--panel-radius); }
+.profile-nav button { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: .45rem; padding: .65rem .55rem; min-height: 2.75rem; font-size: .9rem; border-radius: var(--control-radius); transition: background .2s var(--ease-tide); }
+.profile-nav button:hover { background: var(--well); }
+.profile-nav [aria-pressed=true] { background: var(--ocean); color: white; font-weight: 600; }
+.profile-nav button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+</style>

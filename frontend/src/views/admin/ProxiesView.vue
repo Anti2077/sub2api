@@ -1,6 +1,28 @@
 <template>
   <AppLayout>
-    <TablePageLayout>
+    <AdminListLayout :title="t('admin.proxies.title')" :fields="[searchQuery.trim(), filters.protocol, filters.status]"
+      :loading="loading || pendingSearch" :failed="listFailed" :total="pagination.total" :busy="batchBusy"
+      @reset="resetProxyFilters" @retry="loadProxies">
+      <template #tools>
+        <button type="button" class="btn btn-secondary" :title="t('common.refresh')" :aria-label="t('common.refresh')" :disabled="loading || pendingSearch || batchBusy" @click="loadProxies">
+          <Icon name="refresh" size="md" :class="{ 'animate-spin': loading }" />
+        </button>
+        <RowActions :label="t('admin.proxies.title')">
+          <button type="button" :disabled="!canBatch" @click="checkMode = 'test'"><Icon name="play" size="sm" />{{ t('admin.proxies.testConnection') }}</button>
+          <button type="button" :disabled="!canBatch" @click="checkMode = 'quality'"><Icon name="shield" size="sm" />{{ t('admin.proxies.batchQualityCheck') }}</button>
+          <button type="button" :disabled="batchBusy" @click="showImportData = true">{{ t('admin.proxies.dataImport') }}</button>
+          <button type="button" :disabled="!canBatch" @click="showExportDataDialog = true">{{ selectedCount ? t('admin.proxies.dataExportSelected') : t('admin.proxies.dataExport') }}</button>
+          <button type="button" data-danger :disabled="!canBatch || !selectedCount" @click="openBatchDelete"><Icon name="trash" size="sm" />{{ t('admin.proxies.batchDeleteAction') }}</button>
+        </RowActions>
+        <button class="btn btn-primary" :disabled="batchBusy" @click="showCreateModal = true"><Icon name="plus" size="md" />{{ t('admin.proxies.createProxy') }}</button>
+      </template>
+      <template #scope>
+        <div v-if="!listFailed" role="status" class="flex flex-wrap items-center gap-2 px-4 pb-2 text-xs text-[var(--muted)]">
+          <Icon v-if="batchBusy" name="refresh" size="sm" class="motion-safe:animate-spin" />
+          {{ pendingSearch || loading ? t('admin.workbench.waiting') : scopeLabel }}
+          <button v-if="selectedCount" class="btn btn-ghost btn-sm" :disabled="batchBusy" @click="clearSelectedProxies()">{{ t('admin.workbench.clearSelection') }}</button>
+        </div>
+      </template>
       <template #filters>
         <div class="flex flex-wrap items-center gap-3">
           <!-- Left: Search + Filters -->
@@ -36,59 +58,11 @@
             />
           </div>
 
-          <!-- Right: All action buttons -->
-          <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
-            <button
-              @click="loadProxies"
-              :disabled="loading"
-              class="btn btn-secondary"
-              :title="t('common.refresh')"
-            >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
-            <button
-              @click="handleBatchTest"
-              :disabled="batchTesting || loading"
-              class="btn btn-secondary"
-              :title="t('admin.proxies.testConnection')"
-            >
-              <Icon name="play" size="md" class="mr-2" />
-              {{ t('admin.proxies.testConnection') }}
-            </button>
-            <button
-              @click="handleBatchQualityCheck"
-              :disabled="batchQualityChecking || loading"
-              class="btn btn-secondary"
-              :title="t('admin.proxies.batchQualityCheck')"
-            >
-              <Icon name="shield" size="md" class="mr-2" :class="batchQualityChecking ? 'animate-pulse' : ''" />
-              {{ t('admin.proxies.batchQualityCheck') }}
-            </button>
-            <button
-              @click="openBatchDelete"
-              :disabled="selectedCount === 0"
-              class="btn btn-danger"
-              :title="t('admin.proxies.batchDeleteAction')"
-            >
-              <Icon name="trash" size="md" class="mr-2" />
-              {{ t('admin.proxies.batchDeleteAction') }}
-            </button>
-            <button @click="showImportData = true" class="btn btn-secondary">
-              {{ t('admin.proxies.dataImport') }}
-            </button>
-            <button @click="showExportDataDialog = true" class="btn btn-secondary">
-              {{ selectedCount > 0 ? t('admin.proxies.dataExportSelected') : t('admin.proxies.dataExport') }}
-            </button>
-            <button @click="showCreateModal = true" class="btn btn-primary">
-              <Icon name="plus" size="md" class="mr-2" />
-              {{ t('admin.proxies.createProxy') }}
-            </button>
-          </div>
         </div>
       </template>
 
       <template #table>
-        <div ref="proxyTableRef" class="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div v-if="!listFailed" ref="proxyTableRef" :inert="batchBusy || pendingSearch" class="flex min-h-0 flex-1 flex-col overflow-hidden">
         <DataTable
           :columns="columns"
           :data="proxies"
@@ -102,7 +76,7 @@
             <input
               type="checkbox"
               class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-              :checked="allVisibleSelected"
+              :aria-label="t('common.selectAll')" :checked="allVisibleSelected"
               @click.stop
               @change="toggleSelectAllVisible($event)"
             />
@@ -112,7 +86,7 @@
             <input
               type="checkbox"
               class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-              :checked="selectedProxyIds.has(row.id)"
+              :aria-label="`#${row.id} · ${row.name}`" :checked="selectedProxyIds.has(row.id)"
               @click.stop
               @change="toggleSelectRow(row.id, $event)"
             />
@@ -279,76 +253,13 @@
 
           <template #cell-actions="{ row }">
             <div class="flex items-center gap-1">
-              <button
-                @click="handleTestConnection(row)"
-                :disabled="testingProxyIds.has(row.id)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-emerald-50 hover:text-emerald-600 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-emerald-900/20 dark:hover:text-emerald-400"
-              >
-                <svg
-                  v-if="testingProxyIds.has(row.id)"
-                  class="h-4 w-4 animate-spin"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                >
-                  <circle
-                    class="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    stroke-width="4"
-                  ></circle>
-                  <path
-                    class="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                  ></path>
-                </svg>
-                <Icon v-else name="checkCircle" size="sm" />
-                <span class="text-xs">{{ t('admin.proxies.testConnection') }}</span>
-              </button>
-              <button
-                @click="handleQualityCheck(row)"
-                :disabled="qualityCheckingProxyIds.has(row.id)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
-              >
-                <svg
-                  v-if="qualityCheckingProxyIds.has(row.id)"
-                  class="h-4 w-4 animate-spin"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                >
-                  <circle
-                    class="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    stroke-width="4"
-                  ></circle>
-                  <path
-                    class="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                  ></path>
-                </svg>
-                <Icon v-else name="shield" size="sm" />
-                <span class="text-xs">{{ t('admin.proxies.qualityCheck') }}</span>
-              </button>
-              <button
-                @click="handleEdit(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
-              >
-                <Icon name="edit" size="sm" />
-                <span class="text-xs">{{ t('common.edit') }}</span>
-              </button>
-              <button
-                @click="handleDelete(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
-              >
-                <Icon name="trash" size="sm" />
-                <span class="text-xs">{{ t('common.delete') }}</span>
-              </button>
+              <button class="btn btn-ghost btn-sm" @click="handleEdit(row)"><Icon name="edit" size="sm" />{{ t('common.edit') }}</button>
+              <Icon v-if="testingProxyIds.has(row.id) || qualityCheckingProxyIds.has(row.id)" name="refresh" size="sm" class="motion-safe:animate-spin" :aria-label="t('common.loading')" />
+              <RowActions :label="`#${row.id} · ${row.name}`">
+                <button :disabled="testingProxyIds.has(row.id) || qualityCheckingProxyIds.has(row.id)" @click="handleTestConnection(row)"><Icon name="play" size="sm" />{{ t('admin.proxies.testConnection') }}</button>
+                <button :disabled="testingProxyIds.has(row.id) || qualityCheckingProxyIds.has(row.id)" @click="handleQualityCheck(row)"><Icon name="shield" size="sm" />{{ t('admin.proxies.qualityCheck') }}</button>
+                <button data-danger @click="handleDelete(row)"><Icon name="trash" size="sm" />{{ t('common.delete') }}</button>
+              </RowActions>
             </div>
           </template>
 
@@ -366,7 +277,7 @@
 
       <template #pagination>
         <Pagination
-          v-if="pagination.total > 0"
+          v-if="!listFailed && pagination.total > 0"
           :page="pagination.page"
           :total="pagination.total"
           :page-size="pagination.page_size"
@@ -374,7 +285,9 @@
           @update:pageSize="handlePageSizeChange"
         />
       </template>
-    </TablePageLayout>
+    </AdminListLayout>
+    <ConfirmDialog :show="!!checkMode" :title="t(checkMode === 'quality' ? 'admin.proxies.batchQualityCheck' : 'admin.proxies.testConnection')"
+      :message="scopeLabel" @confirm="confirmChecks" @cancel="checkMode = ''" />
 
     <!-- Create Proxy Modal -->
     <BaseDialog
@@ -815,10 +728,11 @@
     <ConfirmDialog
       :show="showDeleteDialog"
       :title="t('admin.proxies.deleteProxy')"
-      :message="t('admin.proxies.deleteConfirm', { name: deletingProxy?.name })"
+      :message="t('admin.proxies.deleteConfirm', { name: `#${deletingProxy?.id} · ${deletingProxy?.name}` })"
       :confirm-text="t('common.delete')"
       :cancel-text="t('common.cancel')"
       :danger="true"
+      :busy="deleting"
       @confirm="confirmDelete"
       @cancel="showDeleteDialog = false"
     />
@@ -831,18 +745,20 @@
       :confirm-text="t('common.delete')"
       :cancel-text="t('common.cancel')"
       :danger="true"
+      :busy="deleting"
       @confirm="confirmBatchDelete"
       @cancel="showBatchDeleteDialog = false"
-    />
+    ><p class="max-h-40 overflow-auto break-words text-sm">{{ scopeLabel }}</p></ConfirmDialog>
     <ConfirmDialog
       :show="showExportDataDialog"
       :title="t('admin.proxies.dataExport')"
       :message="t('admin.proxies.dataExportConfirmMessage')"
       :confirm-text="t('admin.proxies.dataExportConfirm')"
       :cancel-text="t('common.cancel')"
+      :busy="exportingData"
       @confirm="handleExportData"
       @cancel="showExportDataDialog = false"
-    />
+    ><p class="text-sm">{{ scopeLabel }}</p></ConfirmDialog>
 
     <ImportDataModal
       :show="showImportData"
@@ -981,7 +897,8 @@ import { adminAPI } from '@/api/admin'
 import type { Proxy, ProxyAccountSummary, ProxyProtocol, ProxyQualityCheckResult } from '@/types'
 import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import AdminListLayout from '@/components/admin/AdminListLayout.vue'
+import RowActions from '@/components/admin/RowActions.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -1053,6 +970,10 @@ const proxies = ref<Proxy[]>([])
 const visiblePasswordIds = reactive(new Set<number>())
 const copyMenuProxyId = ref<number | null>(null)
 const loading = ref(false)
+const listFailed = ref(false)
+const pendingSearch = ref(false)
+const deleting = ref(false)
+const checkMode = ref<'' | 'quality' | 'test'>('')
 const searchQuery = ref('')
 const filters = reactive({
   protocol: '',
@@ -1101,6 +1022,18 @@ const {
   rows: proxies,
   getId: (proxy) => proxy.id
 })
+const batchBusy = computed(() => batchTesting.value || batchQualityChecking.value || exportingData.value || deleting.value)
+const canBatch = computed(() => !batchBusy.value && !pendingSearch.value && !loading.value && !listFailed.value && (selectedCount.value || pagination.total) > 0)
+const scopeLabel = computed(() => selectedCount.value
+  ? `${t('admin.workbench.selected', { count: selectedCount.value })} · ${t('admin.workbench.checkTargets', { ids: [...selectedProxyIds.value].join(', ') })}`
+  : t('admin.workbench.checkScope', { count: pagination.total }))
+function confirmChecks() {
+  const mode = checkMode.value
+  checkMode.value = ''
+  if (!mode || !canBatch.value) return
+  if (mode === 'quality') void handleBatchQualityCheck()
+  else void handleBatchTest()
+}
 useSwipeSelect(proxyTableRef, {
   isSelected,
   select,
@@ -1206,6 +1139,9 @@ const loadProxies = async () => {
   const currentAbortController = new AbortController()
   abortController = currentAbortController
   loading.value = true
+  listFailed.value = false
+  visiblePasswordIds.clear()
+  closeCopyMenu()
   try {
     const response = await adminAPI.proxies.list(
       pagination.page,
@@ -1220,10 +1156,8 @@ const loadProxies = async () => {
     pagination.total = response.total
     pagination.pages = response.pages
   } catch (error) {
-    if (isAbortError(error)) {
-      return
-    }
-    appStore.showError(t('admin.proxies.failedToLoad'))
+    if (isAbortError(error) || abortController !== currentAbortController) return
+    listFailed.value = true
     console.error('Error loading proxies:', error)
   } finally {
     if (abortController === currentAbortController) {
@@ -1233,7 +1167,16 @@ const loadProxies = async () => {
   }
 }
 
+function resetProxyFilters() {
+  filters.protocol = ''
+  filters.status = ''
+  searchQuery.value = ''
+  handleFilterChange()
+}
 const handleFilterChange = () => {
+  clearTimeout(searchTimeout)
+  pendingSearch.value = false
+  clearSelectedProxies()
   pagination.page = 1
   loadProxies()
 }
@@ -1241,10 +1184,9 @@ const handleFilterChange = () => {
 let searchTimeout: ReturnType<typeof setTimeout>
 const handleSearch = () => {
   clearTimeout(searchTimeout)
-  searchTimeout = setTimeout(() => {
-    pagination.page = 1
-    loadProxies()
-  }, 300)
+  clearSelectedProxies()
+  pendingSearch.value = true
+  searchTimeout = setTimeout(handleFilterChange, 300)
 }
 
 const handlePageChange = (page: number) => {
@@ -1820,18 +1762,13 @@ const fetchAllProxiesForBatch = async (): Promise<Proxy[]> => {
   const result: Proxy[] = []
   let page = 1
   let totalPages = 1
+  const scope = buildProxyQueryFilters()
 
   while (page <= totalPages) {
     const response = await adminAPI.proxies.list(
       page,
       pageSize,
-      {
-        protocol: filters.protocol || undefined,
-        status: filters.status as any,
-        search: searchQuery.value.trim() || undefined,
-        sort_by: sortState.sort_by,
-        sort_order: sortState.sort_order
-      }
+      scope
     )
     result.push(...response.items)
     totalPages = response.pages || 1
@@ -1976,7 +1913,8 @@ const openBatchDelete = () => {
 }
 
 const confirmDelete = async () => {
-  if (!deletingProxy.value) return
+  if (!deletingProxy.value || deleting.value) return
+  deleting.value = true
 
   try {
     await adminAPI.proxies.delete(deletingProxy.value.id)
@@ -1988,16 +1926,18 @@ const confirmDelete = async () => {
   } catch (error: any) {
     appStore.showError(error.response?.data?.detail || t('admin.proxies.failedToDelete'))
     console.error('Error deleting proxy:', error)
-  }
+  } finally { deleting.value = false }
 }
 
 const confirmBatchDelete = async () => {
+  if (deleting.value) return
   const ids = Array.from(selectedProxyIds.value)
   if (ids.length === 0) {
     showBatchDeleteDialog.value = false
     return
   }
 
+  deleting.value = true
   try {
     const result = await adminAPI.proxies.batchDelete(ids)
     const deleted = result.deleted_ids?.length || 0
@@ -2009,13 +1949,13 @@ const confirmBatchDelete = async () => {
       appStore.showInfo(t('admin.proxies.batchDeleteSkipped', { skipped }))
     }
 
-    clearSelectedProxies()
+    removeSelectedProxies(result.deleted_ids ?? [])
     showBatchDeleteDialog.value = false
     loadProxies()
   } catch (error: any) {
     appStore.showError(error.response?.data?.detail || t('admin.proxies.batchDeleteFailed'))
     console.error('Error batch deleting proxies:', error)
-  }
+  } finally { deleting.value = false }
 }
 
 const openAccountsModal = async (proxy: Proxy) => {

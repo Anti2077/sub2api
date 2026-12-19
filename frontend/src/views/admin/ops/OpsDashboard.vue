@@ -1,12 +1,17 @@
 <template>
   <component :is="isFullscreen ? 'div' : AppLayout" :class="isFullscreen ? 'flex min-h-screen flex-col justify-center bg-gray-50 dark:bg-dark-950' : ''">
     <div :class="[isFullscreen ? 'p-4 md:p-6' : '', 'space-y-6 pb-12']">
-      <div
-        v-if="errorMessage"
-        class="rounded-2xl bg-red-50 p-4 text-sm text-red-600 dark:bg-red-900/20 dark:text-red-400"
-      >
-        {{ errorMessage }}
+      <div v-if="opsEnabled" class="tide-enter flex flex-wrap items-center gap-2 rounded-2xl bg-[var(--well)] p-3">
+        <RouterLink v-if="!isFullscreen" class="btn btn-secondary btn-sm" to="/admin/routing">{{ t('admin.ops.routingMonitor.title') }} ↗</RouterLink>
+        <button v-for="kind in errorKinds" :key="kind" type="button" class="btn btn-secondary btn-sm" @click="openErrorDetails(kind)">
+          {{ t(kind === 'request' ? 'admin.ops.requestErrors' : 'admin.ops.upstreamErrors') }}
+        </button>
+        <span class="ms-auto inline-flex items-center gap-2 text-xs text-[var(--muted)]" role="status">
+          <span class="h-2 w-2 rounded-full" :class="loading ? 'bg-primary-500 motion-safe:animate-pulse' : errorMessage ? 'bg-amber-500' : lastUpdated ? 'bg-emerald-500' : 'bg-gray-400'" />
+          {{ loading ? t('common.loading') : t('admin.ops.lastComplete', { time: lastUpdated?.toLocaleTimeString() ?? '—' }) }}
+        </span>
       </div>
+      <RecoveryNotice v-if="errorMessage" :message="errorMessage" :busy="loading" retryable @retry="fetchData" />
 
       <OpsDashboardSkeleton v-if="loading && !hasLoadedOnce" :fullscreen="isFullscreen" />
 
@@ -156,7 +161,8 @@ import {
   type OpsThroughputTrendResponse,
   type OpsMetricThresholds
 } from '@/api/admin/ops'
-import { useAdminSettingsStore, useAppStore } from '@/stores'
+import RecoveryNotice from '@/components/admin/RecoveryNotice.vue'
+import { useAdminSettingsStore } from '@/stores'
 import OpsDashboardHeader from './components/OpsDashboardHeader.vue'
 import OpsDashboardSkeleton from './components/OpsDashboardSkeleton.vue'
 import OpsConcurrencyCard from './components/OpsConcurrencyCard.vue'
@@ -176,7 +182,7 @@ import OpsAlertRulesCard from './components/OpsAlertRulesCard.vue'
 
 const route = useRoute()
 const router = useRouter()
-const appStore = useAppStore()
+const errorKinds = ['request', 'upstream'] as const
 const adminSettingsStore = useAdminSettingsStore()
 const { t } = useI18n()
 
@@ -191,7 +197,10 @@ const allowedQueryModes = new Set<QueryMode>(['auto', 'raw', 'preagg'])
 const loading = ref(true)
 const hasLoadedOnce = ref(false)
 const errorMessage = ref('')
-const lastUpdated = ref<Date | null>(new Date())
+const lastUpdated = ref<Date | null>(null)
+function reportPanelFailure(message: string) {
+  errorMessage.value = [errorMessage.value, message].filter(Boolean).join(' · ')
+}
 
 const timeRange = ref<TimeRange>('1h')
 const platform = ref<string>('')
@@ -589,7 +598,7 @@ async function refreshOverviewWithCancel(fetchSeq: number, signal: AbortSignal) 
   } catch (err: any) {
     if (fetchSeq !== dashboardFetchSeq || isCanceledRequest(err)) return
     overview.value = null
-    appStore.showError(err?.message || t('admin.ops.failedToLoadOverview'))
+    reportPanelFailure(t('admin.ops.failedToLoadOverview'))
   }
 }
 
@@ -603,7 +612,7 @@ async function refreshSwitchTrendWithCancel(fetchSeq: number, signal: AbortSigna
   } catch (err: any) {
     if (fetchSeq !== dashboardFetchSeq || isCanceledRequest(err)) return
     switchTrend.value = null
-    appStore.showError(err?.message || t('admin.ops.failedToLoadSwitchTrend'))
+    reportPanelFailure(t('admin.ops.failedToLoadSwitchTrend'))
   } finally {
     if (fetchSeq === dashboardFetchSeq) {
       loadingSwitchTrend.value = false
@@ -621,7 +630,7 @@ async function refreshThroughputTrendWithCancel(fetchSeq: number, signal: AbortS
   } catch (err: any) {
     if (fetchSeq !== dashboardFetchSeq || isCanceledRequest(err)) return
     throughputTrend.value = null
-    appStore.showError(err?.message || t('admin.ops.failedToLoadThroughputTrend'))
+    reportPanelFailure(t('admin.ops.failedToLoadThroughputTrend'))
   } finally {
     if (fetchSeq === dashboardFetchSeq) {
       loadingTrend.value = false
@@ -665,7 +674,7 @@ async function refreshLatencyHistogramWithCancel(fetchSeq: number, signal: Abort
   } catch (err: any) {
     if (fetchSeq !== dashboardFetchSeq || isCanceledRequest(err)) return
     latencyHistogram.value = null
-    appStore.showError(err?.message || t('admin.ops.failedToLoadLatencyHistogram'))
+    reportPanelFailure(t('admin.ops.failedToLoadLatencyHistogram'))
   } finally {
     if (fetchSeq === dashboardFetchSeq) {
       loadingLatency.value = false
@@ -683,7 +692,7 @@ async function refreshErrorTrendWithCancel(fetchSeq: number, signal: AbortSignal
   } catch (err: any) {
     if (fetchSeq !== dashboardFetchSeq || isCanceledRequest(err)) return
     errorTrend.value = null
-    appStore.showError(err?.message || t('admin.ops.failedToLoadErrorTrend'))
+    reportPanelFailure(t('admin.ops.failedToLoadErrorTrend'))
   } finally {
     if (fetchSeq === dashboardFetchSeq) {
       loadingErrorTrend.value = false
@@ -701,7 +710,7 @@ async function refreshErrorDistributionWithCancel(fetchSeq: number, signal: Abor
   } catch (err: any) {
     if (fetchSeq !== dashboardFetchSeq || isCanceledRequest(err)) return
     errorDistribution.value = null
-    appStore.showError(err?.message || t('admin.ops.failedToLoadErrorDistribution'))
+    reportPanelFailure(t('admin.ops.failedToLoadErrorDistribution'))
   } finally {
     if (fetchSeq === dashboardFetchSeq) {
       loadingErrorDistribution.value = false
@@ -744,8 +753,6 @@ async function fetchData() {
     ])
     if (fetchSeq !== dashboardFetchSeq) return
 
-    lastUpdated.value = new Date()
-
     // Trigger child component refreshes using the same cadence as the header.
     dashboardRefreshToken.value += 1
 
@@ -755,8 +762,10 @@ async function fetchData() {
     }
 
     // Defer non-core visual panels to reduce initial blocking.
-    void refreshDeferredPanels(fetchSeq, dashboardFetchController.signal)
+    await refreshDeferredPanels(fetchSeq, dashboardFetchController.signal)
+    if (fetchSeq === dashboardFetchSeq && !errorMessage.value) lastUpdated.value = new Date()
   } catch (err) {
+    if (fetchSeq !== dashboardFetchSeq || isCanceledRequest(err)) return
     if (!isOpsDisabledError(err)) {
       console.error('[ops] failed to fetch dashboard data', err)
       errorMessage.value = t('admin.ops.failedToLoadData')

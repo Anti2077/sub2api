@@ -1,14 +1,16 @@
 <template>
   <AppLayout>
-    <TablePageLayout>
+    <AdminListLayout :title="t('admin.redeem.title')" :total="pagination.total" :loading="loading"
+      :fields="[searchQuery, filters.type, filters.status]" :failed="failed" :busy="deleting || batchUpdating"
+      @reset="resetFilters" @retry="loadCodes">
       <template #filters>
         <div class="flex flex-wrap items-center gap-3">
           <!-- Left: Search + Filters -->
-          <div class="flex-1 sm:max-w-64">
+          <div class="min-w-40 flex-1 sm:max-w-64">
             <input
               v-model="searchQuery"
               type="text"
-              :placeholder="t('admin.redeem.searchCodes')"
+              :aria-label="t('admin.redeem.searchCodes')" :placeholder="t('admin.redeem.searchCodes')"
               class="input"
               @input="handleSearch"
             />
@@ -17,41 +19,33 @@
             v-model="filters.type"
             :options="filterTypeOptions"
             class="w-36"
-            @change="loadCodes"
+            @change="applyFilters"
           />
           <Select
             v-model="filters.status"
             :options="filterStatusOptions"
             class="w-36"
-            @change="loadCodes"
+            @change="applyFilters"
           />
 
-          <!-- Right: Action buttons -->
-          <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
-            <button
-              @click="loadCodes"
-              :disabled="loading"
-              class="btn btn-secondary"
-              :title="t('common.refresh')"
-            >
-              <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
-            </button>
-            <button @click="handleExportCodes" class="btn btn-secondary">
-              {{ t('admin.redeem.exportCsv') }}
-            </button>
-            <button
-              data-test="batch-update-open"
-              @click="openBatchUpdateDialog"
-              :disabled="selectedCount === 0 || batchUpdating"
-              class="btn btn-secondary"
-            >
-              <Icon name="edit" size="md" class="mr-2" />
-              {{ t('admin.redeem.batchUpdate') }}
-            </button>
-            <button @click="showGenerateDialog = true" class="btn btn-primary">
-              {{ t('admin.redeem.generateCodes') }}
-            </button>
+        </div>
+      </template>
+      <template #tools>
+        <button type="button" class="btn btn-secondary" @click="loadCodes" :disabled="loading || deleting || batchUpdating" :aria-label="t('common.refresh')"><Icon name="refresh" size="md" :class="{ 'motion-safe:animate-spin': loading }" /></button>
+        <button type="button" class="btn btn-primary" @click="showGenerateDialog = true">{{ t('admin.redeem.generateCodes') }}</button>
+        <RowActions :label="t('admin.redeem.title')">
+          <button type="button" class="btn" :disabled="loading || failed" @click="handleExportCodes">{{ t('admin.redeem.exportCsv') }}</button>
+        </RowActions>
+      </template>
+      <template #selection>
+        <div v-if="selectedCount" class="card tide-enter flex flex-wrap items-center gap-2 p-3 text-sm">
+          <div class="mr-auto" role="status">
+            <strong>{{ t('admin.workbench.pageCount', { count: selectedCount }) }}</strong>
+            <span class="ml-2 text-xs text-[var(--muted)]">{{ t('admin.workbench.pageOnly') }}</span>
           </div>
+          <button type="button" class="btn btn-secondary" @click="clearSelectedCodes">{{ t('admin.redeem.clearSelection') }}</button>
+          <button type="button" class="btn btn-primary" data-test="batch-update-open" :disabled="locked" @click="openBatchUpdateDialog">{{ t('admin.redeem.batchUpdate') }}</button>
+          <button v-if="canDeleteSelected" type="button" class="btn btn-danger" data-test="delete-selected" :disabled="locked" @click="prepareDeletion(selectedRows)">{{ t('admin.workbench.selectedUnused') }}</button>
         </div>
       </template>
 
@@ -70,7 +64,8 @@
               data-test="select-all-codes"
               type="checkbox"
               class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-              :checked="allVisibleSelected"
+              :aria-label="t('rewards.selectPage')" :disabled="locked || !codes.length"
+              :indeterminate="selectedCount > 0 && !allVisibleSelected" :checked="allVisibleSelected"
               @click.stop
               @change="toggleSelectAllVisible($event)"
             />
@@ -81,7 +76,7 @@
               data-test="select-code"
               type="checkbox"
               class="h-4 w-4 cursor-pointer rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-              :checked="selectedCodeIds.has(row.id)"
+              :aria-label="t('rewards.manageSelect', { name: `#${row.id}` })" :disabled="locked" :checked="selectedCodeIds.has(row.id)"
               @click.stop
               @change="toggleSelectRow(row.id, $event)"
             />
@@ -182,54 +177,14 @@
           </template>
 
           <template #cell-actions="{ row }">
-            <div class="flex items-center space-x-2">
-              <button
-                v-if="row.status === 'unused'"
-                @click="handleDelete(row)"
-                class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
-              >
-                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width="2"
-                    d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                  />
-                </svg>
-                <span class="text-xs">{{ t('common.delete') }}</span>
-              </button>
-              <span v-else class="text-gray-400 dark:text-dark-500">-</span>
-            </div>
+            <RowActions :label="`#${row.id}`">
+              <button type="button" class="btn" :disabled="locked" @click="copyToClipboard(row.code)"><Icon name="copy" size="sm" />{{ t('keys.copyToClipboard') }}</button>
+              <button v-if="row.status === 'unused'" type="button" class="btn text-red-600 dark:text-red-300" :disabled="locked" @click="prepareDeletion([row])"><Icon name="trash" size="sm" />{{ t('common.delete') }}</button>
+            </RowActions>
           </template>
         </DataTable>
       </template>
-
       <template #pagination>
-        <div
-          v-if="selectedCount > 0"
-          class="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-primary-50 p-3 dark:bg-primary-900/20"
-        >
-          <span class="text-sm font-medium text-primary-900 dark:text-primary-100">
-            {{ t('admin.redeem.selectedCount', { count: selectedCount }) }}
-          </span>
-          <div class="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              class="text-xs font-medium text-primary-700 hover:text-primary-800 dark:text-primary-300 dark:hover:text-primary-200"
-              @click="clearSelectedCodes"
-            >
-              {{ t('admin.redeem.clearSelection') }}
-            </button>
-            <button
-              type="button"
-              class="btn btn-primary btn-sm"
-              @click="openBatchUpdateDialog"
-            >
-              {{ t('admin.redeem.batchUpdate') }}
-            </button>
-          </div>
-        </div>
-
         <Pagination
           v-if="pagination.total > 0"
           :page="pagination.page"
@@ -239,38 +194,15 @@
           @update:pageSize="handlePageSizeChange"
         />
 
-        <!-- Batch Actions -->
-        <div v-if="filters.status === 'unused'" class="flex justify-end">
-          <button @click="showDeleteUnusedDialog = true" class="btn btn-danger">
-            {{ t('admin.redeem.deleteAllUnused') }}
-          </button>
-        </div>
       </template>
-    </TablePageLayout>
+    </AdminListLayout>
 
-    <!-- Delete Confirmation Dialog -->
-    <ConfirmDialog
-      :show="showDeleteDialog"
-      :title="t('admin.redeem.deleteCode')"
-      :message="t('admin.redeem.deleteCodeConfirm')"
-      :confirm-text="t('common.delete')"
-      :cancel-text="t('common.cancel')"
-      danger
-      @confirm="confirmDelete"
-      @cancel="showDeleteDialog = false"
-    />
-
-    <!-- Delete Unused Codes Dialog -->
-    <ConfirmDialog
-      :show="showDeleteUnusedDialog"
-      :title="t('admin.redeem.deleteAllUnused')"
-      :message="t('admin.redeem.deleteAllUnusedConfirm')"
-      :confirm-text="t('admin.redeem.deleteAll')"
-      :cancel-text="t('common.cancel')"
-      danger
-      @confirm="confirmDeleteUnused"
-      @cancel="showDeleteUnusedDialog = false"
-    />
+    <ConfirmDialog :show="!!deleteIds.length" :title="t('admin.redeem.deleteCode')"
+      :message="t('admin.workbench.deleteScope', { count: deleteIds.length })" :busy="deleting"
+      :confirm-text="t('common.delete')" danger @confirm="confirmDelete" @cancel="deleteIds = []">
+      <p class="max-h-40 overflow-auto break-words tide-number">{{ t('admin.workbench.checkTargets', { ids: deleteIds.join(', ') }) }}</p>
+      <p v-if="deleteError" role="alert" class="text-red-600 dark:text-red-300">{{ deleteError }}</p>
+    </ConfirmDialog>
 
     <!-- Generate Codes Dialog -->
     <Teleport to="body">
@@ -409,24 +341,11 @@
       </div>
     </Teleport>
 
-    <!-- Batch Update Dialog -->
-    <Teleport to="body">
-      <div
-        v-if="showBatchUpdateDialog"
-        class="fixed inset-0 z-50 flex items-center justify-center p-4"
-      >
-        <div class="fixed inset-0 bg-black/50" @click="closeBatchUpdateDialog"></div>
-        <div
-          class="relative z-10 w-full max-w-lg rounded-xl bg-white p-6 shadow-xl dark:bg-dark-800"
-        >
-          <h2 class="mb-1 text-lg font-semibold text-gray-900 dark:text-white">
-            {{ t('admin.redeem.batchUpdateTitle') }}
-          </h2>
-          <p class="mb-4 text-sm text-gray-500 dark:text-gray-400">
-            {{ t('admin.redeem.selectedCount', { count: selectedCount }) }}
-          </p>
-
-          <form data-test="batch-update-form" class="space-y-4" @submit.prevent="handleBatchUpdate">
+    <BaseDialog :show="showBatchUpdateDialog" :title="t('admin.redeem.batchUpdateTitle')"
+      :close-on-escape="!batchUpdating" :show-close-button="!batchUpdating" @close="closeBatchUpdateDialog">
+          <p class="mb-2 text-sm">{{ t('admin.redeem.selectedCount', { count: batchIds.length }) }}</p>
+          <p class="mb-4 max-h-32 overflow-auto break-words text-sm tide-number">{{ t('admin.workbench.checkTargets', { ids: batchIds.join(', ') }) }}</p>
+          <form data-test="batch-update-form" :inert="batchUpdating" class="space-y-4" @submit.prevent="handleBatchUpdate">
             <div class="space-y-2">
               <label class="flex items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300">
                 <input
@@ -519,9 +438,7 @@
               </button>
             </div>
           </form>
-        </div>
-      </div>
-    </Teleport>
+    </BaseDialog>
 
     <!-- Generated Codes Result Dialog -->
     <Teleport to="body">
@@ -633,7 +550,9 @@ import type {
 } from '@/types'
 import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import TablePageLayout from '@/components/layout/TablePageLayout.vue'
+import AdminListLayout from '@/components/admin/AdminListLayout.vue'
+import RowActions from '@/components/admin/RowActions.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
@@ -795,10 +714,13 @@ const sortState = reactive({
 
 let abortController: AbortController | null = null
 
-const showDeleteDialog = ref(false)
-const showDeleteUnusedDialog = ref(false)
+const failed = ref(false)
+const deleting = ref(false)
+const deleteError = ref('')
+const deleteIds = ref<number[]>([])
+const batchIds = ref<number[]>([])
+const locked = computed(() => loading.value || failed.value || deleting.value || batchUpdating.value)
 const showBatchUpdateDialog = ref(false)
-const deletingCode = ref<RedeemCode | null>(null)
 const copiedCode = ref<string | null>(null)
 
 const {
@@ -813,6 +735,9 @@ const {
   rows: codes,
   getId: (code) => code.id
 })
+
+const selectedRows = computed(() => codes.value.filter(row => selectedCodeIds.value.has(row.id)))
+const canDeleteSelected = computed(() => selectedCount.value > 0 && selectedRows.value.length === selectedCount.value && selectedRows.value.every(row => row.status === 'unused'))
 
 const batchUpdateForm = reactive({
   update_status: false,
@@ -867,6 +792,9 @@ const buildRedeemQueryFilters = () => ({
 })
 
 const loadCodes = async () => {
+  clearTimeout(searchTimeout)
+  clearSelectedCodes()
+  failed.value = false
   if (abortController) {
     abortController.abort()
   }
@@ -896,6 +824,7 @@ const loadCodes = async () => {
     ) {
       return
     }
+    failed.value = true
     appStore.showError(t('admin.redeem.failedToLoad'))
     console.error('Error loading redeem codes:', error)
   } finally {
@@ -907,12 +836,20 @@ const loadCodes = async () => {
 }
 
 let searchTimeout: ReturnType<typeof setTimeout>
-const handleSearch = () => {
+function applyFilters() {
+  pagination.page = 1
+  void loadCodes()
+}
+function resetFilters() {
+  searchQuery.value = filters.type = filters.status = ''
+  applyFilters()
+}
+function handleSearch() {
   clearTimeout(searchTimeout)
-  searchTimeout = setTimeout(() => {
-    pagination.page = 1
-    loadCodes()
-  }, 300)
+  abortController?.abort()
+  clearSelectedCodes()
+  loading.value = true
+  searchTimeout = setTimeout(applyFilters, 300)
 }
 
 const handlePageChange = (page: number) => {
@@ -989,11 +926,14 @@ const openBatchUpdateDialog = () => {
     appStore.showInfo(t('admin.redeem.selectCodesFirst'))
     return
   }
+  if (locked.value) return
+  batchIds.value = selectedRows.value.map(row => row.id)
   resetBatchUpdateForm()
   showBatchUpdateDialog.value = true
 }
 
 const closeBatchUpdateDialog = () => {
+  if (batchUpdating.value) return
   showBatchUpdateDialog.value = false
 }
 
@@ -1097,50 +1037,36 @@ const handleExportCodes = async () => {
   }
 }
 
-const handleDelete = (code: RedeemCode) => {
-  deletingCode.value = code
-  showDeleteDialog.value = true
+function prepareDeletion(rows: RedeemCode[]) {
+  if (locked.value || !rows.length || rows.some(row => row.status !== 'unused')) return
+  deleteIds.value = rows.map(row => row.id)
+  deleteError.value = ''
 }
 
-const confirmDelete = async () => {
-  if (!deletingCode.value) return
-
+async function confirmDelete() {
+  if (locked.value || !deleteIds.value.length) return
+  const ids = [...deleteIds.value]
+  deleting.value = true
+  deleteError.value = ''
   try {
-    await adminAPI.redeem.delete(deletingCode.value.id)
-    appStore.showSuccess(t('admin.redeem.codeDeleted'))
-    showDeleteDialog.value = false
-    deletingCode.value = null
-    loadCodes()
-  } catch (error: any) {
-    appStore.showError(error.response?.data?.detail || t('admin.redeem.failedToDelete'))
-    console.error('Error deleting code:', error)
-  }
-}
-
-const confirmDeleteUnused = async () => {
-  try {
-    // Get all unused codes and delete them
-    const unusedCodesResponse = await adminAPI.redeem.list(1, 1000, { status: 'unused' })
-    const unusedCodeIds = unusedCodesResponse.items.map((code) => code.id)
-
-    if (unusedCodeIds.length === 0) {
-      appStore.showInfo(t('admin.redeem.noUnusedCodes'))
-      showDeleteUnusedDialog.value = false
-      return
-    }
-
-    const result = await adminAPI.redeem.batchDelete(unusedCodeIds)
-    appStore.showSuccess(t('admin.redeem.codesDeleted', { count: result.deleted }))
-    showDeleteUnusedDialog.value = false
-    loadCodes()
-  } catch (error: any) {
-    appStore.showError(error.response?.data?.detail || t('admin.redeem.failedToDeleteUnused'))
-    console.error('Error deleting unused codes:', error)
+    const deleted = ids.length === 1
+      ? await adminAPI.redeem.delete(ids[0]).then(() => 1)
+      : (await adminAPI.redeem.batchDelete(ids)).deleted
+    deleteIds.value = []
+    if (deleted === ids.length) appStore.showSuccess(t('admin.redeem.codesDeleted', { count: deleted }))
+    else appStore.showError(t('admin.workbench.unknownScope'))
+    if (deleted === codes.value.length && pagination.page > 1) pagination.page--
+    await loadCodes()
+  } catch {
+    deleteError.value = t('admin.redeem.failedToDelete')
+  } finally {
+    deleting.value = false
   }
 }
 
 const handleBatchUpdate = async () => {
-  const ids = Array.from(selectedCodeIds.value)
+  if (locked.value || !showBatchUpdateDialog.value) return
+  const ids = [...batchIds.value]
   if (ids.length === 0) {
     appStore.showInfo(t('admin.redeem.selectCodesFirst'))
     return
@@ -1164,7 +1090,8 @@ const handleBatchUpdate = async () => {
   batchUpdating.value = true
   try {
     const result = await adminAPI.redeem.batchUpdate(ids, fields)
-    appStore.showSuccess(t('admin.redeem.batchUpdateSuccess', { count: result.updated }))
+    if (result.updated === ids.length) appStore.showSuccess(t('admin.redeem.batchUpdateSuccess', { count: result.updated }))
+    else appStore.showError(t('admin.workbench.unknownScope'))
     showBatchUpdateDialog.value = false
     clearSelectedCodes()
     loadCodes()

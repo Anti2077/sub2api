@@ -7,8 +7,8 @@ import { useAppStore } from '@/stores/app'
 import { updateFavicon } from '@/utils/branding'
 import { isIOSDevice } from '@/utils/device'
 import './style.css'
+import './styles/tide.css'
 import './styles/rewards.css'
-import './styles/farm-scene.css'
 import './styles/rewards-polish.css'
 
 function initIOSViewportZoomFix() {

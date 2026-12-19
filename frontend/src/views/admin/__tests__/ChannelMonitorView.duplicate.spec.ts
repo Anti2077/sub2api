@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ChannelMonitor } from '@/api/admin/channelMonitor'
 import MonitorActionsCell from '@/components/admin/monitor/MonitorActionsCell.vue'
+import { adminAPI } from '@/api/admin'
 import ChannelMonitorView from '@/views/admin/ChannelMonitorView.vue'
 
 const {
@@ -109,6 +110,7 @@ function mountView() {
     global: {
       stubs: {
         AppLayout: AppLayoutStub,
+        RouterLink: true,
         TablePageLayout: TablePageLayoutStub,
         DataTable: DataTableStub,
         MonitorFiltersBar: true,
@@ -138,6 +140,44 @@ describe('ChannelMonitorView duplicate action', () => {
       pages: 1,
     })
     duplicateMonitor.mockResolvedValue(makeMonitor({ id: 43, name: 'primary (Copy)', enabled: false }))
+  })
+
+  it('reads existing results only, pauses on failure and retries without running probes', async () => {
+    vi.useFakeTimers()
+    const wrapper = mountView()
+    try {
+      await flushPromises()
+      const auto = wrapper.get('[data-testid="auto-read"]')
+      await auto.setValue(true)
+      listMonitors.mockRejectedValueOnce(new Error('offline'))
+      await vi.advanceTimersByTimeAsync(30000)
+      expect(listMonitors).toHaveBeenCalledTimes(2)
+      expect((auto.element as HTMLInputElement).checked).toBe(false)
+      await vi.advanceTimersByTimeAsync(30000)
+      expect(listMonitors).toHaveBeenCalledTimes(2)
+      await wrapper.get('[role="alert"] button').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      expect(adminAPI.channelMonitor.runNow).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('filters enabled issues on this page and asks before paid probes', async () => {
+    listMonitors.mockResolvedValueOnce({ items: [monitor, makeMonitor({ id: 80, primary_status: 'degraded' }), makeMonitor({ id: 81, enabled: false, primary_status: 'failed' })], total: 3 })
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-testid="monitor-issues"]').trigger('click')
+    const actions = wrapper.findAllComponents(MonitorActionsCell)
+    expect(actions).toHaveLength(1)
+    expect(actions[0].props('row').id).toBe(80)
+    actions[0].vm.$emit('run', actions[0].props('row'))
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'ConfirmDialog' }).props('show')).toBe(true)
+    expect(adminAPI.channelMonitor.runNow).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('duplicates the selected monitor, reports success, and refreshes the list', async () => {

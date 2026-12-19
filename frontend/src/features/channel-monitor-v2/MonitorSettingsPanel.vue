@@ -17,7 +17,7 @@
       <button
         type="button"
         class="btn btn-primary"
-        :disabled="saving || !dirty"
+        :disabled="saving || loading || !dirty"
         @click="save"
       >
         <Icon name="check" size="sm" />
@@ -43,10 +43,18 @@
       v-if="loading"
       class="card flex min-h-[200px] items-center justify-center !rounded-3xl !border-0 text-sm text-gray-400 shadow-sm ring-1 ring-gray-900/5 dark:ring-dark-700"
     >
-      <span class="animate-pulse">{{ t('channelMonitorV2.settings.loading') }}</span>
+      <span class="motion-safe:animate-pulse">{{ t('channelMonitorV2.settings.loading') }}</span>
     </div>
 
-    <template v-else-if="draft">
+    <div v-else-if="loadFailed" role="alert" class="card flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+      {{ t('channelMonitorV2.settings.loadFailed') }}
+      <button class="btn btn-secondary" type="button" @click="load">{{ t('common.tryAgain') }}</button>
+    </div>
+    <div v-else-if="draft" :inert="saving" class="space-y-5">
+      <div v-if="unsaved" role="alert" class="card flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+        {{ t('admin.workbench.savedDraft') }}
+        <button class="btn btn-secondary" type="button" :disabled="dirty" @click="recoverDraft">{{ t('admin.workbench.recoverDraft') }}</button>
+      </div>
       <div class="card divide-y divide-gray-100 !rounded-3xl !border-0 shadow-sm ring-1 ring-gray-900/5 dark:divide-dark-700 dark:!bg-dark-800 dark:ring-dark-700">
         <div class="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
           <div>
@@ -274,7 +282,7 @@
           </ul>
         </div>
       </div>
-    </template>
+    </div>
   </section>
 </template>
 
@@ -301,6 +309,13 @@ const { t, te } = useI18n()
 const appStore = useAppStore()
 const loading = ref(true)
 const saving = ref(false)
+const loadFailed = ref(false)
+const unsaved = ref<MonitorConfig | null>(null)
+function recoverDraft() {
+  if (!unsaved.value || !draft.value || dirty.value) return
+  draft.value = unsaved.value
+  unsaved.value = null
+}
 const draft = ref<MonitorConfig | null>(null)
 const original = ref('')
 const groups = ref<AdminGroup[]>([])
@@ -442,6 +457,7 @@ function normalizeConfig(value: MonitorConfig): MonitorConfig {
 
 async function load() {
   loading.value = true
+  loadFailed.value = false
   try {
     const [value, groupRows] = await Promise.all([getConfig(), adminAPI.groups.getAllIncludingInactive()])
     const normalized = normalizeConfig(value)
@@ -449,6 +465,7 @@ async function load() {
     groups.value = groupRows
     original.value = JSON.stringify(normalized)
   } catch (error) {
+    loadFailed.value = true
     appStore.showError(extractApiErrorMessage(error, t('channelMonitorV2.settings.loadFailed')))
   } finally {
     loading.value = false
@@ -456,7 +473,7 @@ async function load() {
 }
 
 async function save() {
-  if (!draft.value) return
+  if (!draft.value || saving.value || loading.value || loadFailed.value || !dirty.value) return
   saving.value = true
   try {
     const payload = normalizeConfig(draft.value)
@@ -464,8 +481,10 @@ async function save() {
     const normalized = normalizeConfig(value)
     draft.value = structuredClone(normalized)
     original.value = JSON.stringify(normalized)
+    unsaved.value = null
     appStore.showSuccess(t('channelMonitorV2.settings.saveSuccess'))
   } catch (error) {
+    unsaved.value = JSON.parse(JSON.stringify(draft.value))
     appStore.showError(extractApiErrorMessage(error, t('channelMonitorV2.settings.saveFailed')))
     await load()
   } finally {

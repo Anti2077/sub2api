@@ -1,6 +1,10 @@
 <template>
   <section
-    class="overflow-hidden rounded-2xl border bg-white shadow-card dark:bg-dark-800/50"
+    class="plaza-group overflow-hidden rounded-2xl border bg-white shadow-card dark:bg-dark-800/50"
+    @pointerenter="illuminate"
+    @pointermove="illuminate"
+    @pointerleave="extinguish"
+    @pointercancel="extinguish"
     :class="[platformBorderStrongClass(group.platform)]"
   >
     <!-- 分组头部:名称/平台/倍率徽章/专属/订阅徽章 + 描述 -->
@@ -65,16 +69,19 @@
         :video-rate-multiplier="group.video_rate_multiplier"
         :peak-window="peakWindow"
         :peak-rate-multiplier="group.peak_rate_multiplier"
-      />
+      >
+        <template #actions="{ model }"><slot name="actions" :model="model" /></template>
+      </PlazaModelPricingTable>
       <p v-else class="px-5 py-4 text-center text-sm text-gray-400 dark:text-dark-500">
         {{ t('modelPlaza.detail.noModels') }}
       </p>
     </div>
+    <span ref="rim" class="plaza-rim" aria-hidden="true" />
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import GroupBadge from '@/components/common/GroupBadge.vue'
@@ -88,6 +95,44 @@ import { useAppStore } from '@/stores/app'
 const props = defineProps<{
   group: ModelPlazaGroup
 }>()
+
+const rim = ref<HTMLElement>()
+let motion: MediaQueryList | undefined
+let frame = 0
+
+function extinguish() {
+  cancelAnimationFrame(frame)
+  rim.value?.style.removeProperty('opacity')
+}
+
+function illuminate(event: PointerEvent) {
+  if (event.pointerType !== 'mouse' || !window.matchMedia) return
+  if (!motion) {
+    motion = window.matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none)')
+    motion.addEventListener?.('change', extinguish)
+  }
+  if (!motion.matches) return
+  const host = event.currentTarget as HTMLElement
+  const { clientX, clientY } = event
+  cancelAnimationFrame(frame)
+  frame = requestAnimationFrame(() => {
+    const edge = rim.value
+    const bounds = host.getBoundingClientRect()
+    if (!edge || !bounds.width || !bounds.height) return
+    const horizontal = (clientX - bounds.left) / bounds.width * 2 - 1
+    const vertical = (clientY - bounds.top) / bounds.height * 2 - 1
+    const radius = Math.max(Math.abs(horizontal), Math.abs(vertical))
+    if (!radius) return extinguish()
+    edge.style.setProperty('--beam-x', `${50 + 50 * horizontal / radius}%`)
+    edge.style.setProperty('--beam-y', `${50 + 50 * vertical / radius}%`)
+    edge.style.opacity = String(Math.min(1, radius * 3))
+  })
+}
+
+onBeforeUnmount(() => {
+  motion?.removeEventListener?.('change', extinguish)
+  extinguish()
+})
 
 const { t } = useI18n()
 const appStore = useAppStore()
@@ -121,3 +166,24 @@ const longContextNote = computed(() => {
   return hasOfficialLadder ? t('modelPlaza.detail.longContextDisabledNote') : ''
 })
 </script>
+
+<style scoped>
+.plaza-group { position: relative; isolation: isolate; }
+.plaza-rim { display: none; pointer-events: none; }
+.plaza-group:focus-within { border-color: var(--focus); }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .plaza-group { transition: border-color .25s, box-shadow .3s; }
+  .plaza-group:hover { box-shadow: 0 12px 32px -21px #3274e78c; }
+  @supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
+    .plaza-rim {
+      display: block; position: absolute; inset: 0; z-index: 10; opacity: 0;
+      border-radius: inherit; padding: 2px; transition: opacity .16s ease-out;
+      background: radial-gradient(circle 128px at var(--beam-x, 50%) var(--beam-y, 0%), var(--solar) 0, var(--solar-light) 9%, #68caff 27%, #3282ee 51%, transparent 100%);
+      -webkit-mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+      -webkit-mask-composite: xor;
+      mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+      mask-composite: exclude;
+    }
+  }
+}
+</style>

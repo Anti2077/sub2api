@@ -4,7 +4,7 @@
     <!-- Toolbar -->
     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-dark-700/50 sm:px-6">
       <p class="text-xs text-gray-400 dark:text-gray-500">{{ t('admin.usage.tokenRanking.subtitle') }}</p>
-      <div class="flex items-center gap-3">
+      <div class="flex flex-wrap items-center gap-3">
         <span v-if="!loading && items.length > 0" class="text-xs text-gray-400 dark:text-gray-500">
           {{ t('admin.usage.tokenRanking.userCount', { count: items.length }) }}
         </span>
@@ -28,10 +28,12 @@
               :key="col.key"
               class="cursor-pointer select-none whitespace-nowrap px-4 py-3 text-right text-xs font-medium uppercase tracking-wider transition-colors hover:bg-gray-100 dark:hover:bg-dark-700"
               :class="sortBy === col.key ? 'text-primary-600 dark:text-primary-400' : 'text-gray-500 dark:text-dark-400'"
+              :aria-sort="sortBy === col.key ? 'descending' : 'none'"
               @click="setSort(col.key)"
             >
-              {{ t(col.label) }}
-              <span v-if="sortBy === col.key" aria-hidden="true">↓</span>
+              <button type="button" class="min-h-9 rounded focus-visible:ring-2 focus-visible:ring-primary-500">
+                {{ t(col.label) }}<span v-if="sortBy === col.key" aria-hidden="true"> ↓</span>
+              </button>
             </th>
           </tr>
         </thead>
@@ -39,6 +41,12 @@
           <tr v-if="loading">
             <td :colspan="sortableColumns.length + 2" class="py-12 text-center">
               <LoadingSpinner />
+            </td>
+          </tr>
+          <tr v-else-if="failed">
+            <td :colspan="sortableColumns.length + 2" class="py-8 text-center text-sm">
+              <span role="alert">{{ t('admin.workbench.loadFailed') }}</span>
+              <button type="button" class="btn btn-secondary ms-3" @click="load">{{ t('common.tryAgain') }}</button>
             </td>
           </tr>
           <tr v-else-if="items.length === 0">
@@ -63,7 +71,9 @@
               <span v-else class="inline-block w-6 text-center text-sm tabular-nums text-gray-400">{{ index + 1 }}</span>
             </td>
             <td class="max-w-[260px] truncate px-4 py-3 text-sm font-medium text-gray-700 dark:text-gray-200" :title="item.email">
-              {{ item.email || `User #${item.user_id}` }}
+              <button type="button" class="min-h-10 max-w-full truncate rounded text-[var(--link)] focus-visible:ring-2 focus-visible:ring-primary-500">
+                {{ item.email || `User #${item.user_id}` }}
+              </button>
               <span class="ml-1 font-normal text-gray-400 dark:text-gray-500">#{{ item.user_id }}</span>
             </td>
             <td class="whitespace-nowrap px-4 py-3 text-right text-sm tabular-nums text-gray-500 dark:text-gray-400">{{ item.requests.toLocaleString() }}</td>
@@ -125,6 +135,7 @@ const RANK_BADGE_CLASSES = [
 
 const items = ref<UserBreakdownItem[]>([])
 const loading = ref(false)
+const failed = ref(false)
 const sortBy = ref<SortKey>('total_tokens')
 const limit = ref(50)
 let reqSeq = 0
@@ -152,9 +163,11 @@ const load = async () => {
     if (props.model) params.model = props.model
     const res = await getUserBreakdown(params)
     if (seq !== reqSeq) return
+    failed.value = false
     items.value = res.users || []
   } catch {
     if (seq !== reqSeq) return
+    failed.value = true
     items.value = []
   } finally {
     if (seq === reqSeq) loading.value = false

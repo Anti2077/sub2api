@@ -15,6 +15,7 @@ interface TableLoaderOptions<T, P> {
   initialParams?: P
   pageSize?: number
   debounceMs?: number
+  onError?: (error: unknown) => void
 }
 
 /**
@@ -56,11 +57,13 @@ export function useTableLoader<T, P extends Record<string, any>>(options: TableL
         { signal: currentController.signal }
       )
 
+      if (currentController.signal.aborted) return
       items.value = response.items || []
       pagination.total = response.total || 0
       pagination.pages = response.pages || 0
     } catch (error) {
-      if (!isAbortError(error)) {
+      if (!currentController.signal.aborted && !isAbortError(error)) {
+        if (options.onError) return options.onError(error)
         console.error('Table load error:', error)
         throw error
       }

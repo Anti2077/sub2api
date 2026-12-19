@@ -1,4 +1,32 @@
 export default {
+  checkoutUX: {
+    unavailable: 'Could not load billing options. Please try again.',
+    failed: 'Could not load your orders. Please try again.',
+    keeping: 'Could not refresh. Showing the last available orders.',
+    keep: 'Keep order',
+    cancelled: 'Order cancelled',
+    paid: 'Payment received. The order was not cancelled. Check its latest status.',
+    review: 'Review amounts',
+    requested: 'Refund requested. Track the request in your orders.',
+    refund: 'Full requests only. Your balance must cover the order credit, including bonuses. This is not the cash refund amount.',
+    plan: 'Plan price',
+    credit: 'Order credit',
+    gateway: 'Payment amount',
+    fulfilling: 'Payment received. Your order is being processed. Do not pay again.',
+    paused: 'Automatic checks have ended. Check your orders before paying again.',
+    unknown: 'Order not yet confirmed',
+    check: 'If you paid, check your orders or contact support before paying again.',
+  },
+  accessPanel: {
+    pauseArt: 'Pause background animation',
+    playArt: 'Play background animation',
+    unavailable: 'Verification settings could not be loaded. Please try again.',
+    editEmail: 'Edit email',
+    home: 'Back to home',
+    subtitle: 'Model access and usage management',
+    password: 'Show password',
+    confirmation: 'Show confirmation password',
+  },
 
   // Subscription Progress (Header component)
   subscriptionProgress: {
@@ -120,6 +148,9 @@ export default {
 
   // User Subscriptions Page
   userSubscriptions: {
+    left: '{amount} left',
+    missingQuota: 'Group quotas are unavailable. Refresh to check again.',
+    refreshQuota: 'Window ended. Refresh to check the quota.',
     title: 'My Subscriptions',
     description: 'View your subscription plans and usage',
     noActiveSubscriptions: 'No Active Subscriptions',
@@ -129,6 +160,7 @@ export default {
     status: {
       active: 'Active',
       expired: 'Expired',
+      suspended: 'Suspended',
       revoked: 'Revoked'
     },
     usage: 'Usage',

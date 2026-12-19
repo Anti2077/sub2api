@@ -1,18 +1,18 @@
 <template>
   <AuthLayout>
     <div class="space-y-6">
-      <!-- Title -->
-      <div class="text-center">
+      <AccessStatus v-if="!settingsLoaded" :failed="settingsFailed" @retry="loadSettings" />
+      <div class="access-heading">
         <h2 class="text-2xl font-bold text-gray-900 dark:text-white">
           {{ t('auth.forgotPasswordTitle') }}
         </h2>
-        <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">
+        <p v-if="!isSubmitted" class="mt-2 text-sm text-gray-500 dark:text-dark-400">
           {{ t('auth.forgotPasswordHint') }}
         </p>
       </div>
 
       <!-- Success State -->
-      <div v-if="isSubmitted" class="space-y-6">
+      <div v-if="isSubmitted" ref="receipt" tabindex="-1" role="status" class="space-y-6">
         <div class="rounded-xl border border-green-200 bg-green-50 p-6 dark:border-green-800/50 dark:bg-green-900/20">
           <div class="flex flex-col items-center gap-4 text-center">
             <div class="flex h-12 w-12 items-center justify-center rounded-full bg-green-100 dark:bg-green-800/50">
@@ -29,7 +29,8 @@
           </div>
         </div>
 
-        <div class="text-center">
+        <div class="flex flex-wrap items-center justify-center gap-4">
+          <button type="button" class="btn btn-secondary" @click="editEmail">{{ t('accessPanel.editEmail') }}</button>
           <router-link
             to="/login"
             class="inline-flex items-center gap-2 font-medium text-primary-600 transition-colors hover:text-primary-500 dark:text-primary-400 dark:hover:text-primary-300"
@@ -41,7 +42,7 @@
       </div>
 
       <!-- Form State -->
-      <form v-else @submit.prevent="handleSubmit" class="space-y-5">
+      <form ref="accessForm" novalidate :aria-busy="isLoading" @input="errorMessage = ''" v-else @submit.prevent="handleSubmit" class="space-y-5">
         <!-- Email Input -->
         <div>
           <label for="email" class="input-label">
@@ -53,6 +54,9 @@
             </div>
             <input
               id="email"
+              :aria-invalid="!!(errors.email)"
+              :aria-describedby="(errors.email) ? 'access-email-error' : undefined"
+              @input="errors.email = ''"
               v-model="formData.email"
               type="email"
               required
@@ -64,6 +68,7 @@
               :placeholder="t('auth.emailPlaceholder')"
             />
           </div>
+          <p v-if="errors.email" id="access-email-error" class="input-error-text">{{ errors.email }}</p>
         </div>
 
         <!-- Turnstile Widget -->
@@ -85,10 +90,12 @@
           />
         </div>
 
+        <p v-if="errorMessage" role="alert" class="access-error">{{ errorMessage }}</p>
+
         <!-- Submit Button -->
         <button
           type="submit"
-          :disabled="isLoading || (turnstileEnabled && !turnstileToken)"
+          :disabled="!settingsLoaded || isLoading || (turnstileEnabled && !turnstileToken)"
           class="btn btn-primary w-full"
         >
           <svg
@@ -118,7 +125,7 @@
     </div>
 
     <!-- Footer -->
-    <template #footer>
+    <template v-if="!isSubmitted" #footer>
       <p class="text-gray-500 dark:text-dark-400">
         {{ t('auth.rememberedPassword') }}
         <router-link
@@ -133,13 +140,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, reactive, onMounted, watch } from 'vue'
+import AccessStatus from './AccessStatus.vue'
+import { useAccessSettings } from './useAccessSettings'
+import { computed, ref, reactive, watch, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { AuthLayout } from '@/components/layout'
 import Icon from '@/components/icons/Icon.vue'
 import TurnstileWidget from '@/components/CaptchaChallenge.vue'
 import { useAppStore } from '@/stores'
-import { getPublicSettings, forgotPassword } from '@/api/auth'
+import { forgotPassword } from '@/api/auth'
 
 const { t } = useI18n()
 
@@ -151,6 +160,7 @@ const appStore = useAppStore()
 
 const isLoading = ref<boolean>(false)
 const isSubmitted = ref<boolean>(false)
+const accessForm = ref<HTMLFormElement | null>(null)
 const errorMessage = ref<string>('')
 
 // Public settings
@@ -204,21 +214,16 @@ watch(validationToastMessage, (value, previousValue) => {
 
 // ==================== Lifecycle ====================
 
-onMounted(async () => {
-  try {
-    const settings = await getPublicSettings()
-    turnstileEnabled.value = settings.turnstile_enabled
-    turnstileSiteKey.value = settings.turnstile_site_key || ''
-    tencentCaptchaEnabled.value = settings.tencent_captcha_enabled === true
-    tencentCaptchaAppId.value = settings.tencent_captcha_app_id || ''
-    tencentCaptchaRegion.value = settings.tencent_captcha_region || 'cn'
-    aliyunCaptchaEnabled.value = settings.aliyun_captcha_enabled === true
-    aliyunCaptchaSceneId.value = settings.aliyun_captcha_scene_id || ''
-    aliyunCaptchaPrefix.value = settings.aliyun_captcha_prefix || ''
-    aliyunCaptchaRegion.value = settings.aliyun_captcha_region || 'cn'
-  } catch (error) {
-    console.error('Failed to load public settings:', error)
-  }
+const { settingsLoaded, settingsFailed, loadSettings } = useAccessSettings((settings) => {
+  turnstileEnabled.value = settings.turnstile_enabled
+  turnstileSiteKey.value = settings.turnstile_site_key || ''
+  tencentCaptchaEnabled.value = settings.tencent_captcha_enabled === true
+  tencentCaptchaAppId.value = settings.tencent_captcha_app_id || ''
+  tencentCaptchaRegion.value = settings.tencent_captcha_region || 'cn'
+  aliyunCaptchaEnabled.value = settings.aliyun_captcha_enabled === true
+  aliyunCaptchaSceneId.value = settings.aliyun_captcha_scene_id || ''
+  aliyunCaptchaPrefix.value = settings.aliyun_captcha_prefix || ''
+  aliyunCaptchaRegion.value = settings.aliyun_captcha_region || 'cn'
 })
 
 // ==================== Turnstile Handlers ====================
@@ -287,10 +292,21 @@ function validateForm(): boolean {
 
 // ==================== Form Handlers ====================
 
+const receipt = ref<HTMLElement>()
+
+async function editEmail() {
+  isSubmitted.value = false
+  await nextTick()
+  accessForm.value?.querySelector<HTMLInputElement>('#email')?.select()
+}
+
 async function handleSubmit(): Promise<void> {
+  if (!settingsLoaded.value || isLoading.value || isSubmitted.value) return
   errorMessage.value = ''
 
   if (!validateForm()) {
+    await nextTick()
+    accessForm.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
     return
   }
 
@@ -310,6 +326,7 @@ async function handleSubmit(): Promise<void> {
     })
 
     isSubmitted.value = true
+    void nextTick(() => receipt.value?.focus())
     appStore.showSuccess(t('auth.resetEmailSent'))
   } catch (error: unknown) {
     const err = error as { message?: string; response?: { data?: { detail?: string } } }
