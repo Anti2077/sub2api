@@ -1,5 +1,5 @@
 <template>
-  <div class="share-relief" :class="{ linked, 'has-arcs': arcs.length > 0 }">
+  <div class="share-relief" :class="{ linked: linked && !reduceMotion, 'has-arcs': arcs.length > 0 }">
     <div class="source"><slot /></div>
     <svg v-if="arcs.length" class="relief" viewBox="0 0 120 120" aria-hidden="true">
       <g class="side" transform="translate(0 1.5)">
@@ -15,6 +15,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { reduceMotion } from '@/components/common/motionPreference'
 
 const props = defineProps<{
   parts: { amount: number; color: string }[]

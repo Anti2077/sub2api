@@ -5,6 +5,7 @@
   --sand: theme('colors.canvas.200');
   --paper: #f4f7fb;
   --panel: #ffffff;
+  --smoke-cover: 44%;
   --well: #eaf1f9;
   --ink: #132943;
   --muted: #4b627b;
@@ -29,6 +30,7 @@
 html.dark {
   --paper: theme('colors.surface.page');
   --panel: theme('colors.surface.card');
+  --smoke-cover: 40%;
   --well: theme('colors.surface.raised');
   --ink: theme('colors.content.primary');
   --muted: theme('colors.content.secondary');
@@ -40,6 +42,20 @@ html.dark {
   --solar-wash: #332719;
   --panel-shadow: none;
 }
+
+@supports (background-color: color-mix(in srgb, white, transparent)) {
+  @media screen and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .smoke-backdrop[width]:not([width="0"]) ~ :is(.chart-page, main) {
+      --smoke-pane: color-mix(in srgb, var(--panel) var(--smoke-cover), transparent);
+    }
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root, html.dark { --smoke-cover: 100%; }
+}
+
+.card[data-smoke-pane] { background-color: var(--smoke-pane, var(--panel)); }
 
 html:not(.dark) body :is(a,button,input,textarea,select,[tabindex]):focus-visible {
   outline: 2px solid var(--focus);
@@ -171,6 +187,17 @@ html:not(.dark) body :is(a,button,input,textarea,select,[tabindex]):focus-visibl
   .orbit-action:enabled:hover:not([aria-busy=true]) > svg {
     color: var(--solar-light);
   }
+}
+
+.chart-shell[data-reduced-motion] *,
+.chart-shell[data-reduced-motion] *::before,
+.chart-shell[data-reduced-motion] *::after {
+  scroll-behavior: auto !important;
+  animation-duration: .01ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

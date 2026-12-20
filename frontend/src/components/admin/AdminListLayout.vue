@@ -88,7 +88,7 @@ function clearFilters() {
   .admin-list :deep(.layout-section-scrollable) { min-height: 18rem; }
 }
 .workbench {
-  background: var(--panel);
+  background: var(--smoke-pane, var(--panel));
   border: 1px solid var(--line);
   border-radius: var(--panel-radius);
   box-shadow: var(--panel-shadow);

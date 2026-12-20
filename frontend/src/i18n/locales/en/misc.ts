@@ -18,6 +18,11 @@ export default {
     check: 'If you paid, check your orders or contact support before paying again.',
   },
   accessPanel: {
+    reduceMotion: 'Reduce motion',
+    reduceMotionShort: 'Less FX',
+    motionSystemShort: 'System',
+    motionSystem: 'Reduce motion (system setting)',
+    motionHint: 'Turn on to stop card tilt, lift and background motion',
     pauseArt: 'Pause background animation',
     playArt: 'Play background animation',
     unavailable: 'Verification settings could not be loaded. Please try again.',

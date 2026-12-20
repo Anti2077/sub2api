@@ -26,6 +26,7 @@
     </div>
 
     <div class="bar-actions">
+      <ReducedMotionSwitch />
       <button v-if="authStore.isAdmin" type="button" class="bar-link hidden lg:flex"
         :title="t(horizontal ? 'admin.workbench.switchRail' : 'admin.workbench.switchBar')"
         :aria-label="t(horizontal ? 'admin.workbench.switchRail' : 'admin.workbench.switchBar')" @click="$emit('toggleNavigation')">
@@ -49,7 +50,7 @@
         :to="{ path: '/model-plaza', query: { embedded: '1' } }"
         :title="t('nav.modelPlaza')"
         :aria-label="t('nav.modelPlaza')"
-        class="bar-link flex"
+        class="bar-link plaza-shortcut flex"
       >
         <Icon name="grid" size="sm" />
         <span class="hidden xl:inline">{{ t('nav.modelPlaza') }}</span>
@@ -134,6 +135,13 @@
               <router-link to="/keys" @click="closeDropdown" class="dropdown-item">
                 <Icon name="key" size="sm" />
                 {{ t('nav.apiKeys') }}
+              </router-link>
+
+              <router-link v-if="user && modelPlazaEnabled && !horizontal"
+                :to="{ path: '/model-plaza', query: { embedded: '1' } }"
+                class="dropdown-item compact-plaza" @click="closeDropdown">
+                <Icon name="grid" size="sm" />
+                {{ t('nav.modelPlaza') }}
               </router-link>
 
               <SmokeToggle class="dropdown-item w-full" />
@@ -232,6 +240,7 @@ import { useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
 import SmokeToggle from '@/components/common/SmokeToggle.vue'
+import ReducedMotionSwitch from './ReducedMotionSwitch.vue'
 import SubscriptionProgressMini from '@/components/common/SubscriptionProgressMini.vue'
 import AnnouncementBell from '@/components/common/AnnouncementBell.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -433,6 +442,7 @@ onBeforeUnmount(() => {
 .admin-bar .avatar { border-radius: var(--control-radius); background: var(--ink); color: var(--panel); }
 
 .bar-actions { gap: .25rem; flex: none; }
+.account-panel .compact-plaza { display: none; }
 .bar-link, .menu-trigger, .account-trigger, .balance-trigger,
 .bar-actions :deep(.bar-bell > button), .bar-actions :deep(.bar-locale > button),
 .bar-actions :deep(.bar-subscriptions > button) {
@@ -558,5 +568,13 @@ onBeforeUnmount(() => {
   .bar-actions :deep(.bar-locale > button > svg),
   .bar-actions :deep(.bar-subscriptions > button > div > div) { display: none; }
   .bar-actions :deep(.bar-subscriptions > button) { gap: .25rem; padding-inline: .25rem; }
+}
+@media (max-width: 399.98px) {
+  .plaza-shortcut { display: none; }
+  .account-panel .compact-plaza { display: flex; }
+}
+@media (max-width: 339.98px) {
+  .chart-bar { padding-inline: 0; }
+  .page-bearing h1 { font-size: .875rem; }
 }
 </style>

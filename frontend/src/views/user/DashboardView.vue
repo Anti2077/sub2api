@@ -164,6 +164,9 @@ onMounted(refreshAll)
   background: var(--panel);
   box-shadow: var(--panel-shadow);
 }
+.workbench :deep(.dash-panel:is(.overview, .trend, .distribution)) {
+  background-color: var(--smoke-pane, var(--panel));
+}
 .workbench :deep(.dash-heading) {
   font-size: 1.0625rem;
   line-height: 1.5;

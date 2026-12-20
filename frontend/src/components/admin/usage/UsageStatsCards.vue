@@ -1,7 +1,7 @@
 <template>
   <div class="metrics tide-number">
     <PrismCard :reading="t('usage.totalRequests')">
-      <div class="card metric" data-space>
+      <div class="card metric" data-space data-smoke-pane>
         <div class="metric-icon" data-depth="icon" aria-hidden="true"><Icon name="bolt" size="md" /></div>
         <div data-space>
           <p class="metric-label" data-depth="label">{{ t('usage.totalRequests') }}</p>
@@ -11,7 +11,7 @@
       </div>
     </PrismCard>
     <PrismCard :reading="t('usage.totalTokens')">
-      <div class="card metric" data-space>
+      <div class="card metric" data-space data-smoke-pane>
         <div class="metric-icon" data-depth="icon" aria-hidden="true"><Icon name="cube" size="md" /></div>
         <div data-space>
           <p class="metric-label" data-depth="label">{{ t('usage.totalTokens') }}</p>
@@ -62,7 +62,7 @@
       </div>
     </PrismCard>
     <PrismCard :reading="t('usage.totalCost')">
-      <div class="card metric" data-space>
+      <div class="card metric" data-space data-smoke-pane>
         <div class="metric-icon" data-depth="icon" aria-hidden="true"><Icon name="dollar" size="md" /></div>
         <div class="min-w-0 flex-1" data-space>
           <p class="metric-label" data-depth="label">{{ t('usage.totalCost') }}</p>
@@ -83,7 +83,7 @@
       </div>
     </PrismCard>
     <PrismCard :reading="t('usage.avgDuration')">
-      <div class="card metric" data-space>
+      <div class="card metric" data-space data-smoke-pane>
         <div class="metric-icon" data-depth="icon" aria-hidden="true"><Icon name="clock" size="md" /></div>
         <div data-space>
           <p class="metric-label" data-depth="label">{{ t('usage.avgDuration') }}</p>

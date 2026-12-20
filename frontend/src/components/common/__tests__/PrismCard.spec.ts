@@ -1,13 +1,42 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import PrismCard from '../PrismCard.vue'
+import { reduceMotion } from '../motionPreference'
 
 afterEach(() => {
+  reduceMotion.value = false
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
 describe('PrismCard', () => {
+  it('flattens a live card, cancels pending motion and re-enables tilt without remounting', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    let pending: FrameRequestCallback | undefined
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { pending = callback; return 1 })
+    vi.stubGlobal('cancelAnimationFrame', () => { pending = undefined })
+    const wrapper = mount(PrismCard, { props: { reading: 'Tokens' } })
+    vi.spyOn(wrapper.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 100))
+    const plane = wrapper.get('.prism-plane')
+    const move = () => wrapper.trigger('pointermove', { pointerType: 'mouse', clientX: 120, clientY: 35 })
+    await move()
+    pending?.(0)
+    expect(plane.classes()).toContain('lit')
+    await move()
+    reduceMotion.value = true
+    expect(plane.classes()).not.toContain('lit')
+    expect(pending).toBeUndefined()
+    await move()
+    expect(pending).toBeUndefined()
+    expect(wrapper.classes()).toContain('is-static')
+    expect(wrapper.attributes('tabindex')).toBe('0')
+    reduceMotion.value = false
+    await move()
+    pending?.(0)
+    expect(plane.classes()).toContain('lit')
+    wrapper.unmount()
+  })
+
   it('brings the pointed edge forward and scales perspective without moving the hit area', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }))
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1 })

@@ -5,11 +5,13 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { createSmokeField } from './smokeField'
+import { reduceMotion } from './motionPreference'
 import { smokeAvailable, smokePaused } from './smokeMotion'
 
 const props = defineProps<{ suspended?: boolean }>()
 const surface = ref<HTMLCanvasElement>()
-const quiet = 'a,button,input,textarea,select,form,table,dialog,nav,header,aside,[role="dialog"],[role="menu"],[contenteditable],.card,.panel,.prism-hit,.prism-plane,.plaza-group,.plaza-description,[data-smoke-quiet]'
+const quiet = 'a,button,input,textarea,select,form,table,dialog,nav,header,aside,summary,[role="dialog"],[role="menu"],[role="slider"],[role="button"],[contenteditable],.plot,.plaza-description,[data-smoke-quiet]'
+const surfaces = '.card,.panel,.prism-hit,.prism-plane,.plaza-group'
 let context: CanvasRenderingContext2D | null = null
 let field: ReturnType<typeof createSmokeField> | undefined
 let resize: ResizeObserver | undefined
@@ -29,7 +31,9 @@ function paint() {
 }
 
 function disturb(event: MouseEvent, burst: boolean) {
-  if (event.target instanceof Element && event.target.closest(quiet)) {
+  const target = event.target instanceof Element ? event.target : null
+  const panel = target?.closest(surfaces)
+  if (target?.closest(quiet) || (panel && (burst || !panel.hasAttribute('data-smoke-pane')))) {
     previousPoint = undefined
     return
   }
@@ -78,7 +82,7 @@ function fit() {
   const canvas = surface.value
   if (!canvas) return
   const { clientWidth: width, clientHeight: height } = canvas
-  if (!width || !height || reduced?.matches || contrast?.matches) {
+  if (!width || !height || reduceMotion.value || reduced?.matches || contrast?.matches) {
     field = undefined
     canvas.width = 0
   } else {
@@ -97,6 +101,7 @@ function fit() {
 }
 
 watch([smokePaused, () => props.suspended], sync)
+watch(reduceMotion, fit)
 
 onMounted(() => {
   const canvas = surface.value

@@ -3,8 +3,10 @@ import { nextTick, reactive, ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AppLayout from '../AppLayout.vue'
+import { reduceMotion } from '@/components/common/motionPreference'
 
 const desktop = ref(true)
+const systemReduced = ref(false)
 const app = reactive({
   mobileOpen: false,
   sidebarCollapsed: false,
@@ -49,7 +51,7 @@ const translate = (key: string) => key
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: translate }) }))
 vi.mock('@/i18n', () => ({ i18n: {} }))
-vi.mock('@vueuse/core', () => ({ useMediaQuery: () => desktop }))
+vi.mock('@vueuse/core', () => ({ useMediaQuery: (query: string) => query.includes('prefers-reduced-motion') ? systemReduced : desktop }))
 vi.mock('@/stores', () => ({
   useAppStore: () => app,
   useAuthStore: () => auth,
@@ -125,12 +127,50 @@ it('本站展示完整横标，配置自定义图标或其他站名时保留原�
 afterEach(() => {
   localStorage.removeItem('admin-navigation')
   wrapper?.unmount()
+  localStorage.removeItem('anti2077:reduce-motion')
+  reduceMotion.value = systemReduced.value = false
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
   vi.clearAllMocks()
   document.body.style.overflow = ''
 })
 
 describe('navigation journeys', () => {
+  it('places the motion setting before navigation and keeps it when the account or page changes', async () => {
+    const router = await render('/dashboard')
+    const control = wrapper.get('.bar-actions > [role="switch"]:first-child')
+    expect(control.element.nextElementSibling?.getAttribute('aria-label')).toBe('admin.workbench.switchBar')
+    expect(control.attributes('aria-label')).toBe('accessPanel.reduceMotion')
+    expect(control.attributes('aria-checked')).toBe('false')
+    await control.trigger('click')
+    expect(localStorage.getItem('anti2077:reduce-motion')).toBe('1')
+    expect(wrapper.get('.chart-shell').attributes('data-reduced-motion')).toBe('true')
+    expect(localStorage.getItem('admin-navigation')).toBe('rail')
+    auth.isAdmin = false
+    auth.user.role = 'user'
+    await router.push('/usage')
+    await flushPromises()
+    const userControl = wrapper.get('.bar-actions > [role="switch"]')
+    expect(userControl.attributes('aria-checked')).toBe('true')
+    await userControl.trigger('click')
+    expect(wrapper.get('.chart-shell').attributes('data-reduced-motion')).toBeUndefined()
+    expect(localStorage.getItem('anti2077:reduce-motion')).toBe('0')
+  })
+
+  it('reflects the system setting without overwriting a personal choice', async () => {
+    await render('/dashboard')
+    const control = wrapper.get('.motion-switch')
+    systemReduced.value = true
+    await nextTick()
+    expect(control.attributes('aria-checked')).toBe('true')
+    expect(control.attributes('aria-disabled')).toBe('true')
+    expect(control.attributes('aria-label')).toBe('accessPanel.motionSystem')
+    await control.trigger('click')
+    expect(localStorage.getItem('anti2077:reduce-motion')).toBeNull()
+    systemReduced.value = false
+    await nextTick()
+    expect(control.attributes('aria-checked')).toBe('false')
+  })
+
   it('tracks the expanded menu and restores the route marker after dismissal', async () => {
     auth.isAdmin = false
     auth.user.role = 'user'

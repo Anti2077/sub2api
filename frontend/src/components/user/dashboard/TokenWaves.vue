@@ -142,7 +142,7 @@ h2 { gap: .45rem; font-size: .9rem; font-weight: 570; }
   .current { animation: tidal-flow 4.5s var(--ease-tide) both; }
   .legend button { transition: background-color .22s, box-shadow .22s; }
   .halo { transition: translate .52s var(--ease-tide); }
-  .token-sea:hover .halo { translate: calc(var(--dx, 0px) * -.65) calc(var(--dy, 0px) * -.65); }
+  .token-sea:hover .halo { translate: calc(var(--drift-x, 0px) * -.65) calc(var(--drift-y, 0px) * -.65); }
   .signal { animation: signal-drift 2.4s var(--ease-tide) both; }
   .token-sea:focus-within .signal, .token-sea:hover .signal { fill: var(--solar-light); opacity: .95; }
   @keyframes tidal-flow { from { transform: translateX(-7%); } to { transform: translateX(0); } }

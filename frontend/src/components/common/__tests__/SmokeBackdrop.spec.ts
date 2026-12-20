@@ -1,14 +1,15 @@
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reduceMotion } from '../motionPreference'
 import SmokeBackdrop from '../SmokeBackdrop.vue'
 import SmokeToggle from '../SmokeToggle.vue'
-import { createSmokeField } from '../smokeField'
+import * as smokeField from '../smokeField'
 import { smokeAvailable, smokePaused } from '../smokeMotion'
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 
-function snapshot(field: ReturnType<typeof createSmokeField>, dark: boolean) {
+function snapshot(field: ReturnType<typeof smokeField.createSmokeField>, dark: boolean) {
   const cells = new Map<string, string>()
   const paint = {
     clearRect() { cells.clear() },
@@ -23,8 +24,8 @@ function snapshot(field: ReturnType<typeof createSmokeField>, dark: boolean) {
 
 describe('wide smoke', () => {
   it('widens a horizontal sweep without changing the shape on theme switch', () => {
-    const field = createSmokeField(1280, 800)
-    const idle = createSmokeField(1280, 800)
+    const field = smokeField.createSmokeField(1280, 800)
+    const idle = smokeField.createSmokeField(1280, 800)
     for (let step = 0; step < 9; step++) {
       field.stir(512 + 32 * step, 392, step ? 32 : 0, 0, false)
       field.advance(0.05)
@@ -43,7 +44,7 @@ describe('wide smoke', () => {
   })
 
   it('lets a single tap spread on small screens', () => {
-    const field = createSmokeField(360, 720)
+    const field = smokeField.createSmokeField(360, 720)
     const before = snapshot(field, false)
     field.stir(180, 290, 0, 0, true)
     const added = [...snapshot(field, false).keys()].filter(point => !before.has(point))
@@ -74,6 +75,41 @@ describe('smoke controls', () => {
     localStorage.removeItem('anti2077:smoke-paused')
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it('lets the pointer stir exposed panes without reacting to cards, controls or tables', () => {
+    const stir = vi.fn()
+    vi.spyOn(smokeField, 'createSmokeField').mockReturnValue({ advance: vi.fn(), draw, stir })
+    const view = mount(SmokeBackdrop)
+    const host = document.createElement('main')
+    host.innerHTML = `<div class="prism-plane"><section class="card" data-smoke-pane>
+      <span>Reading</span><button>Filter</button><table><tbody><tr><td>Result</td></tr></tbody></table>
+      <div role="slider"></div><div class="plot"></div><div data-smoke-quiet></div>
+    </section></div><div class="card"></div>`
+    document.body.append(host)
+    let time = performance.now()
+    function move(selector: string) {
+      const event = new MouseEvent('pointermove', { bubbles: true, clientX: 100, clientY: 80 })
+      Object.assign(event, { isPrimary: true, pointerType: 'mouse' })
+      host.querySelector(selector)!.dispatchEvent(event)
+      time += 100
+      scheduled?.(time)
+    }
+    try {
+      for (const selector of ['button', 'td', '[role="slider"]', '.plot', '[data-smoke-quiet]', '.card:not([data-smoke-pane])']) {
+        move(selector)
+      }
+      const click = () => new MouseEvent('click', { bubbles: true, detail: 1 })
+      host.querySelector('span')!.dispatchEvent(click())
+      expect(stir).not.toHaveBeenCalled()
+      move('span')
+      expect(stir).toHaveBeenCalledExactlyOnceWith(100, 80, 0, 0, false)
+      host.dispatchEvent(click())
+      expect(stir).toHaveBeenLastCalledWith(0, 0, 0, 0, true)
+    } finally {
+      view.unmount()
+      host.remove()
+    }
   })
 
   it('pauses, repaints the palette when paused, and suspends for the drawer', async () => {
@@ -116,5 +152,32 @@ describe('smoke controls', () => {
     expect(view.element.getAttribute('width')).toBe('0')
     button.unmount()
     view.unmount()
+  })
+
+  it('holds the background without discarding an independent pause choice', async () => {
+    const view = mount(SmokeBackdrop)
+    try {
+      expect(scheduled).toBeTypeOf('function')
+      reduceMotion.value = true
+      await nextTick()
+      expect(scheduled).toBeUndefined()
+      expect(view.attributes('width')).toBe('0')
+      expect(smokeAvailable.value).toBe(false)
+      reduceMotion.value = false
+      await nextTick()
+      expect(scheduled).toBeTypeOf('function')
+      smokePaused.value = true
+      await nextTick()
+      reduceMotion.value = true
+      await nextTick()
+      reduceMotion.value = false
+      await nextTick()
+      expect(smokePaused.value).toBe(true)
+      expect(scheduled).toBeUndefined()
+    } finally {
+      view.unmount()
+      reduceMotion.value = false
+      smokePaused.value = false
+    }
   })
 })

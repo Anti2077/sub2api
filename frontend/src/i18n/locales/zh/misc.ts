@@ -18,6 +18,11 @@ export default {
     check: '若已付款，请先查看订单或联系支持，不要重复支付。',
   },
   accessPanel: {
+    reduceMotion: '减弱动态效果',
+    reduceMotionShort: '减弱动效',
+    motionSystemShort: '随系统',
+    motionSystem: '减弱动态效果（跟随系统）',
+    motionHint: '开启后停止卡片倾斜、浮起和背景动效',
     pauseArt: '暂停背景动效',
     playArt: '播放背景动效',
     unavailable: '暂时无法读取验证设置，请重新加载。',

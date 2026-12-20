@@ -1,5 +1,5 @@
 <template>
-  <section class="card usage-panel tide-number" :aria-label="t('admin.dashboard.tokenUsageTrend')" :aria-busy="loading">
+  <section class="card usage-panel tide-number" data-smoke-pane :aria-label="t('admin.dashboard.tokenUsageTrend')" :aria-busy="loading">
     <header class="usage-head">
       <h3><Icon name="chart" size="sm" aria-hidden="true" />{{ t('admin.dashboard.tokenUsageTrend') }}</h3>
       <div v-if="point && !loading" class="time-picker">
@@ -43,7 +43,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useMutationObserver, useMediaQuery } from '@vueuse/core'
+import { useMutationObserver } from '@vueuse/core'
+import { useMotionAllowed } from '@/components/common/motionPreference'
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, Filler, type ChartOptions, type Plugin } from 'chart.js'
 import { Line, type ChartComponentRef } from 'vue-chartjs'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
@@ -64,7 +65,7 @@ const dark = ref(document.documentElement.classList.contains('dark'))
 useMutationObserver(document.documentElement, () => {
   dark.value = document.documentElement.classList.contains('dark')
 }, { attributes: true, attributeFilter: ['class'] })
-const motion = useMediaQuery('(prefers-reduced-motion: no-preference)')
+const motion = useMotionAllowed()
 const series = computed(() => [
   { id: 'Input', key: 'admin.dashboard.input', color: dark.value ? '#68a9ff' : '#3277e4', value: (row: TrendDataPoint) => row.input_tokens },
   { id: 'Output', key: 'admin.dashboard.output', color: dark.value ? '#4ed7bc' : '#0b9383', value: (row: TrendDataPoint) => row.output_tokens },
@@ -182,7 +183,7 @@ const options = computed<ChartOptions<'line'>>(() => {
 .series button[aria-pressed=false] span { text-decoration: line-through; }
 .series button[aria-pressed=false] i { border-color: var(--muted); }
 .series button[aria-pressed=false] strong { color: var(--muted); font-weight: 450; }
-.plot { flex: 1 1 11.5rem; position: relative; min-height: 11.5rem; max-height: 19rem; cursor: crosshair; touch-action: pan-y; border-radius: .6rem; }
+.plot { flex: 1 1 11.5rem; position: relative; min-height: 11.5rem; max-height: 19rem; cursor: crosshair; touch-action: pan-y; border-radius: .6rem; background: var(--panel); }
 .plot :deep(canvas) { position: absolute; inset: 0; }
 .plot:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .costs { display: flex; flex-wrap: wrap; gap: .4rem .9rem; justify-content: space-between; color: var(--muted); font-size: .76rem; padding-top: .7rem; margin-top: .65rem; border-top: 1px solid var(--line); }

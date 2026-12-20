@@ -671,7 +671,7 @@ onUnmounted(() => {
 .usage > header, .usage > footer { background: var(--paper); }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--panel-radius); box-shadow: var(--panel-shadow); min-width: 0; }
 .muted, th { color: var(--muted); }
-.lookup { display: grid; grid-template-columns: 2fr 3fr; overflow: hidden; }
+.lookup { display: grid; grid-template-columns: 2fr 3fr; overflow: hidden; background-color: var(--smoke-pane, var(--panel)); }
 .banner { position: relative; overflow: hidden; padding: 2rem 24% 3rem 1.75rem; color: white; background: var(--ocean); }
 .entry { min-width: 0; align-self: center; padding: var(--panel-space); }
 input { min-width: 0; min-height: 3rem; padding-left: .9rem; border: 1px solid var(--field-line); background: var(--panel); border-radius: var(--control-radius); }

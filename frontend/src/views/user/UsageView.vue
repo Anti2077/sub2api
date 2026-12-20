@@ -3,7 +3,7 @@
     <div class="space-y-4 tide-enter" v-tide-results="activeTab === 'usage'
       ? (loading || logsFailed ? null : usageLogs)
       : (errorLoading || errorsFailed ? null : errorRows)">
-      <section class="card usage-toolbar">
+      <section class="card usage-toolbar" data-smoke-pane>
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div v-if="errorViewEnabled" v-tide-track class="usage-switch tide-choice" role="group" :aria-label="t('dashboard.recentRequests')">
             <button type="button" :aria-pressed="activeTab === 'usage'" @click="switchTab('usage')">

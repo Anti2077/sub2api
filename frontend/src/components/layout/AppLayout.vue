@@ -1,5 +1,6 @@
 <template>
-  <div class="chart-shell" :style="{ '--rail-width': horizontal ? '0px' : sidebarCollapsed ? '72px' : '256px' }">
+  <div class="chart-shell" :data-reduced-motion="reduceMotion || undefined"
+    :style="{ '--rail-width': horizontal ? '0px' : sidebarCollapsed ? '72px' : '256px' }">
     <SmokeBackdrop :suspended="drawerOpen" />
     <a href="#workspace-content" class="skip-content" :inert="drawerOpen || undefined" @click.prevent="content?.focus()">
       {{ $t('nav.skipToContent') }}
@@ -23,6 +24,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useOnboardingTour } from '@/composables/useOnboardingTour'
 import { useOnboardingStore } from '@/stores/onboarding'
 import SmokeBackdrop from '@/components/common/SmokeBackdrop.vue'
+import { reduceMotion } from '@/components/common/motionPreference'
 import AppSidebar from './AppSidebar.vue'
 import AppHeader from './AppHeader.vue'
 

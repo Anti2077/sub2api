@@ -1,5 +1,5 @@
 <template>
-  <div class="prism-hit" :class="{ 'is-reading': reading, 'is-round': round }" :role="reading ? 'group' : undefined"
+  <div class="prism-hit" :class="{ 'is-reading': reading, 'is-round': round, 'is-static': reduceMotion }" :role="reading ? 'group' : undefined"
     :aria-label="reading" :tabindex="reading ? 0 : undefined"
     @pointerenter="move" @pointermove="move" @pointerleave="reset" @pointercancel="reset" @focusin="onFocus">
     <div ref="plane" class="prism-plane">
@@ -12,7 +12,8 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
+import { reduceMotion } from './motionPreference'
 
 defineProps<{ reading?: string; round?: boolean }>()
 const plane = ref<HTMLElement>()
@@ -20,7 +21,7 @@ let frame = 0
 let motion: MediaQueryList | undefined
 
 function move(event: PointerEvent) {
-  if (event.pointerType === 'touch' || typeof window.matchMedia !== 'function') return
+  if (reduceMotion.value || event.pointerType === 'touch' || typeof window.matchMedia !== 'function') return
   if (!motion) {
     motion = window.matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none)')
     motion.addEventListener?.('change', reset)
@@ -57,6 +58,7 @@ function reset() {
   cancelAnimationFrame(frame)
   plane.value?.classList.remove('lit')
 }
+watch(reduceMotion, reset, { flush: 'sync' })
 onBeforeUnmount(() => {
   motion?.removeEventListener?.('change', reset)
   reset()
@@ -85,7 +87,7 @@ onBeforeUnmount(() => {
   .prism-plane :deep([data-depth="near"]) { --depth: 40; }
   .prism-plane.lit { --drift-x: var(--dx); --drift-y: var(--dy); }
   .prism-plane.lit :deep([data-depth]),
-  .is-reading:focus-visible .prism-plane :deep([data-depth]) {
+  .is-reading:not(.is-static):focus-visible .prism-plane :deep([data-depth]) {
     transform: translate3d(calc(var(--drift-x, 0px) * var(--depth) * .013),
       calc((var(--drift-y, 0px) * .006 - .08px) * var(--depth)), calc(var(--depth) * 1px));
     transition-duration: .18s;
@@ -98,7 +100,7 @@ onBeforeUnmount(() => {
     transform: perspective(840px) translateZ(48px);
     text-shadow: 0 2px 4px color-mix(in srgb, var(--ink) 18%, transparent);
   }
-  .is-reading:focus-visible .prism-plane:not(.lit) {
+  .is-reading:not(.is-static):focus-visible .prism-plane:not(.lit) {
     transform: perspective(1050px) translateY(-3px);
     box-shadow: 0 12px 25px -13px #225ca565;
   }

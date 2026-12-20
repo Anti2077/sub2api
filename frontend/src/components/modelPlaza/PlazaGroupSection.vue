@@ -81,7 +81,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { reduceMotion } from '@/components/common/motionPreference'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import GroupBadge from '@/components/common/GroupBadge.vue'
@@ -106,7 +107,7 @@ function extinguish() {
 }
 
 function illuminate(event: PointerEvent) {
-  if (event.pointerType !== 'mouse' || !window.matchMedia) return
+  if (reduceMotion.value || event.pointerType !== 'mouse' || !window.matchMedia) return
   if (!motion) {
     motion = window.matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none)')
     motion.addEventListener?.('change', extinguish)
@@ -129,6 +130,7 @@ function illuminate(event: PointerEvent) {
   })
 }
 
+watch(reduceMotion, extinguish, { flush: 'sync' })
 onBeforeUnmount(() => {
   motion?.removeEventListener?.('change', extinguish)
   extinguish()

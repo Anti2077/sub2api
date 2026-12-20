@@ -3,7 +3,7 @@
     <div class="min-w-0 space-y-4 tide-enter">
       <!-- Charts Section -->
       <div class="space-y-4">
-        <div class="card p-4">
+        <div class="card p-4" data-smoke-pane>
           <div class="flex flex-wrap items-center gap-3">
             <div class="flex min-w-0 flex-wrap items-center gap-2">
               <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.timeRange') }}:</span>

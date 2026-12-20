@@ -1,5 +1,5 @@
 <template>
-  <section class="card usage-panel tide-number" :aria-label="title" :aria-busy="loading">
+  <section class="card usage-panel tide-number" data-smoke-pane :aria-label="title" :aria-busy="loading">
     <header class="usage-head">
       <h3>
         <Icon :name="icons[kind]" size="sm" aria-hidden="true" />{{ title }}
@@ -96,7 +96,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useMediaQuery } from '@vueuse/core'
+import { useMotionAllowed } from '@/components/common/motionPreference'
 import { Chart as ChartJS, ArcElement, Tooltip, type ChartOptions } from 'chart.js'
 import { Doughnut, type ChartComponentRef } from 'vue-chartjs'
 import { getUserBreakdown } from '@/api/admin/dashboard'
@@ -162,12 +162,12 @@ const total = computed(() => ordered.value.reduce((sum, item) => sum + item.amou
 const linear = computed(() => props.kind === 'endpoint' || ordered.value.length < 2 || !total.value)
 const formatted = (value: number) => props.metric === 'actual_cost' ? money(value) : tokens(value)
 const ring = ref<ChartComponentRef<'doughnut'> | null>(null)
-const motion = useMediaQuery('(prefers-reduced-motion: no-preference)')
+const motion = useMotionAllowed()
 const chartData = computed(() => ({
   labels: ordered.value.map((item, index) => item.user ? `#${index + 1} ${item.name}` : item.name),
   datasets: [{
     data: ordered.value.map(item => item.amount), backgroundColor: ordered.value.map(item => item.color),
-    borderWidth: 0, spacing: ordered.value.length > 12 ? 0 : 2, borderRadius: ordered.value.length > 12 ? 0 : 3, hoverOffset: 5
+    borderWidth: 0, spacing: ordered.value.length > 12 ? 0 : 2, borderRadius: ordered.value.length > 12 ? 0 : 3, hoverOffset: motion.value ? 5 : 0
   }]
 }))
 const doughnutOptions = computed<ChartOptions<'doughnut'>>(() => ({
@@ -262,7 +262,7 @@ function reveal() {
 .segments { display: flex; grid-column: 1 / -1; width: 100%; background: var(--line); height: 10px; border-radius: 1rem; overflow: hidden; }
 .segments span { flex: 0 0 0; background: var(--tone); opacity: .68; }
 .segments span.selected { opacity: 1; }
-.matrix-frame { overflow-x: auto; scrollbar-width: thin; }
+.matrix-frame { overflow-x: auto; scrollbar-width: thin; background: var(--panel); }
 .matrix { width: 100%; border-spacing: 0; border-collapse: separate; font-size: .775rem; text-align: end; }
 th { white-space: nowrap; font-size: .72rem; font-weight: 550; color: var(--muted); padding: .3rem .38rem .55rem; }
 th[aria-sort] { color: var(--link); font-weight: 700; }
