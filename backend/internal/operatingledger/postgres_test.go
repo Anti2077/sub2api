@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"sync"
 	"testing"
 	"time"
@@ -54,8 +55,8 @@ func TestMain(m *testing.M) {
 	if e = pg.QueryRow(`SELECT current_database()`).Scan(&name); e != nil {
 		panic(e)
 	}
-	if name != "operating_ledger_test" {
-		panic("dedicated operating_ledger_test database required")
+	if !regexp.MustCompile(`^operating_ledger_test(_[a-z0-9_]+)?$`).MatchString(name) {
+		panic("dedicated operating_ledger_test or operating_ledger_test_<run> database required")
 	}
 	if e = repository.ApplyMigrations(context.Background(), pg); e != nil {
 		panic(e)

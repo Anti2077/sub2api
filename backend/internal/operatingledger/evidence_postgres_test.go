@@ -251,7 +251,7 @@ func TestPostgresEvidenceMigrationReapplyAndImageBinding(t *testing.T) {
 	// created by 257. Reapplying only an earlier migration would downgrade it.
 	var e error
 	for i := 0; i < 2; i++ {
-		for _, file := range []string{"257_operating_ledger_evidence.sql", "258_operating_ledger_amendments.sql"} {
+		for _, file := range []string{"257_operating_ledger_evidence.sql", "258_operating_ledger_amendments.sql", "259_operating_ledger_wallet_sources.sql"} {
 			migration, err := os.ReadFile("../../migrations/" + file)
 			require.NoError(t, err)
 			_, e = pg.Exec(string(migration))

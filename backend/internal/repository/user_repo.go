@@ -21,6 +21,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/userallowedgroup"
 	"github.com/Wei-Shaw/sub2api/ent/usersubscription"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ledgercapture"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -920,6 +921,10 @@ func (r *userRepository) filterUsersByAttributes(ctx context.Context, attrs map[
 }
 
 func (r *userRepository) UpdateBalance(ctx context.Context, id int64, amount float64) error {
+	_, err := ledgercapture.Run(ctx, r.client, func(txCtx context.Context) (struct{}, error) { return struct{}{}, r.updateBalance(txCtx, id, amount) })
+	return err
+}
+func (r *userRepository) updateBalance(ctx context.Context, id int64, amount float64) error {
 	client := clientFromContext(ctx, r.client)
 	update := client.User.Update().Where(dbuser.IDEQ(id)).AddBalance(amount)
 	// Track cumulative recharge amount for percentage-based notifications
@@ -989,7 +994,10 @@ func (r *userRepository) DeductBalance(ctx context.Context, id int64, amount flo
 // DeductAvailableBalance atomically deducts min(amount, max(balance, 0)).
 // Unlike DeductBalance, this refund-specific operation never increases an
 // existing deficit or permits a concurrent deduction to cause an overdraft.
-func (r *userRepository) DeductAvailableBalance(ctx context.Context, id int64, amount float64) (deducted float64, err error) {
+func (r *userRepository) DeductAvailableBalance(ctx context.Context, id int64, amount float64) (float64, error) {
+	return ledgercapture.Run(ctx, r.client, func(txCtx context.Context) (float64, error) { return r.deductAvailableBalance(txCtx, id, amount) })
+}
+func (r *userRepository) deductAvailableBalance(ctx context.Context, id int64, amount float64) (deducted float64, err error) {
 	if amount < 0 {
 		return 0, fmt.Errorf("deduction amount must be nonnegative")
 	}
@@ -1033,6 +1041,9 @@ func (r *userRepository) DeductAvailableBalance(ctx context.Context, id int64, a
 // 相比"读余额 → 算新值 → 整行写回"，这里把读与写压进同一条 UPDATE，
 // 并发的计费扣款不会被旧快照覆盖。
 func (r *userRepository) AdjustBalance(ctx context.Context, id int64, delta float64) (service.BalanceChange, error) {
+	return ledgercapture.Run(ctx, r.client, func(txCtx context.Context) (service.BalanceChange, error) { return r.adjustBalance(txCtx, id, delta) })
+}
+func (r *userRepository) adjustBalance(ctx context.Context, id int64, delta float64) (service.BalanceChange, error) {
 	const updateSQL = `
 		UPDATE users
 		SET balance = balance + $1, updated_at = NOW()
@@ -1057,6 +1068,9 @@ func (r *userRepository) AdjustBalance(ctx context.Context, id int64, delta floa
 
 // SetBalance 原子地把余额置为 value，并返回变更前后的值。
 func (r *userRepository) SetBalance(ctx context.Context, id int64, value float64) (service.BalanceChange, error) {
+	return ledgercapture.Run(ctx, r.client, func(txCtx context.Context) (service.BalanceChange, error) { return r.setBalance(txCtx, id, value) })
+}
+func (r *userRepository) setBalance(ctx context.Context, id int64, value float64) (service.BalanceChange, error) {
 	if value < 0 {
 		// 连同当前余额一起返回，便于上层给出可读的错误信息。
 		current, err := r.currentBalance(ctx, id)

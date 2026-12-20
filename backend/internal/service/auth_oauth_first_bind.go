@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ledgercapture"
 
 	entsql "entgo.io/ent/dialect/sql"
 )
@@ -78,7 +79,9 @@ ON CONFLICT (user_id, provider_type, grant_reason) DO NOTHING`,
 	}
 
 	if providerDefaults.Balance != 0 {
-		if err := client.User.UpdateOneID(userID).AddBalance(providerDefaults.Balance).Exec(ctx); err != nil {
+		if err := ledgercapture.With(ctx, ledgercapture.New("auth_first_bind", userID, strings.TrimSpace(providerType)), func() error {
+			return client.User.UpdateOneID(userID).AddBalance(providerDefaults.Balance).Exec(ctx)
+		}); err != nil {
 			return fmt.Errorf("apply first bind balance default: %w", err)
 		}
 	}

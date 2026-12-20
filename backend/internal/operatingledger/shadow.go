@@ -101,11 +101,14 @@ func (s *Store) ProcessWallet(ctx context.Context, userID int64, limit int) (int
 				_ = json.Unmarshal(ev.source, &source)
 				kind := "unknown_credit"
 				var code any
-				if source["kind"] == "redeem" {
-					kind = "redeem"
+				switch source["kind"] {
+				case "redeem", "payment", "payment_unverified":
+					kind, _ = source["kind"].(string)
 					if id, ok := source["code_id"].(string); ok && validID(id) {
 						code = id
 					}
+				case "promo", "auth_first_bind", "affiliate_transfer", "admin_balance", "payment_refund_return":
+					kind, _ = source["kind"].(string)
 				}
 				_, e = tx.ExecContext(ctx, `INSERT INTO operating_ledger_lots(user_id,event_seq,source_event_id,source_kind,code_id,available) VALUES($1,$2,$3,$4,$5,$6)`, userID, ev.seq, ev.id, kind, code, total.Sub(repayment))
 			}

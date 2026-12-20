@@ -19,22 +19,23 @@ type RecordedTotals struct {
 	Reason   string `json:"reason"`
 }
 type MonthlyReport struct {
-	EvidencedConsumption *EvidenceConsumption `json:"evidenced_consumption"`
-	DatabaseSnapshot     string               `json:"database_snapshot"`
-	Period               Period               `json:"period"`
-	AsOf                 time.Time            `json:"as_of"`
-	ReportVersion        string               `json:"report_version"`
-	LedgerStatus         string               `json:"ledger_status"`
-	PendingCount         string               `json:"pending_count"`
-	CashIn               RecordedTotals       `json:"cash_in"`
-	CashOut              RecordedTotals       `json:"cash_out"`
-	Expenses             RecordedTotals       `json:"operating_expense"`
-	RecognizedRevenue    Money                `json:"recognized_revenue"`
-	ActualCost           Money                `json:"actual_cost"`
-	KnownMargin          Money                `json:"known_margin"`
-	Coverage             map[string]Coverage  `json:"coverage"`
-	Wallets              []json.RawMessage    `json:"wallet_watermarks"`
-	Warnings             []string             `json:"warnings"`
+	ProviderReceiptObservations []ProviderReceiptObservation `json:"provider_receipt_observations"`
+	EvidencedConsumption        *EvidenceConsumption         `json:"evidenced_consumption"`
+	DatabaseSnapshot            string                       `json:"database_snapshot"`
+	Period                      Period                       `json:"period"`
+	AsOf                        time.Time                    `json:"as_of"`
+	ReportVersion               string                       `json:"report_version"`
+	LedgerStatus                string                       `json:"ledger_status"`
+	PendingCount                string                       `json:"pending_count"`
+	CashIn                      RecordedTotals               `json:"cash_in"`
+	CashOut                     RecordedTotals               `json:"cash_out"`
+	Expenses                    RecordedTotals               `json:"operating_expense"`
+	RecognizedRevenue           Money                        `json:"recognized_revenue"`
+	ActualCost                  Money                        `json:"actual_cost"`
+	KnownMargin                 Money                        `json:"known_margin"`
+	Coverage                    map[string]Coverage          `json:"coverage"`
+	Wallets                     []json.RawMessage            `json:"wallet_watermarks"`
+	Warnings                    []string                     `json:"warnings"`
 }
 
 // Report uses one repeatable-read snapshot for all totals and per-wallet
@@ -89,6 +90,10 @@ func (s *Store) Report(ctx context.Context, p Period) (*MonthlyReport, error) {
 	}
 	if len(r.Wallets) > 1000 {
 		return nil, invalid("wallets", "report wallet limit exceeded; narrow reporting scope required")
+	}
+	r.ProviderReceiptObservations, e = paymentReceiptObservations(ctx, tx, p)
+	if e != nil {
+		return nil, e
 	}
 	r.EvidencedConsumption, e = evidenceConsumption(ctx, tx, p)
 	if e != nil {
@@ -187,10 +192,12 @@ func (s *Store) List(ctx context.Context, actor, kind, targetType, targetID, cur
 // All financial NUMERIC and identifiers are explicitly serialized as strings.
 // Queries never expose redeem code text, authentication or payment credentials.
 var listQueries = map[string]string{
+	"payment-receipts":      `SELECT jsonb_build_object('order_id',r.order_id::text,'wallet_id',r.user_id::text,'order_type',r.order_type,'paid_amount',r.paid_amount::text,'currency',r.currency,'credited_amount',r.credited_amount::text,'paid_credit',(r.credited_amount-r.bonus_credit)::text,'bonus_credit',r.bonus_credit::text,'paid_at',r.paid_at,'observed_at',r.observed_at,'evidence_trust',r.evidence_trust,'current_status',o.status,'recognized_revenue',NULL,'cash_refund',NULL,'reason','native_receipt_observation_not_income_or_settlement') FROM operating_ledger_payment_receipts r LEFT JOIN payment_orders o ON o.id=r.order_id WHERE ($1='' OR $1='order') AND ($2='' OR r.order_id::text=$2) ORDER BY r.order_id LIMIT 10001`,
+	"payment-states":        `SELECT jsonb_build_object('id',id::text,'order_id',order_id::text,'wallet_id',user_id::text,'previous_status',previous_status,'status',status,'observed_at',observed_at) FROM operating_ledger_payment_states WHERE ($1='' OR $1='order') AND ($2='' OR order_id::text=$2) ORDER BY id LIMIT 10001`,
 	"sale-amendments":       `SELECT jsonb_build_object('id',id::text,'sale_id',sale_id::text,'revision',revision::text,'final_total',final_total::text,'previous_total',previous_total::text,'currency',currency,'evidence_ref',evidence_ref,'reason',reason,'created_at',created_at) FROM operating_ledger_sale_amendments WHERE ($1='' OR $1='sale') AND ($2='' OR sale_id::text=$2) ORDER BY sale_id,revision LIMIT 10001`,
 	"consideration-journal": `SELECT jsonb_build_object('id',id::text,'amendment_id',amendment_id::text,'sale_id',sale_id::text,'code_id',code_id::text,'direction',direction,'amount',amount::text,'currency',currency) FROM operating_ledger_consideration_journal WHERE ($1='' OR $1='sale') AND ($2='' OR sale_id::text=$2) ORDER BY id LIMIT 10001`,
 	"evidence-journal":      `SELECT jsonb_build_object('id',id::text,'domain',domain,'evidence_id',evidence_id::text,'reversal_of',reversal_of::text,'amount',amount::text,'currency',currency,'created_at',created_at) FROM operating_ledger_evidence_journal WHERE ($1='' OR domain=$1) AND ($2='' OR evidence_id::text=$2) ORDER BY id LIMIT 10001`,
-	"consumption":           `SELECT jsonb_build_object('allocation_id',a.id::text,'allocation_version',v.version::text,'event_id',a.event_id::text,'wallet_id',a.user_id::text,'lot_id',a.lot_id::text,'billing_fact_id',a.billing_fact_id::text,'credit',a.credit::text,'occurred_at',a.occurred_at,'revenue',a.revenue::text,'cost',a.cost::text,'paired_contribution',CASE WHEN a.revenue IS NOT NULL AND a.cost IS NOT NULL THEN (a.revenue-a.cost)::text END,'currency','CNY','income_evidence_id',a.income_evidence_id::text,'cost_evidence_id',a.cost_evidence_id::text,'policy','shadow_fifo_v1') FROM operating_ledger_consumption_evidence a JOIN operating_ledger_versions v ON v.target_type='allocation' AND v.target_id=a.id::text WHERE ($1='' OR $1='wallet') AND ($2='' OR a.user_id::text=$2) ORDER BY a.event_id,a.id LIMIT 10001`,
+	"consumption":           `SELECT jsonb_build_object('allocation_id',a.id::text,'allocation_version',v.version::text,'event_id',a.event_id::text,'wallet_id',a.user_id::text,'lot_id',a.lot_id::text,'billing_fact_id',a.billing_fact_id::text,'credit',a.credit::text,'occurred_at',a.occurred_at,'revenue',a.revenue::text,'cost',a.cost::text,'paired_contribution',CASE WHEN a.revenue IS NOT NULL AND a.cost IS NOT NULL THEN (a.revenue-a.cost)::text END,'currency','CNY','income_evidence_id',a.income_evidence_id::text,'cost_evidence_id',a.cost_evidence_id::text,'income_origin',(SELECT origin FROM operating_ledger_resolved_income WHERE lot_id=a.lot_id),'policy','shadow_fifo_v1') FROM operating_ledger_consumption_evidence a JOIN operating_ledger_versions v ON v.target_type='allocation' AND v.target_id=a.id::text WHERE ($1='' OR $1='wallet') AND ($2='' OR a.user_id::text=$2) ORDER BY a.event_id,a.id LIMIT 10001`,
 	"procurements":          `SELECT jsonb_build_object('id',p.id::text,'supplier',p.supplier,'amount',p.amount::text,'refunded_cash',p.refunded_total::text,'net_paid',(p.amount-p.refunded_total)::text,'currency',p.currency,'paid_at',p.paid_at,'evidence_ref',p.evidence_ref,'version',v.version::text,'allocated_cost',COALESCE((SELECT SUM(amount) FROM operating_ledger_latest_cost WHERE procurement_id=p.id),0)::text,'unallocated_prepaid',(p.amount-p.refunded_total-COALESCE((SELECT SUM(amount) FROM operating_ledger_latest_cost WHERE procurement_id=p.id),0))::text) FROM operating_ledger_procurement_balance p JOIN operating_ledger_versions v ON v.target_type='procurement' AND v.target_id=p.id::text WHERE ($1='' OR $1='procurement') AND ($2='' OR p.id::text=$2) ORDER BY p.created_at,p.id LIMIT 10001`,
 	"income-evidence":       `SELECT jsonb_build_object('id',id::text,'lot_id',lot_id::text,'revision',revision::text,'kind',kind,'amount',amount::text,'basis_credit',basis_credit::text,'currency',currency,'sale_id',sale_id::text,'evidence_ref',evidence_ref,'reason',reason,'created_at',created_at) FROM operating_ledger_income_evidence WHERE ($1='' OR $1='lot') AND ($2='' OR lot_id::text=$2) ORDER BY lot_id,revision LIMIT 10001`,
 	"cost-evidence":         `SELECT jsonb_build_object('id',id::text,'allocation_id',allocation_id::text,'revision',revision::text,'procurement_id',procurement_id::text,'amount',amount::text,'currency',currency,'evidence_ref',evidence_ref,'reason',reason,'created_at',created_at) FROM operating_ledger_cost_evidence WHERE ($1='' OR $1='allocation') AND ($2='' OR allocation_id::text=$2) ORDER BY allocation_id,revision LIMIT 10001`,
@@ -201,6 +208,6 @@ var listQueries = map[string]string{
 	"redeem-batches": `SELECT jsonb_build_object('id',b.id::text,'credit',b.credit::text,'quantity',b.quantity,'expected_total',b.expected_total::text,'currency',b.currency,'created_at',b.created_at,'items',(SELECT jsonb_agg(jsonb_build_object('code_id',c.code_id::text,'expected_price',c.expected_price::text,'version',v.version::text) ORDER BY c.item_order) FROM operating_ledger_code_items c JOIN operating_ledger_versions v ON v.target_type='code' AND v.target_id=c.code_id::text WHERE c.batch_id=b.id)) FROM operating_ledger_batches b WHERE ($1='' OR $1='batch') AND ($2='' OR b.id::text=$2) ORDER BY b.created_at,b.id LIMIT 10001`,
 	"sales":          `SELECT jsonb_build_object('id',s.id::text,'currency',s.currency,'final_total',s.final_total::text,'status',CASE WHEN s.final_total IS NULL THEN 'unrecorded' WHEN s.received_total-s.refunded_total>=s.final_total THEN 'settled' ELSE 'partial' END,'refunded_cash',s.refunded_total::text,'net_received',(s.received_total-s.refunded_total)::text,'overpayment',CASE WHEN s.final_total IS NOT NULL THEN GREATEST(s.received_total-s.refunded_total-s.final_total,0)::text END,'version',v.version::text,'received_total',s.received_total::text,'amendment_id',s.amendment_id::text,'items',(SELECT jsonb_agg(jsonb_build_object('code_id',code_id::text,'final_amount',final_amount::text,'basis_credit',basis_credit::text) ORDER BY code_id) FROM operating_ledger_effective_sale_items WHERE sale_id=s.id)) FROM operating_ledger_effective_sales s JOIN operating_ledger_versions v ON v.target_type='sale' AND v.target_id=s.id::text WHERE ($1='' OR $1='sale') AND ($2='' OR s.id::text=$2) ORDER BY s.created_at,s.id LIMIT 10001`,
 	"expenses":       `SELECT jsonb_build_object('id',e.id::text,'amount',amount::text,'currency',currency,'incurred_at',incurred_at,'category',category,'reason',reason,'reversal_of',reversal_of::text,'version',v.version::text) FROM operating_ledger_expenses e LEFT JOIN operating_ledger_versions v ON v.target_type='expense' AND v.target_id=e.id::text WHERE ($1='' OR $1='expense') AND ($2='' OR e.id::text=$2) ORDER BY e.created_at,e.id LIMIT 10001`,
-	"lots":           `SELECT jsonb_build_object('version',(SELECT version::text FROM operating_ledger_versions WHERE target_type='lot' AND target_id=lot_id::text),'lot_id',lot_id::text,'wallet_id',user_id::text,'source_event_id',source_event_id::text,'event_seq',event_seq::text,'source_kind',source_kind,'code_id',code_id::text,'available',available::text,'frozen',frozen::text,'consumed',consumed::text,'income_status',income_status,'unknown_reason','income_policy_not_final','allocation_policy_version','shadow_fifo_v1') FROM operating_ledger_lots WHERE ($1='' OR $1='wallet') AND ($2='' OR user_id::text=$2) ORDER BY user_id,event_seq,lot_id LIMIT 10001`,
+	"lots":           `SELECT jsonb_build_object('version',v.version::text,'lot_id',l.lot_id::text,'wallet_id',l.user_id::text,'source_event_id',l.source_event_id::text,'event_seq',l.event_seq::text,'source_kind',l.source_kind,'source',e.source,'code_id',l.code_id::text,'available',l.available::text,'frozen',l.frozen::text,'consumed',l.consumed::text,'income_status',CASE WHEN i.kind IN ('sale','gift','payment') THEN 'known' ELSE 'unknown' END,'income_origin',i.origin,'unknown_reason',CASE WHEN i.kind IS NULL OR i.kind='unknown' THEN 'source_evidence_or_policy_incomplete' END,'allocation_policy_version','shadow_fifo_v1') FROM operating_ledger_lots l JOIN operating_ledger_versions v ON v.target_type='lot' AND v.target_id=l.lot_id::text LEFT JOIN operating_ledger_events e ON e.event_id=l.source_event_id LEFT JOIN operating_ledger_resolved_income i ON i.lot_id=l.lot_id WHERE ($1='' OR $1='wallet') AND ($2='' OR l.user_id::text=$2) ORDER BY l.user_id,l.event_seq,l.lot_id LIMIT 10001`,
 	"pending":        `SELECT jsonb_build_object('wallet_id',w.user_id::text,'event_seq',event_seq::text,'processed_seq',processed_seq::text,'missing',CASE WHEN processed_seq<event_seq THEN 'events' ELSE 'historical_source' END,'action','review_shadow_and_supply_evidence','version',event_seq::text,'unattributed_event_count',(SELECT COUNT(*)::text FROM operating_ledger_events e WHERE e.user_id=w.user_id AND e.source->>'attribution'='unknown'),'available_difference',(SELECT available_difference::text FROM operating_ledger_reconciliation r WHERE r.user_id=w.user_id ORDER BY r.event_id DESC LIMIT 1),'frozen_difference',(SELECT frozen_difference::text FROM operating_ledger_reconciliation r WHERE r.user_id=w.user_id ORDER BY r.event_id DESC LIMIT 1),'overdraft',(SELECT overdraft::text FROM operating_ledger_reconciliation r WHERE r.user_id=w.user_id ORDER BY r.event_id DESC LIMIT 1)) FROM operating_ledger_wallets w WHERE ($1='' OR $1='wallet') AND ($2='' OR w.user_id::text=$2) ORDER BY user_id LIMIT 10001`,
 }

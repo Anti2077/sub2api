@@ -12,6 +12,7 @@ import (
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ledgercapture"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 )
@@ -477,6 +478,14 @@ func (s *RedeemService) redeem(ctx context.Context, userID int64, code string, r
 
 	// 将事务放入 context，使 repository 方法能够使用同一事务
 	txCtx := dbent.NewTxContext(ctx, tx)
+
+	// The trusted fulfillment order identity is checked against the exact code,
+	// recipient and frozen payment receipt by the same-transaction DB trigger.
+	if orderID := ledgercapture.PaymentOrder(ctx); orderID > 0 {
+		if err := ledgercapture.Set(txCtx, ledgercapture.New("payment", userID, fmt.Sprint(orderID))); err != nil {
+			return nil, fmt.Errorf("capture payment wallet source: %w", err)
+		}
+	}
 
 	// 【关键】先标记兑换码为已使用，确保并发安全
 	// 利用数据库乐观锁（WHERE status = 'unused'）保证原子性

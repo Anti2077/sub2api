@@ -110,6 +110,9 @@ func (s *Store) applyEvidence(ctx context.Context, tx *sql.Tx, op string, p Payl
 		if source == "opening_unknown" && p.Kind != "unknown" {
 			return business("target_id", "historical opening remains unknown")
 		}
+		if (source == "payment" || source == "payment_unverified") && p.Kind != "unknown" {
+			return business("kind", "payment sources require native payment evidence; cannot relabel as offline sale or gift")
+		}
 		var sale any
 		if p.Kind == "sale" {
 			if !code.Valid {

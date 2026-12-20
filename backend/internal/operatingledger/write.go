@@ -529,6 +529,14 @@ func (s *Store) apply(ctx context.Context, tx *sql.Tx, actor, op string, p Paylo
 				if e != nil {
 					return e
 				}
+				var paymentCode bool
+				e = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM payment_orders o JOIN redeem_codes c ON c.code=o.recharge_code WHERE c.id=$1)`, id).Scan(&paymentCode)
+				if e != nil {
+					return e
+				}
+				if paymentCode {
+					return business("code_ids", "payment fulfillment code cannot be sold as another offline receipt")
+				}
 				weights[i], e = decimal.NewFromString(v)
 				if e != nil || !weights[i].IsPositive() {
 					return invalid("code_ids", "positive balance codes required")

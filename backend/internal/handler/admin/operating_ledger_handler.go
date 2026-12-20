@@ -99,6 +99,7 @@ func operatingLedgerCapabilitiesForCaller(c *gin.Context, caps operatingledger.C
 		caps.Features[feature] = caps.Features[feature] && allowed(http.MethodPost, path)
 		writeAllowed = writeAllowed || caps.Features[feature]
 	}
+	caps.Features["payment_source_observations"] = caps.Features["payment_source_observations"] && allowed(http.MethodGet, "/payment-receipts")
 	caps.Features["operation_lookup"] = caps.Features["operation_lookup"] && allowed(http.MethodGet, "/operations/:key")
 	caps.ReadOnly = caps.ReadOnly || !writeAllowed
 	return caps
