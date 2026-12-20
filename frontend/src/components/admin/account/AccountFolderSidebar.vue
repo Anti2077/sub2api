@@ -37,6 +37,12 @@
         <label class="block text-sm text-gray-700 dark:text-gray-200">{{ t('admin.accounts.folders.name') }}<input v-model="name" required maxlength="80" class="input mt-2 w-full" /></label>
         <label class="block text-sm text-gray-700 dark:text-gray-200">{{ t('admin.accounts.folders.parent') }}<select :aria-label="t('admin.accounts.folders.parent')" v-model="parentID" class="input mt-2 w-full" :disabled="!!editing && children(editing.id).length > 0"><option :value="null">{{ t('admin.accounts.folders.root') }}</option><option v-for="root in roots.filter(f => f.id !== editing?.id)" :key="root.id" :value="root.id">{{ root.name }}</option></select></label>
         <SmartFolderRulesEditor v-model="rules" />
+        <p class="input-hint">{{ t('admin.accounts.folders.previewHint') }}</p>
+        <button type="button" class="btn btn-secondary btn-sm" :disabled="!hasRules || previewLoading" @click="previewRules">{{ t('admin.accounts.folders.preview') }}</button>
+        <div v-if="preview" aria-live="polite" class="text-sm text-gray-700 dark:text-gray-200">
+          <p>{{ t('admin.accounts.folders.previewCount', { count: preview.total }) }}</p>
+          <ul><li v-for="sample in preview.samples" :key="sample.id">{{ sample.name }} · {{ t('admin.accounts.folders.alsoMatches') }}: {{ sample.matching_folder_ids.map(folderName).join(', ') || '—' }}</li></ul>
+        </div>
         <p v-if="!hasRules" class="text-xs text-gray-500 dark:text-dark-300">{{ t('admin.accounts.folders.requireRule') }}</p>
         </fieldset>
         <p v-if="formError" class="text-sm text-red-600" role="alert">{{ formError }}</p>
@@ -65,7 +71,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AccountTagsInput from '@/components/account/AccountTagsInput.vue'
 import SmartFolderRulesEditor from './SmartFolderRulesEditor.vue'
@@ -73,7 +79,7 @@ import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
 import Icon from '@/components/icons/Icon.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
-import { accountFoldersAPI, type AccountFolder, type AccountFolderOverview, type AccountFolderRules } from '@/api/admin/accountFolders'
+import { accountFoldersAPI, type AccountFolder, type AccountFolderOverview, type AccountFolderPreview, type AccountFolderRules } from '@/api/admin/accountFolders'
 
 const props = defineProps<{ modelValue: string }>()
 const emit = defineEmits<{ select: [folder: string]; tagged: []; changed: [] }>()
@@ -83,7 +89,20 @@ const loading = ref(false), busy = ref(false), error = ref(''), formError = ref(
 const mobileOpen = ref(false), showEdit = ref(false), showDelete = ref(false), showTags = ref(false)
 const editing = ref<AccountFolder>(), name = ref(''), parentID = ref<number | null>(null)
 const rules = ref<AccountFolderRules>({})
-const hasRules = computed(() => !!(rules.value.platforms?.length || rules.value.tags?.length || rules.value.types?.length || rules.value.statuses?.length || rules.value.name?.trim() || rules.value.tag_state || rules.value.expiry || rules.value.schedulable !== undefined))
+const hasRules = computed(() => !!(rules.value.exclude_tags?.length || rules.value.runtime_states?.length || rules.value.platforms?.length || rules.value.tags?.length || rules.value.types?.length || rules.value.statuses?.length || rules.value.name?.trim() || rules.value.tag_state || rules.value.expiry || rules.value.schedulable !== undefined))
+const preview = ref<AccountFolderPreview | null>(null), previewLoading = ref(false)
+let previewGeneration = 0
+watch(rules, () => { preview.value = null; previewGeneration++ }, { deep: true, flush: 'sync' })
+const folderName = (id: number) => overview.value.folders.find(folder => folder.id === id)?.name || String(id)
+async function previewRules() {
+  const generation = ++previewGeneration
+  previewLoading.value = true; preview.value = null; formError.value = ''
+  try {
+    const result = await accountFoldersAPI.preview(JSON.parse(JSON.stringify(rules.value)))
+    if (generation === previewGeneration) preview.value = result
+  } catch { if (generation === previewGeneration) formError.value = t('common.error') }
+  finally { previewLoading.value = false }
+}
 const tags = ref<string[]>([]), tagIDs = ref<number[]>([]), tagOperation = ref<'add' | 'remove'>('add')
 const collapsed = ref(new Set<number>())
 try {
@@ -95,6 +114,8 @@ const children = (id: number) => overview.value.folders.filter(f => f.parent_id 
 function ruleSummary(folder: AccountFolder) {
   const r = folder.rules || {}
   const parts = [folder.name, ...(r.platforms || []).map(value => CONCRETE_PLATFORM_OPTIONS.find(p => p.value === value)?.label || value), ...(r.tags || []).map(tag => `#${tag}`)]
+  if (r.exclude_tags?.length) parts.push(`${t('admin.accounts.folders.excludeTags')}: ${r.exclude_tags.join(', ')}`)
+  if (r.runtime_states?.length) parts.push(r.runtime_states.map(value => t(`admin.accounts.folders.runtime.${value}`)).join(', '))
   if (r.name) parts.push(`${t('admin.accounts.folders.nameContains')}: ${r.name}`)
   return parts.join(' · ')
 }

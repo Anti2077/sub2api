@@ -1566,3 +1566,22 @@ describe('CreateAccountModal OpenAI ignore default service_tier downgrade', () =
     )
   })
 })
+
+it('applies relay defaults in the create payload and preserves an explicit pool opt-out', async () => {
+  const wrapper = mountModal()
+  await selectButtonByText(wrapper, 'OpenAI'); await selectButtonByText(wrapper, 'API Key')
+  await wrapper.get('form#create-account-form input[type="text"]').setValue('Relay account')
+  await wrapper.get('input[type="password"]').setValue('test-key')
+  const base = wrapper.findAll('input').find(input => input.attributes('placeholder')?.includes('https://api.openai.com'))!
+  expect(base).toBeDefined(); await base.setValue('https://relay.example/v1'); await flushPromises()
+  await wrapper.get('[data-testid="pool-mode-toggle"]').trigger('click')
+  await base.setValue('https://another-relay.example/v1'); await flushPromises()
+  await wrapper.get('#create-account-form').trigger('submit.prevent'); await flushPromises()
+  const payload = createAccountMock.mock.calls.at(-1)![0]
+  expect(payload.credentials.pool_mode).toBe(false)
+  expect(payload.credentials.custom_error_codes_enabled).toBe(true)
+  expect(payload.credentials.custom_error_codes).toContain(403)
+  expect(payload.upstream_billing_probe_enabled).toBe(true)
+  expect(payload.upstream_billing_rate_sync_enabled).toBe(true)
+  expect(payload.upstream_billing_group_sync_enabled).toBe(false)
+})

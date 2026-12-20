@@ -26,6 +26,8 @@ const folders = ref<AccountFolder[]>([
 ])
 function matches(account: typeof accounts.value[number], rules: AccountFolderRules) {
   const tags = accountTags(account.extra)
+  if (rules.runtime_states?.length) return false // Synthetic fixtures have no active runtime windows.
+  if (rules.exclude_tags?.some(tag => tags.includes(tag))) return false
   return (!rules.platforms?.length || rules.platforms.includes(account.platform)) &&
     (!rules.types?.length || rules.types.includes(account.type)) &&
     (!rules.statuses?.length || rules.statuses.includes(account.status)) &&
@@ -43,7 +45,10 @@ apiClient.defaults.adapter = async config => {
   const url = config.url || ''
   requests.value.push(`${config.method?.toUpperCase()} ${url}`)
   let data: unknown = {}
-  if (url === '/admin/accounts/folders') {
+  if (url === '/admin/accounts/folders/preview') {
+    const matched = accounts.value.filter(account => matches(account, body.rules))
+    data = { total: matched.length, samples: matched.slice(0, 10).map(account => ({ id: account.id, name: account.name, matching_folder_ids: folders.value.filter(folder => matches(account, folder.rules)).map(folder => folder.id) })) }
+  } else if (url === '/admin/accounts/folders') {
     if (config.method === 'post') {
       const folder = { ...body, id: body.id || Math.max(0, ...folders.value.map(folder => folder.id)) + 1, account_count: 0, error_count: 0 }
       folders.value = [...folders.value.filter(value => value.id !== folder.id), folder]

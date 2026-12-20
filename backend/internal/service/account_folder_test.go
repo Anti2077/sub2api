@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"testing"
 
@@ -43,4 +44,26 @@ func TestAccountFolderFilteredBulkEditKeepsScope(t *testing.T) {
 	require.Equal(t, []int64{10, 20}, ids)
 	require.True(t, repo.hasScope)
 	require.Equal(t, int64(9), repo.scope)
+}
+
+func TestSmartFolderExclusionsAndRuntimeValidation(t *testing.T) {
+	for _, rule := range []*AccountFolderRules{
+		{ExcludeTags: []string{" images ", "images"}}, {RuntimeStates: []string{"cooling"}},
+		{Tags: []string{"text", "images"}, TagMatch: "any", ExcludeTags: []string{"images"}},
+	} {
+		require.NoError(t, rule.Validate())
+	}
+	for _, rule := range []*AccountFolderRules{
+		{Tags: []string{"images"}, ExcludeTags: []string{"images"}},
+		{RuntimeStates: []string{"available"}}, {RuntimeStates: []string{""}},
+	} {
+		require.Error(t, rule.Validate())
+	}
+}
+
+func TestSmartFolderPreviewRejectsRestrictedPrincipal(t *testing.T) {
+	ctx := adminaccess.WithPrincipal(context.Background(), &adminaccess.Principal{Policy: adminaccess.Policy{}})
+	result, err := NewAccountFolderService(nil).Preview(ctx, &AccountFolderRules{Name: "test"})
+	require.Error(t, err)
+	require.Nil(t, result)
 }

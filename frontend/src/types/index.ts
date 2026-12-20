@@ -1644,6 +1644,8 @@ export interface OpenAIResponsesState {
 }
 
 export interface CreateAccountRequest {
+  account_template?: 'auto' | 'relay' | 'direct'
+  upstream_billing_rate_sync_enabled?: boolean
   name: string
   notes?: string | null
   platform: AccountPlatform

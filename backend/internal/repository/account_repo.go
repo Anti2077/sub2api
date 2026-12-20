@@ -1037,7 +1037,7 @@ func (r *accountRepository) accountListFilteredQuery(ctx context.Context, platfo
 			folders := entsql.Table("account_folders").As("smart_folder")
 			match := entsql.P(func(b *entsql.Builder) {
 				b.WriteString("account_matches_smart_folder(")
-				for i, field := range []string{"platform", "type", "status", "name", "extra", "schedulable", "expires_at"} {
+				for i, field := range []string{"platform", "type", "status", "name", "extra", "schedulable", "expires_at", "auto_pause_on_expired", "rate_limit_reset_at", "overload_until", "temp_unschedulable_until"} {
 					if i > 0 {
 						b.WriteString(",")
 					}

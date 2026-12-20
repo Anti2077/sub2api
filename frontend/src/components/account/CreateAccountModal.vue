@@ -71,6 +71,19 @@
         </p>
       </div>
       <AccountTagsInput v-model="selectedTags" />
+      <div v-if="form.type === 'apikey' || (form.platform === 'antigravity' && antigravityAccountType === 'upstream')" class="space-y-3 rounded-lg border border-gray-200 p-3 dark:border-dark-600" data-testid="relay-template">
+        <label class="block"><span class="input-label">{{ t('admin.accounts.relayTemplate.title') }}</span>
+          <select v-model="connectionTemplate" class="input" :aria-label="t('admin.accounts.relayTemplate.title')">
+            <option value="auto">{{ t('admin.accounts.relayTemplate.auto') }}</option><option value="relay">{{ t('admin.accounts.relayTemplate.relay') }}</option><option value="direct">{{ t('admin.accounts.relayTemplate.direct') }}</option>
+          </select>
+        </label>
+        <p class="input-hint">{{ t('admin.accounts.relayTemplate.hint') }}</p>
+        <label class="block"><span class="input-label">{{ t('admin.accounts.relayTemplate.provider') }}</span><input v-model="templateProvider" maxlength="60" class="input" /></label>
+        <label class="block"><span class="input-label">{{ t('admin.accounts.relayTemplate.usage') }}</span><input v-model="templateUsage" maxlength="60" class="input" /></label>
+        <label class="flex items-center gap-2"><input v-model="poolModeEnabled" type="checkbox" @change="relayTouched.pool = true" />{{ t('admin.accounts.poolMode') }}</label>
+        <label class="flex items-center gap-2"><input v-model="customErrorCodesEnabled" type="checkbox" @change="relayTouched.codes = true" />{{ t('admin.accounts.customErrorCodes') }}</label>
+        <label class="flex items-center gap-2"><input v-model="upstreamRateSyncEnabled" type="checkbox" @change="relayTouched.rate = true" />{{ t('admin.accounts.relayTemplate.rateSync') }}</label>
+      </div>
       <div>
         <label class="input-label">{{ t('admin.accounts.notes') }}</label>
         <textarea
@@ -1358,6 +1371,7 @@
           </div>
           <Toggle
             v-model="upstreamBillingAutoProbeEnabled"
+            @update:model-value="relayTouched.probe = true"
             data-testid="upstream-billing-auto-probe-antigravity"
             :aria-label="t('admin.accounts.upstreamBilling.autoProbe')"
           />
@@ -1724,6 +1738,7 @@
           </div>
           <Toggle
             v-model="upstreamBillingAutoProbeEnabled"
+            @update:model-value="relayTouched.probe = true"
             data-testid="upstream-billing-auto-probe"
             :aria-label="t('admin.accounts.upstreamBilling.autoProbe')"
           />
@@ -1942,7 +1957,8 @@
             </div>
             <button
               type="button"
-              @click="poolModeEnabled = !poolModeEnabled"
+              data-testid="pool-mode-toggle"
+              @click="relayTouched.pool = true; poolModeEnabled = !poolModeEnabled"
               :class="[
                 'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
                 poolModeEnabled ? 'bg-primary-600' : 'bg-gray-200 dark:bg-dark-600'
@@ -2048,7 +2064,7 @@
             </div>
             <button
               type="button"
-              @click="customErrorCodesEnabled = !customErrorCodesEnabled"
+              @click="relayTouched.codes = true; customErrorCodesEnabled = !customErrorCodesEnabled"
               :class="[
                 'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
                 customErrorCodesEnabled ? 'bg-primary-600' : 'bg-gray-200 dark:bg-dark-600'
@@ -2391,7 +2407,8 @@
             </div>
             <button
               type="button"
-              @click="poolModeEnabled = !poolModeEnabled"
+              data-testid="pool-mode-toggle"
+              @click="relayTouched.pool = true; poolModeEnabled = !poolModeEnabled"
               :class="[
                 'relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2',
                 poolModeEnabled ? 'bg-primary-600' : 'bg-gray-200 dark:bg-dark-600'
@@ -4379,6 +4396,7 @@
 </template>
 
 <script setup lang="ts">
+import { isRelayEndpoint, connectionTemplateTags } from '@/utils/relayAccountTemplate'
 import AccountTagsInput from '@/components/account/AccountTagsInput.vue'
 import { withAccountTags } from '@/utils/accountTags'
 import { ref, reactive, computed, watch } from 'vue'
@@ -4533,7 +4551,8 @@ const selectedTags = ref<string[]>([])
 const upstreamRequestIdHeader = ref('')
 const withUpstreamRequestIdHeader = <T extends Record<string, unknown> | undefined>(extra: T): T | Record<string, unknown> => {
   const name = upstreamRequestIdHeader.value.trim()
-  const tagged = selectedTags.value.length ? withAccountTags(extra, selectedTags.value) : extra
+  const combinedTags = [...new Set([...selectedTags.value, ...((form.type === 'apikey' || (form.platform === 'antigravity' && antigravityAccountType.value === 'upstream')) ? connectionTemplateTags(templateProvider.value, templateUsage.value) : [])])]
+  const tagged = combinedTags.length ? withAccountTags(extra, combinedTags) : extra
   if (!name) return tagged
   return { ...(tagged || {}), upstream_request_id_header: name }
 }
@@ -4679,6 +4698,10 @@ const accountCategory = ref<'oauth-based' | 'apikey' | 'bedrock' | 'service_acco
 const addMethod = ref<AddMethod>('oauth') // For oauth-based: 'oauth' or 'setup-token'
 const apiKeyBaseUrl = ref('https://api.anthropic.com')
 const apiKeyValue = ref('')
+const connectionTemplate = ref<'auto' | 'relay' | 'direct'>('auto')
+const templateProvider = ref(''), templateUsage = ref('')
+const upstreamRateSyncEnabled = ref(false)
+const relayTouched = reactive({ pool: false, codes: false, probe: false, rate: false })
 const upstreamGroupSyncEnabled = ref(false)
 function setUpstreamGroupSync(enabled: boolean) {
   upstreamGroupSyncEnabled.value = enabled
@@ -4686,7 +4709,7 @@ function setUpstreamGroupSync(enabled: boolean) {
 }
 const upstreamBillingAutoProbeEnabled = ref(true)
 watch(upstreamBillingAutoProbeEnabled, (enabled) => {
-  if (!enabled) upstreamGroupSyncEnabled.value = false
+  if (!enabled) { upstreamGroupSyncEnabled.value = false; upstreamRateSyncEnabled.value = false }
 })
 
 // ── 国产供应商（Kimi / Zhipu / DeepSeek）账号类型、API 协议与端点 ──
@@ -5427,6 +5450,15 @@ const isOAuthFlow = computed(() => {
   return accountCategory.value === 'oauth-based'
 })
 
+watch(() => [form.platform, form.type, previewBaseUrl.value, upstreamBaseUrl.value, antigravityAccountType.value, connectionTemplate.value], () => {
+  const relay = connectionTemplate.value !== 'direct' && isRelayEndpoint(form.platform, form.platform === 'antigravity' && antigravityAccountType.value === 'upstream' ? 'apikey' : form.type, form.platform === 'antigravity' ? upstreamBaseUrl.value : previewBaseUrl.value)
+  if (!relayTouched.pool) poolModeEnabled.value = relay
+  if (!relayTouched.codes) { customErrorCodesEnabled.value = relay; selectedErrorCodes.value = relay ? [403] : [] }
+  if (!relayTouched.rate) upstreamRateSyncEnabled.value = relay
+  // Preserve the existing probe default for official endpoints, but relay opt-in is explicit.
+  if (relay && !relayTouched.probe) upstreamBillingAutoProbeEnabled.value = true
+})
+
 const isGrokSSOInputMethod = computed(() => form.platform === 'grok' && oauthFlowRef.value?.inputMethod === 'sso_cookie')
 
 const isManualInputMethod = computed(() => {
@@ -5738,6 +5770,7 @@ const addAntigravityPresetMapping = (from: string, to: string) => {
 
 // Error code toggle helper
 const toggleErrorCode = (code: number) => {
+  relayTouched.codes = true
   const index = selectedErrorCodes.value.indexOf(code)
   if (index === -1) {
     // Adding code - check for 429/529 warning
@@ -5758,6 +5791,7 @@ const toggleErrorCode = (code: number) => {
 
 // Add custom error code from input
 const addCustomErrorCode = () => {
+  relayTouched.codes = true
   const code = customErrorCodeInput.value
   if (code === null || code < 100 || code > 599) {
     appStore.showError(t('admin.accounts.invalidErrorCode'))
@@ -5783,6 +5817,7 @@ const addCustomErrorCode = () => {
 
 // Remove error code
 const removeErrorCode = (code: number) => {
+  relayTouched.codes = true
   const index = selectedErrorCodes.value.indexOf(code)
   if (index !== -1) {
     selectedErrorCodes.value.splice(index, 1)
@@ -6055,6 +6090,10 @@ const resetForm = () => {
   fetchAntigravityDefaultMappings().then(mappings => {
     antigravityModelMappings.value = [...mappings]
   })
+  connectionTemplate.value = 'auto'
+  templateProvider.value = ''; templateUsage.value = ''
+  upstreamRateSyncEnabled.value = false
+  Object.assign(relayTouched, { pool: false, codes: false, probe: false, rate: false })
   poolModeEnabled.value = false
   poolModeRetryCount.value = DEFAULT_POOL_MODE_RETRY_COUNT
   poolModeRetryStatusCodesInput.value = ''
@@ -6635,6 +6674,10 @@ const handleSubmit = async () => {
     }
   }
 
+  // Send explicit settings so defaults never overwrite an unchecked switch.
+  credentials.pool_mode = poolModeEnabled.value
+  credentials.custom_error_codes_enabled = customErrorCodesEnabled.value
+  credentials.custom_error_codes = [...selectedErrorCodes.value]
   // Add pool mode if enabled
   if (poolModeEnabled.value) {
     credentials.pool_mode = true
@@ -6681,6 +6724,8 @@ const handleSubmit = async () => {
     ...form,
     group_ids: form.group_ids,
     extra: withUpstreamRequestIdHeader(extra),
+    account_template: connectionTemplate.value,
+    upstream_billing_rate_sync_enabled: upstreamRateSyncEnabled.value,
     upstream_billing_probe_enabled: upstreamBillingAutoProbeEnabled.value,
     upstream_billing_group_sync_enabled: upstreamGroupSyncEnabled.value,
     auto_pause_on_expired: autoPauseOnExpired.value
@@ -6797,6 +6842,11 @@ const createAccountAndFinish = async (
       delete credentials.model_mapping
     }
   }
+  if (type === 'apikey') {
+    credentials.pool_mode = poolModeEnabled.value
+    credentials.custom_error_codes_enabled = customErrorCodesEnabled.value
+    credentials.custom_error_codes = [...selectedErrorCodes.value]
+  }
   await doCreateAccount({
     name: form.name,
     notes: form.notes,
@@ -6813,6 +6863,8 @@ const createAccountAndFinish = async (
     expires_at: form.expires_at,
     // 上游倍率探测对全部 API-key 平台开放（antigravity upstream 走本 helper）；
     // 非 apikey 类型（bedrock/oauth）不传，后端不动作。
+    account_template: type === 'apikey' ? connectionTemplate.value : undefined,
+    upstream_billing_rate_sync_enabled: type === 'apikey' ? upstreamRateSyncEnabled.value : undefined,
     upstream_billing_probe_enabled: type === 'apikey' ? upstreamBillingAutoProbeEnabled.value : undefined,
     upstream_billing_group_sync_enabled: type === 'apikey' ? upstreamGroupSyncEnabled.value : undefined,
     auto_pause_on_expired: autoPauseOnExpired.value

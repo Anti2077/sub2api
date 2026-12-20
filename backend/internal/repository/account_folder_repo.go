@@ -22,10 +22,10 @@ func (r *accountFolderRepository) Overview(ctx context.Context) (*service.Accoun
 	rows, err := r.db.QueryContext(ctx, `SELECT f.id,f.name,f.parent_id,f.rules,
         (SELECT COUNT(*) FROM accounts a WHERE a.deleted_at IS NULL AND EXISTS (
             SELECT 1 FROM account_folders scope WHERE (scope.id=f.id OR scope.parent_id=f.id)
-            AND account_matches_smart_folder(a.platform,a.type,a.status,a.name,a.extra,a.schedulable,a.expires_at,scope.rules))),
+            AND account_matches_smart_folder(a.platform,a.type,a.status,a.name,a.extra,a.schedulable,a.expires_at,a.auto_pause_on_expired,a.rate_limit_reset_at,a.overload_until,a.temp_unschedulable_until,scope.rules))),
         (SELECT COUNT(*) FROM accounts a WHERE a.deleted_at IS NULL AND a.status='error' AND EXISTS (
             SELECT 1 FROM account_folders scope WHERE (scope.id=f.id OR scope.parent_id=f.id)
-            AND account_matches_smart_folder(a.platform,a.type,a.status,a.name,a.extra,a.schedulable,a.expires_at,scope.rules)))
+            AND account_matches_smart_folder(a.platform,a.type,a.status,a.name,a.extra,a.schedulable,a.expires_at,a.auto_pause_on_expired,a.rate_limit_reset_at,a.overload_until,a.temp_unschedulable_until,scope.rules)))
         FROM account_folders f ORDER BY LOWER(f.name),f.id`)
 	if err != nil {
 		return nil, err
@@ -45,7 +45,7 @@ func (r *accountFolderRepository) Overview(ctx context.Context) (*service.Accoun
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
-	err = r.db.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(*) FILTER (WHERE NOT EXISTS(SELECT 1 FROM account_folders f WHERE account_matches_smart_folder(a.platform,a.type,a.status,a.name,a.extra,a.schedulable,a.expires_at,f.rules))) FROM accounts a WHERE a.deleted_at IS NULL`).Scan(&result.Total, &result.Unfiled)
+	err = r.db.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(*) FILTER (WHERE NOT EXISTS(SELECT 1 FROM account_folders f WHERE account_matches_smart_folder(a.platform,a.type,a.status,a.name,a.extra,a.schedulable,a.expires_at,a.auto_pause_on_expired,a.rate_limit_reset_at,a.overload_until,a.temp_unschedulable_until,f.rules))) FROM accounts a WHERE a.deleted_at IS NULL`).Scan(&result.Total, &result.Unfiled)
 	return result, err
 }
 
@@ -187,4 +187,34 @@ func (r *accountFolderRepository) UpdateTags(ctx context.Context, ids []int64, t
 		return 0, infraerrors.BadRequest("INVALID_ACCOUNT_TAGS", "An account supports at most 32 tags")
 	}
 	return count, tx.Commit()
+}
+
+func (r *accountFolderRepository) Preview(ctx context.Context, rules *service.AccountFolderRules) (*service.AccountFolderPreview, error) {
+	payload, err := json.Marshal(rules)
+	if err != nil {
+		return nil, err
+	}
+	result := &service.AccountFolderPreview{Samples: []service.AccountFolderPreviewSample{}}
+	rows, err := r.db.QueryContext(ctx, `SELECT a.id,a.name,COUNT(*) OVER(),
+  COALESCE((SELECT jsonb_agg(f.id ORDER BY f.id) FROM account_folders f WHERE
+   account_matches_smart_folder(a.platform,a.type,a.status,a.name,a.extra,a.schedulable,a.expires_at,a.auto_pause_on_expired,a.rate_limit_reset_at,a.overload_until,a.temp_unschedulable_until,f.rules)), '[]'::jsonb)
+  FROM accounts a WHERE a.deleted_at IS NULL AND
+   account_matches_smart_folder(a.platform,a.type,a.status,a.name,a.extra,a.schedulable,a.expires_at,a.auto_pause_on_expired,a.rate_limit_reset_at,a.overload_until,a.temp_unschedulable_until,$1::jsonb)
+  ORDER BY a.id LIMIT 10`, string(payload))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var sample service.AccountFolderPreviewSample
+		var ids []byte
+		if err := rows.Scan(&sample.ID, &sample.Name, &result.Total, &ids); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(ids, &sample.MatchingFolderIDs); err != nil {
+			return nil, err
+		}
+		result.Samples = append(result.Samples, sample)
+	}
+	return result, rows.Err()
 }

@@ -421,6 +421,8 @@ type CreateAccountInput struct {
 	GroupIDs           []int64
 	ExpiresAt          *int64
 	AutoPauseOnExpired *bool
+	AccountTemplate    string
+	RateSyncEnabled    *bool
 	ProbeEnabled       *bool
 	GroupSyncEnabled   *bool
 	// SkipDefaultGroupBind prevents auto-binding to platform default group when GroupIDs is empty.

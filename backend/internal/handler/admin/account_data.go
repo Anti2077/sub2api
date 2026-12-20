@@ -58,6 +58,10 @@ type DataProxy struct {
 // 影子的独立调度配置(priority/并发/分组/status 管理员可单独调)亦不在本备份范围,属已知局限
 // (外审第6轮裁决:保持排除 + 前端警告,而非升级格式做完整往返)。
 type DataAccount struct {
+	AccountTemplate string `json:"account_template,omitempty"`
+	ProbeEnabled    *bool  `json:"upstream_billing_probe_enabled,omitempty"`
+	RateSyncEnabled *bool  `json:"upstream_billing_rate_sync_enabled,omitempty"`
+
 	Name               string         `json:"name"`
 	Notes              *string        `json:"notes,omitempty"`
 	Platform           string         `json:"platform"`
@@ -203,7 +207,13 @@ func (h *AccountHandler) ExportData(c *gin.Context) {
 			expiresAt = &v
 		}
 		groupIDs := append([]int64(nil), acc.GroupIDs...)
+		probeEnabled, rateSyncEnabled := false, false
+		if acc.Extra != nil {
+			probeEnabled, _ = acc.Extra[service.UpstreamBillingProbeEnabledExtraKey].(bool)
+			rateSyncEnabled, _ = acc.Extra[service.UpstreamBillingRateSyncEnabledExtraKey].(bool)
+		}
 		dataAccounts = append(dataAccounts, DataAccount{
+			ProbeEnabled: &probeEnabled, RateSyncEnabled: &rateSyncEnabled,
 			Name:               acc.Name,
 			Notes:              acc.Notes,
 			Platform:           acc.Platform,
@@ -442,7 +452,15 @@ func (h *AccountHandler) importData(ctx context.Context, req DataImportRequest) 
 		if item.GroupIDs != nil {
 			groupIDs = append(groupIDs, (*item.GroupIDs)...)
 		}
+		// Legacy exports stored settings in extra. Preserve explicit false too.
+		if item.ProbeEnabled == nil {
+			item.ProbeEnabled = dataAccountBool(item.Extra, service.UpstreamBillingProbeEnabledExtraKey)
+		}
+		if item.RateSyncEnabled == nil {
+			item.RateSyncEnabled = dataAccountBool(item.Extra, service.UpstreamBillingRateSyncEnabledExtraKey)
+		}
 		accountInput := &service.CreateAccountInput{
+			AccountTemplate: item.AccountTemplate, ProbeEnabled: item.ProbeEnabled, RateSyncEnabled: item.RateSyncEnabled,
 			Name:                 item.Name,
 			Notes:                item.Notes,
 			Platform:             item.Platform,
@@ -803,4 +821,11 @@ func normalizeProxyStatus(status string) string {
 	default:
 		return normalized
 	}
+}
+
+func dataAccountBool(extra map[string]any, key string) *bool {
+	if value, ok := extra[key].(bool); ok {
+		return &value
+	}
+	return nil
 }

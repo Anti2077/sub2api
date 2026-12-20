@@ -1,7 +1,21 @@
 export default {
     accounts: {
       resetColumns: '恢复默认',
+      relayTemplate: {"title": "账户连接模板", "auto": "自动识别自定义中转地址", "relay": "中转 API Key", "direct": "直连／自行配置", "hint": "中转默认开启池模式、自定义错误码 403、倍率探测与账户成本倍率同步；显式修改优先。官方地址和 OAuth 不套用。倍率默认每 240 分钟探测；现有全局周期优先，不改客户售价。复制后仍暂停调度。", "provider": "供应商标签", "usage": "用途标签", "rateSync": "同步上游账户成本倍率"},
       folders: {
+"excludeTags": "排除标签（任一命中即排除）",
+  "runtimeStates": "运行状态（实时窗口）",
+  "runtimeHint": "启用调度只是配置开关。运行状态按当前时间计算，不写入标签；未命中阻断条件仍不保证实际可用，模型、分组、额度、利润门和其他候选仍会影响调度。",
+  "runtime": {
+    "cooling": "临时冷却中",
+    "rate_limited": "限流窗口中",
+    "overloaded": "过载窗口中",
+    "expired": "到期且自动暂停"
+  },
+  "preview": "预览当前规则",
+  "previewCount": "当前规则匹配 {count} 个账户（最多显示 10 个）",
+  "alsoMatches": "同时命中的已存规则",
+  "previewHint": "不同条件取交集，同一条件多值取并集；包含标签按全部/任一，排除标签任一命中即排除。预览只检查当前规则；父文件夹列表是自身与直接子文件夹的并集，子规则不继承父规则。文件夹可能交叉命中，计数不能相加。",
         title: "智能文件夹",
         create: "新建智能文件夹",
         createChild: "新建子文件夹",

@@ -301,6 +301,8 @@ func (s *adminServiceImpl) DuplicateAccount(ctx context.Context, id int64, actor
 		proxyID = source.ProxyFallbackOriginID
 	}
 	input := &CreateAccountInput{
+		ProbeEnabled:          accountSettingBool(source.Extra, UpstreamBillingProbeEnabledExtraKey),
+		RateSyncEnabled:       accountSettingBool(source.Extra, UpstreamBillingRateSyncEnabledExtraKey),
 		Name:                  duplicateAccountName(source.Name),
 		Notes:                 cloneAccountValuePointer(source.Notes),
 		Platform:              source.Platform,
@@ -491,6 +493,14 @@ func normalizeOpenAIIgnoreDefaultServiceTierDowngradeExtra(platform, accountType
 // Grok media eligibility helpers live in account_grok_media_eligibility.go.
 
 func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]any) (*Account, error) {
+	copyInput := *input
+	input = &copyInput
+	if accountExtra == nil {
+		accountExtra = make(map[string]any)
+	}
+	if err := applyRelayCreateDefaults(input, accountExtra); err != nil {
+		return nil, err
+	}
 	if err := NormalizeAccountTagsExtra(accountExtra); err != nil {
 		return nil, err
 	}
@@ -515,6 +525,12 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 	delete(accountExtra, OllamaCloudUsageSnapshotExtraKey)
 	delete(accountExtra, OpenCodeGoUsageAutoRefreshExtraKey)
 	delete(accountExtra, OpenCodeGoUsageSnapshotExtraKey)
+	if input.ProbeEnabled != nil {
+		accountExtra[UpstreamBillingProbeEnabledExtraKey] = *input.ProbeEnabled
+	}
+	if input.RateSyncEnabled != nil {
+		accountExtra[UpstreamBillingRateSyncEnabledExtraKey] = *input.RateSyncEnabled
+	}
 	accountExtra = prepareCodexFingerprintExtraForCreate(input.Platform, input.Type, accountExtra)
 	account := &Account{
 		Name:        input.Name,
@@ -528,6 +544,13 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		Priority:    input.Priority,
 		Status:      StatusActive,
 		Schedulable: true,
+	}
+	rateSync := input.RateSyncEnabled != nil && *input.RateSyncEnabled
+	if rateSync && (input.ProbeEnabled == nil || !*input.ProbeEnabled) {
+		return nil, infraerrors.BadRequest("RATE_SYNC_REQUIRES_PROBE", "Account cost-rate sync requires billing probes")
+	}
+	if rateSync {
+		account.Extra[UpstreamBillingRateSyncEnabledExtraKey] = true
 	}
 	groupSync := input.GroupSyncEnabled != nil && *input.GroupSyncEnabled
 	if groupSync && input.ProbeEnabled != nil && !*input.ProbeEnabled {

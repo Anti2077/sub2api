@@ -766,7 +766,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 			return nil, &UpstreamFailoverError{
 				StatusCode:             resp.StatusCode,
 				ResponseBody:           respBody,
-				RetryableOnSameAccount: (account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode)) || IdentityTargetRetryable(ctx, resp.StatusCode),
+				RetryableOnSameAccount: (poolModeRetryableResponse(account, resp.StatusCode, respBody)) || IdentityTargetRetryable(ctx, resp.StatusCode),
 			}
 		}
 		return s.handleRetryExhaustedError(ctx, resp, c, account, reqModel)
@@ -802,7 +802,7 @@ func (s *GatewayService) Forward(ctx context.Context, c *gin.Context, account *A
 		return nil, &UpstreamFailoverError{
 			StatusCode:             resp.StatusCode,
 			ResponseBody:           respBody,
-			RetryableOnSameAccount: (account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode)) || IdentityTargetRetryable(ctx, resp.StatusCode),
+			RetryableOnSameAccount: (poolModeRetryableResponse(account, resp.StatusCode, respBody)) || IdentityTargetRetryable(ctx, resp.StatusCode),
 		}
 	}
 	if resp.StatusCode >= 400 {

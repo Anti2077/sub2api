@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 )
 
@@ -81,15 +82,17 @@ func (s *AccountFolderService) UpdateTags(ctx context.Context, ids []int64, tags
 // Different fields are combined with AND; values within a field use OR.
 // TagMatch is the explicit exception: all or any of the selected labels.
 type AccountFolderRules struct {
-	Platforms   []string `json:"platforms,omitempty"`
-	Tags        []string `json:"tags,omitempty"`
-	TagMatch    string   `json:"tag_match,omitempty"`
-	TagState    string   `json:"tag_state,omitempty"`
-	Name        string   `json:"name,omitempty"`
-	Types       []string `json:"types,omitempty"`
-	Statuses    []string `json:"statuses,omitempty"`
-	Schedulable *bool    `json:"schedulable,omitempty"`
-	Expiry      string   `json:"expiry,omitempty"`
+	Platforms     []string `json:"platforms,omitempty"`
+	Tags          []string `json:"tags,omitempty"`
+	ExcludeTags   []string `json:"exclude_tags,omitempty"`
+	RuntimeStates []string `json:"runtime_states,omitempty"`
+	TagMatch      string   `json:"tag_match,omitempty"`
+	TagState      string   `json:"tag_state,omitempty"`
+	Name          string   `json:"name,omitempty"`
+	Types         []string `json:"types,omitempty"`
+	Statuses      []string `json:"statuses,omitempty"`
+	Schedulable   *bool    `json:"schedulable,omitempty"`
+	Expiry        string   `json:"expiry,omitempty"`
 }
 
 func (r *AccountFolderRules) Validate() error {
@@ -136,10 +139,38 @@ func (r *AccountFolderRules) Validate() error {
 		return err
 	}
 	r.Tags = tags
+	excluded, err := NormalizeAccountTags(r.ExcludeTags)
+	if err != nil {
+		return err
+	}
+	r.ExcludeTags = excluded
+	for _, state := range r.RuntimeStates {
+		switch state {
+		case "cooling", "rate_limited", "overloaded", "expired":
+		default:
+			return invalid()
+		}
+	}
+	if len(r.RuntimeStates) > 4 {
+		return invalid()
+	}
+	matchedExclusions := 0
+	for _, tag := range tags {
+		for _, excludedTag := range excluded {
+			if tag == excludedTag {
+				matchedExclusions++
+				break
+			}
+		}
+	}
+	if matchedExclusions > 0 && (r.TagMatch != "any" || matchedExclusions == len(tags)) {
+		return invalid()
+	}
+
 	if r.TagState == "untagged" && len(tags) > 0 {
 		return invalid()
 	}
-	if len(r.Platforms)+len(r.Tags)+len(r.Types)+len(r.Statuses) == 0 && r.Name == "" && r.TagState == "" && r.Schedulable == nil && r.Expiry == "" {
+	if len(r.Platforms)+len(r.Tags)+len(r.ExcludeTags)+len(r.RuntimeStates)+len(r.Types)+len(r.Statuses) == 0 && r.Name == "" && r.TagState == "" && r.Schedulable == nil && r.Expiry == "" {
 		return invalid()
 	}
 	return nil
@@ -168,4 +199,31 @@ func WithAccountFolderFilter(ctx context.Context, value string) (context.Context
 func AccountFolderFilterFromContext(ctx context.Context) (int64, bool) {
 	id, ok := ctx.Value(accountFolderFilterKey{}).(int64)
 	return id, ok
+}
+
+// Preview is an admin-only read; it never returns credentials or changes folders.
+type AccountFolderPreviewSample struct {
+	ID                int64   `json:"id"`
+	Name              string  `json:"name"`
+	MatchingFolderIDs []int64 `json:"matching_folder_ids"`
+}
+type AccountFolderPreview struct {
+	Total   int64                        `json:"total"`
+	Samples []AccountFolderPreviewSample `json:"samples"`
+}
+
+func (s *AccountFolderService) Preview(ctx context.Context, rules *AccountFolderRules) (*AccountFolderPreview, error) {
+	if adminaccess.RestrictedFromContext(ctx) != nil {
+		return nil, infraerrors.Forbidden("FOLDER_PREVIEW_FORBIDDEN", "Folder preview requires full administrative access")
+	}
+	if err := rules.Validate(); err != nil {
+		return nil, err
+	}
+	repo, ok := s.repo.(interface {
+		Preview(context.Context, *AccountFolderRules) (*AccountFolderPreview, error)
+	})
+	if !ok {
+		return nil, infraerrors.BadRequest("FOLDER_PREVIEW_UNAVAILABLE", "Folder preview unavailable")
+	}
+	return repo.Preview(ctx, rules)
 }
