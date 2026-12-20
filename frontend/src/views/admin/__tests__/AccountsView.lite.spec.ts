@@ -207,7 +207,7 @@ describe('admin AccountsView lite account list', () => {
     const refresh = vi.spyOn(accountApi, 'refreshOpenAIQuota').mockRejectedValue({
       status: 401, reason: 'OPENAI_QUOTA_UPSTREAM_ERROR', message, metadata: { account_error_id: '42' }
     })
-    const wrapper = mountView(true, true)
+    const wrapper = mountView(true, true, true)
     await flushPromises()
     await vi.advanceTimersByTimeAsync(1)
     await flushPromises()
