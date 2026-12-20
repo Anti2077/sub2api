@@ -247,11 +247,16 @@ func TestPostgresEvidenceMigrationReapplyAndImageBinding(t *testing.T) {
 	if pg == nil {
 		t.Skip("PostgreSQL required")
 	}
-	migration, e := os.ReadFile("../../migrations/257_operating_ledger_evidence.sql")
-	require.NoError(t, e)
+	// Reapply the complete layering in order: 258 intentionally refines a view
+	// created by 257. Reapplying only an earlier migration would downgrade it.
+	var e error
 	for i := 0; i < 2; i++ {
-		_, e = pg.Exec(string(migration))
-		require.NoError(t, e)
+		for _, file := range []string{"257_operating_ledger_evidence.sql", "258_operating_ledger_amendments.sql"} {
+			migration, err := os.ReadFile("../../migrations/" + file)
+			require.NoError(t, err)
+			_, e = pg.Exec(string(migration))
+			require.NoError(t, e)
+		}
 	}
 	s := ledger.NewStore(pg)
 	u := user(t, "2")

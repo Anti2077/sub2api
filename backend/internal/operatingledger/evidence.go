@@ -36,6 +36,11 @@ func normalizeEvidence(op string, p *Payload) error {
 		if _, e := uuid.Parse(p.ProcurementID); e != nil {
 			return invalid("procurement_id", "UUID required")
 		}
+		if p.PreviousProcurementID != "" {
+			if _, e := uuid.Parse(p.PreviousProcurementID); e != nil || p.PreviousProcurementID == p.ProcurementID {
+				return invalid("previous_procurement_id", "different original procurement UUID required")
+			}
+		}
 		if p.Kind != "known" && p.Kind != "unknown" {
 			return invalid("kind", "known or unknown required")
 		}
@@ -119,15 +124,15 @@ func (s *Store) applyEvidence(ctx context.Context, tx *sql.Tx, op string, p Payl
 			}
 			var item, final sql.NullString
 			var received decimal.Decimal
-			var totalCredit decimal.Decimal
-			e = tx.QueryRowContext(ctx, `SELECT i.final_amount::text,s.final_total::text,ci.credit,COALESCE((SELECT SUM(amount) FROM operating_ledger_receipts WHERE sale_id=s.id),0) FROM operating_ledger_sale_items i JOIN operating_ledger_sales s ON s.id=i.sale_id JOIN operating_ledger_code_items ci ON ci.code_id=i.code_id WHERE i.code_id=$1 AND s.id=$2`, code.Int64, p.SaleID).Scan(&item, &final, &totalCredit, &received)
+			var totalCredit decimal.NullDecimal
+			e = tx.QueryRowContext(ctx, `SELECT i.final_amount::text,s.final_total::text,i.basis_credit,s.received_total-s.refunded_total FROM operating_ledger_effective_sale_items i JOIN operating_ledger_effective_sales s ON s.id=i.sale_id WHERE i.code_id=$1 AND s.id=$2`, code.Int64, p.SaleID).Scan(&item, &final, &totalCredit, &received)
 			if errors.Is(e, sql.ErrNoRows) {
 				return business("sale_id", "sale and captured source do not match")
 			}
 			if e != nil {
 				return e
 			}
-			if !item.Valid || !final.Valid || received.LessThan(parseDecimal(final.String)) || !totalCredit.Equal(basis) {
+			if !item.Valid || !final.Valid || received.LessThan(parseDecimal(final.String)) || (!totalCredit.Valid || !totalCredit.Decimal.Equal(basis)) {
 				return business("sale_id", "settled final consideration and exact source credit required")
 			}
 			if parseDecimal(p.Amount).GreaterThan(parseDecimal(item.String)) {
@@ -172,10 +177,14 @@ func (s *Store) applyEvidence(ctx context.Context, tx *sql.Tx, op string, p Payl
 			return e
 		}
 		if e == nil && priorPurchase != p.ProcurementID {
-			return business("procurement_id", "corrections must retain original procurement")
+			if p.PreviousProcurementID != priorPurchase {
+				return business("previous_procurement_id", "explicit original procurement and both versions required for a transfer")
+			}
+		} else if p.PreviousProcurementID != "" {
+			return business("previous_procurement_id", "original procurement changed or no transfer required")
 		}
 		var paid, assigned decimal.Decimal
-		e = tx.QueryRowContext(ctx, `SELECT p.amount,COALESCE((SELECT SUM(amount) FROM operating_ledger_latest_cost WHERE procurement_id=p.id AND allocation_id<>$2),0) FROM operating_ledger_procurements p WHERE p.id=$1`, p.ProcurementID, p.TargetID).Scan(&paid, &assigned)
+		e = tx.QueryRowContext(ctx, `SELECT p.amount-p.refunded_total,COALESCE((SELECT SUM(amount) FROM operating_ledger_latest_cost WHERE procurement_id=p.id AND allocation_id<>$2),0) FROM operating_ledger_procurement_balance p WHERE p.id=$1`, p.ProcurementID, p.TargetID).Scan(&paid, &assigned)
 		if errors.Is(e, sql.ErrNoRows) {
 			return missing()
 		}

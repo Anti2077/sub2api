@@ -36,28 +36,29 @@ func NewStore(db *sql.DB) *Store { return &Store{db} }
 // Payload is a closed command schema. Empty fields are removed by normalization.
 // All monetary values, ids and versions are strings on the wire.
 type Payload struct {
-	Supplier         string            `json:"supplier,omitempty"`
-	ProcurementID    string            `json:"procurement_id,omitempty"`
-	Count            int               `json:"count,omitempty"`
-	Credit           string            `json:"credit,omitempty"`
-	ExpectedTotal    *string           `json:"expected_total,omitempty"`
-	Currency         string            `json:"currency,omitempty"`
-	CodeIDs          []string          `json:"code_ids,omitempty"`
-	SaleID           string            `json:"sale_id,omitempty"`
-	FinalTotal       *string           `json:"final_total,omitempty"`
-	Amount           string            `json:"amount,omitempty"`
-	ReceivedAt       string            `json:"received_at,omitempty"`
-	IncurredAt       string            `json:"incurred_at,omitempty"`
-	PaidAt           string            `json:"paid_at,omitempty"`
-	EffectiveAt      string            `json:"effective_at,omitempty"`
-	Category         string            `json:"category,omitempty"`
-	Channel          string            `json:"channel,omitempty"`
-	ExternalRef      string            `json:"external_ref,omitempty"`
-	TargetID         string            `json:"target_id,omitempty"`
-	TargetType       string            `json:"target_type,omitempty"`
-	Kind             string            `json:"kind,omitempty"`
-	Reason           string            `json:"reason"`
-	ExpectedVersions map[string]string `json:"expected_versions,omitempty"`
+	PreviousProcurementID string            `json:"previous_procurement_id,omitempty"`
+	Supplier              string            `json:"supplier,omitempty"`
+	ProcurementID         string            `json:"procurement_id,omitempty"`
+	Count                 int               `json:"count,omitempty"`
+	Credit                string            `json:"credit,omitempty"`
+	ExpectedTotal         *string           `json:"expected_total,omitempty"`
+	Currency              string            `json:"currency,omitempty"`
+	CodeIDs               []string          `json:"code_ids,omitempty"`
+	SaleID                string            `json:"sale_id,omitempty"`
+	FinalTotal            *string           `json:"final_total,omitempty"`
+	Amount                string            `json:"amount,omitempty"`
+	ReceivedAt            string            `json:"received_at,omitempty"`
+	IncurredAt            string            `json:"incurred_at,omitempty"`
+	PaidAt                string            `json:"paid_at,omitempty"`
+	EffectiveAt           string            `json:"effective_at,omitempty"`
+	Category              string            `json:"category,omitempty"`
+	Channel               string            `json:"channel,omitempty"`
+	ExternalRef           string            `json:"external_ref,omitempty"`
+	TargetID              string            `json:"target_id,omitempty"`
+	TargetType            string            `json:"target_type,omitempty"`
+	Kind                  string            `json:"kind,omitempty"`
+	Reason                string            `json:"reason"`
+	ExpectedVersions      map[string]string `json:"expected_versions,omitempty"`
 }
 type Preview struct {
 	Token     string    `json:"preview_token"`
@@ -103,13 +104,14 @@ func normalize(op string, p Payload) (Payload, error) {
 	// differs from its preview. Whitelists also prevent hidden future fields.
 	allowed := map[string]string{
 		"redeem-batches":    "count credit expected_total currency reason",
+		"sale-amendments":   "target_id final_total currency external_ref reason expected_versions",
 		"sales":             "code_ids sale_id final_total amount currency received_at channel external_ref reason expected_versions",
 		"expenses":          "amount currency incurred_at paid_at category external_ref reason",
 		"expense-reversals": "target_id effective_at reason expected_versions",
 		"expense-payments":  "target_id amount currency paid_at external_ref reason expected_versions",
 		"procurements":      "supplier amount currency paid_at external_ref reason",
 		"income-evidence":   "target_id sale_id kind amount currency external_ref reason expected_versions",
-		"cost-evidence":     "target_id procurement_id kind amount currency external_ref reason expected_versions",
+		"cost-evidence":     "target_id procurement_id previous_procurement_id kind amount currency external_ref reason expected_versions",
 		"adjustments":       "target_id target_type kind amount currency effective_at external_ref reason expected_versions",
 	}
 	keys, ok := allowed[op]
@@ -145,6 +147,19 @@ func normalize(op string, p Payload) (Payload, error) {
 			}
 		} else if p.Currency != "" {
 			return p, invalid("currency", "expected_total required")
+		}
+	case "sale-amendments":
+		if _, e = uuid.Parse(p.TargetID); e != nil || p.FinalTotal == nil {
+			return p, invalid("final_total", "sale UUID and explicit final_total required")
+		}
+		v, er := canonicalMoney(*p.FinalTotal, 2, false)
+		if er != nil {
+			return p, er
+		}
+		p.FinalTotal = &v
+		p.ExternalRef = strings.TrimSpace(p.ExternalRef)
+		if p.ExternalRef == "" {
+			return p, invalid("external_ref", "evidence identity required")
 		}
 	case "sales":
 		if p.SaleID == "" {
@@ -219,8 +234,8 @@ func normalize(op string, p Payload) (Payload, error) {
 			return p, e
 		}
 	case "adjustments":
-		if (p.TargetType != "sale" && p.TargetType != "expense") || p.Kind != "cash_refund" {
-			return p, invalid("kind", "only separately evidenced sale/expense cash_refund supported")
+		if (p.TargetType != "sale" && p.TargetType != "expense" && p.TargetType != "procurement") || p.Kind != "cash_refund" {
+			return p, invalid("kind", "only separately evidenced sale/expense/procurement cash_refund supported")
 		}
 		if _, e = uuid.Parse(p.TargetID); e != nil {
 			return p, invalid("target_id", "UUID required")
@@ -254,6 +269,8 @@ func keysFor(op string, p Payload) []string {
 			r[i] = "code:" + id
 		}
 		return r
+	case "sale-amendments":
+		return []string{"sale:" + p.TargetID}
 	case "expense-reversals", "expense-payments":
 		return []string{"expense:" + p.TargetID}
 	case "income-evidence":
@@ -263,7 +280,11 @@ func keysFor(op string, p Payload) []string {
 		}
 		return r
 	case "cost-evidence":
-		return []string{"allocation:" + p.TargetID, "procurement:" + p.ProcurementID}
+		r := []string{"allocation:" + p.TargetID, "procurement:" + p.ProcurementID}
+		if p.PreviousProcurementID != "" {
+			r = append(r, "procurement:"+p.PreviousProcurementID)
+		}
+		return r
 	case "adjustments":
 		return []string{p.TargetType + ":" + p.TargetID}
 	}
@@ -450,6 +471,8 @@ func cash(ctx context.Context, tx *sql.Tx, kind, id, direction, amt, currency, a
 }
 func (s *Store) apply(ctx context.Context, tx *sql.Tx, actor, op string, p Payload, r *Result) error {
 	switch op {
+	case "sale-amendments":
+		return s.applySaleAmendment(ctx, tx, p, r)
 	case "procurements", "income-evidence", "cost-evidence":
 		return s.applyEvidence(ctx, tx, op, p, r)
 	case "redeem-batches":
@@ -531,7 +554,7 @@ func (s *Store) apply(ctx context.Context, tx *sql.Tx, actor, op string, p Paylo
 				if existing {
 					return conflict("LEDGER_CODE_ALREADY_SOLD")
 				}
-				_, e = tx.ExecContext(ctx, `INSERT INTO operating_ledger_sale_items(sale_id,code_id,final_amount) VALUES($1,$2,$3)`, saleID, id, values[i])
+				_, e = tx.ExecContext(ctx, `INSERT INTO operating_ledger_sale_items(sale_id,code_id,final_amount,basis_credit) VALUES($1,$2,$3,$4)`, saleID, id, values[i], weights[i])
 				if e != nil {
 					return e
 				}
@@ -543,7 +566,7 @@ func (s *Store) apply(ctx context.Context, tx *sql.Tx, actor, op string, p Paylo
 		var currency string
 		var final sql.NullString
 		var received string
-		e := tx.QueryRowContext(ctx, `SELECT currency,final_total::text,(SELECT COALESCE(SUM(amount),0)::text FROM operating_ledger_receipts WHERE sale_id=s.id) FROM operating_ledger_sales s WHERE id=$1`, saleID).Scan(&currency, &final, &received)
+		e := tx.QueryRowContext(ctx, `SELECT currency,final_total::text,(received_total-refunded_total)::text FROM operating_ledger_effective_sales WHERE id=$1`, saleID).Scan(&currency, &final, &received)
 		if errors.Is(e, sql.ErrNoRows) {
 			return missing()
 		}
@@ -624,7 +647,7 @@ func (s *Store) apply(ctx context.Context, tx *sql.Tx, actor, op string, p Paylo
 		var net string
 		direction := "out"
 		factor := "in"
-		if p.TargetType == "expense" {
+		if p.TargetType == "expense" || p.TargetType == "procurement" {
 			direction = "in"
 			factor = "out"
 		}
@@ -636,6 +659,15 @@ func (s *Store) apply(ctx context.Context, tx *sql.Tx, actor, op string, p Paylo
 		n, _ := decimal.NewFromString(p.Amount)
 		if n.GreaterThan(v) {
 			return business("amount", "refund exceeds actual unrefunded cash")
+		}
+		if p.TargetType == "procurement" {
+			var assigned decimal.Decimal
+			if e = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM operating_ledger_latest_cost WHERE procurement_id=$1`, p.TargetID).Scan(&assigned); e != nil {
+				return e
+			}
+			if v.Sub(n).LessThan(assigned) {
+				return business("amount", "refund would exceed unallocated prepaid cash; append cost correction first")
+			}
 		}
 		data, _ := json.Marshal(p)
 		_, e = tx.ExecContext(ctx, `INSERT INTO operating_ledger_adjustments(id,target_type,target_id,kind,amount,effective_at,reason,detail) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, r.ID, p.TargetType, p.TargetID, p.Kind, p.Amount, p.EffectiveAt, p.Reason, string(data))
