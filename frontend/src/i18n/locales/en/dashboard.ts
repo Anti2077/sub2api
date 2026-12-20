@@ -871,6 +871,11 @@ export default {
 
   // Redeem
   redeem: {
+    slipTitle: 'Top-up receipt',
+    beforeSlip: 'Balance before',
+    afterSlip: 'Balance after',
+    slipTime: 'Redeemed · UTC+8',
+    slipId: 'Redemption ID',
     ticketInvalid: 'Invalid code. Edit the code to try again.',
     ticketTitle: 'Account credit voucher',
     ticketDescription: 'Redeem credit or account benefits',
