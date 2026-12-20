@@ -3,7 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import AccountFolderSidebar from '../AccountFolderSidebar.vue'
 
 enableAutoUnmount(afterEach)
-const api = vi.hoisted(() => ({ overview: vi.fn(), save: vi.fn(), delete: vi.fn(), tags: vi.fn(), updateTags: vi.fn() }))
+const api = vi.hoisted(() => ({ overview: vi.fn(), preview: vi.fn(), save: vi.fn(), delete: vi.fn(), tags: vi.fn(), updateTags: vi.fn() }))
 vi.mock('@/api/admin/accountFolders', () => ({ accountFoldersAPI: api }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 const folders = [
@@ -67,4 +67,22 @@ describe('AccountFolderSidebar', () => {
     const wrapper = create('99'); await flushPromises()
     expect(wrapper.emitted('select')).toEqual([['']])
   })
+})
+
+it('previews exclusion rules and clears stale results when conditions change', async () => {
+  const wrapper = create(); await flushPromises()
+  await wrapper.get('button[aria-label="admin.accounts.folders.create"]').trigger('click')
+  const form = wrapper.get('#account-folder-form')
+  await form.findAll('input').find(input => input.attributes('maxlength') === '200')!.setValue('relay')
+  api.preview.mockResolvedValueOnce({ total: 1, samples: [{ id: 7, name: 'Sample relay', matching_folder_ids: [2] }] })
+  const button = () => wrapper.findAll('button').find(b => b.text() === 'admin.accounts.folders.preview')!
+  await button().trigger('click'); await flushPromises()
+  expect(api.preview).toHaveBeenCalledWith({ name: 'relay' })
+  expect(form.text()).toContain('Sample relay'); expect(form.text()).toContain('OpenAI')
+  let resolvePreview!: (value: unknown) => void
+  api.preview.mockImplementationOnce(() => new Promise(resolve => { resolvePreview = resolve }))
+  await button().trigger('click')
+  await form.findAll('input').find(input => input.attributes('maxlength') === '200')!.setValue('changed')
+  resolvePreview({ total: 1, samples: [{ id: 9, name: 'Stale result', matching_folder_ids: [] }] }); await flushPromises()
+  expect(form.text()).not.toContain('Stale result');expect(form.text()).not.toContain('Sample relay')
 })

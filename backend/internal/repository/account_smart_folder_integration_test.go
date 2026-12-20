@@ -170,3 +170,80 @@ func TestSmartFolderMigrationPreservesLegacyAssignmentsIntegration(t *testing.T)
 	require.NoError(t, tx.QueryRowContext(ctx, `SELECT account_matches_smart_folder('openai','apikey','active',a.name,a.extra,true,NULL,f.rules) FROM accounts a CROSS JOIN account_folders f WHERE a.id=1 AND f.id=21`).Scan(&matches))
 	require.False(t, matches)
 }
+
+func TestSmartFolderExclusionRuntimePreviewIntegration(t *testing.T) {
+	ctx := context.Background()
+	repo := &accountFolderRepository{db: integrationDB}
+	listRepo := newAccountRepositoryWithSQL(integrationEntClient, integrationDB, nil)
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	var ids []int64
+	for i, extra := range []string{`{"account_tags":["GPT","text"]}`, `{"account_tags":["GPT","images"]}`, `{}`} {
+		var id int64
+		require.NoError(t, integrationDB.QueryRowContext(ctx, `INSERT INTO accounts(name,platform,type,credentials,status,extra,schedulable,temp_unschedulable_until) VALUES($1,'openai','apikey','{}','active',$2,true,CASE WHEN $3 THEN NOW()+INTERVAL '1 hour' ELSE NULL END) RETURNING id`, fmt.Sprintf("preview-%s-%d", suffix, i), extra, i == 0).Scan(&id))
+		ids = append(ids, id)
+		t.Cleanup(func() { _, _ = integrationDB.ExecContext(ctx, `DELETE FROM accounts WHERE id=$1`, id) })
+	}
+	rules := &service.AccountFolderRules{Name: suffix, Tags: []string{"GPT"}, ExcludeTags: []string{"images"}, RuntimeStates: []string{"cooling"}}
+	folder, err := repo.Save(ctx, 0, "preview-"+suffix, nil, rules)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = repo.Delete(ctx, folder.ID) })
+	preview, err := repo.Preview(ctx, rules)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, preview.Total)
+	require.Len(t, preview.Samples, 1)
+	require.Equal(t, ids[0], preview.Samples[0].ID)
+	require.Contains(t, preview.Samples[0].MatchingFolderIDs, folder.ID)
+	scope, err := service.WithAccountFolderFilter(ctx, fmt.Sprint(folder.ID))
+	require.NoError(t, err)
+	accounts, page, err := listRepo.ListWithFilters(scope, pagination.PaginationParams{Page: 1, PageSize: 100}, "", "", "", suffix, 0, "")
+	require.NoError(t, err)
+	require.Equal(t, preview.Total, page.Total)
+	require.Len(t, accounts, 1)
+	require.Equal(t, ids[0], accounts[0].ID)
+	overview, err := repo.Overview(ctx)
+	require.NoError(t, err)
+	for _, f := range overview.Folders {
+		if f.ID == folder.ID {
+			require.Equal(t, preview.Total, f.AccountCount)
+		}
+	}
+	_, err = integrationDB.ExecContext(ctx, `UPDATE accounts SET temp_unschedulable_until=NOW()-INTERVAL '1 second' WHERE id=$1`, ids[0])
+	require.NoError(t, err)
+	preview, err = repo.Preview(ctx, rules)
+	require.NoError(t, err)
+	require.Zero(t, preview.Total)
+	require.Empty(t, preview.Samples)
+	// A rule with only excluded labels must include untagged accounts.
+	preview, err = repo.Preview(ctx, &service.AccountFolderRules{Name: suffix, ExcludeTags: []string{"images"}})
+	require.NoError(t, err)
+	require.EqualValues(t, 2, preview.Total)
+	// Idempotent application and the legacy signature preserve old rules.
+	migration, err := migrations.FS.ReadFile("255_smart_folder_exclusions_runtime.sql")
+	require.NoError(t, err)
+	_, err = integrationDB.ExecContext(ctx, string(migration))
+	require.NoError(t, err)
+	var legacy bool
+	require.NoError(t, integrationDB.QueryRowContext(ctx, `SELECT account_matches_smart_folder('openai','apikey','active','test','{}',true,NULL,'{"platforms":["openai"]}')`).Scan(&legacy))
+	require.True(t, legacy)
+}
+
+func TestSmartFolderLegacyRuntimeRulesFailClosedIntegration(t *testing.T) {
+	var legacy, current bool
+	require.NoError(t, integrationDB.QueryRow(`SELECT account_matches_smart_folder('openai','apikey','active','test','{}',true,NULL,'{"runtime_states":["cooling"]}'), account_matches_smart_folder('openai','apikey','active','test','{}',true,NULL,true,NULL,NULL,NOW()+INTERVAL '1 hour','{"runtime_states":["cooling"]}')`).Scan(&legacy, &current))
+	require.False(t, legacy)
+	require.True(t, current)
+}
+
+func TestSmartFolderCanonicalRelayTagsIntegration(t *testing.T) {
+	// Exact existing production rules must match new payloads while legacy labels
+	// remain queryable; exclusions and the legacy SQL signature must agree.
+	extra := `{"account_tags":["供应商：biubiu","用途：生图","上游:biubiu","用途:生图"]}`
+	for _, tag := range []string{"上游:biubiu", "用途:生图", "供应商：biubiu", "用途：生图"} {
+		rules, err := json.Marshal(service.AccountFolderRules{Tags: []string{tag}})
+		require.NoError(t, err)
+		var legacy, current bool
+		require.NoError(t, integrationDB.QueryRow(`SELECT account_matches_smart_folder('openai','apikey','active','relay',$1::jsonb,true,NULL,$2::jsonb), account_matches_smart_folder('openai','apikey','active','relay',$1::jsonb,true,NULL,true,NULL,NULL,NULL,$2::jsonb)`, extra, string(rules)).Scan(&legacy, &current))
+		require.True(t, legacy, tag)
+		require.True(t, current, tag)
+	}
+}

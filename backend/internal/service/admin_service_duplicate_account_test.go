@@ -159,12 +159,14 @@ func TestDuplicateAccountCopiesConfigurationAndResetsRuntimeState(t *testing.T) 
 	require.Equal(t, source.GroupIDs, duplicate.GroupIDs)
 	require.Equal(t, source.Credentials, duplicate.Credentials)
 	require.Equal(t, map[string]any{
-		"config":         map[string]any{"region": "us-east-1"},
-		"items":          []any{map[string]any{"enabled": true}},
-		"quota_limit":    float64(1000),
-		"codex_cli_only": true,
+		"config":                               map[string]any{"region": "us-east-1"},
+		"items":                                []any{map[string]any{"enabled": true}},
+		"quota_limit":                          float64(1000),
+		"codex_cli_only":                       true,
+		UpstreamBillingProbeEnabledExtraKey:    true,
+		UpstreamBillingRateSyncEnabledExtraKey: true,
 	}, duplicate.Extra)
-	require.NotContains(t, duplicate.Extra, UpstreamBillingRateSyncEnabledExtraKey)
+	require.NotContains(t, duplicate.Extra, UpstreamBillingProbeExtraKey)
 	require.NotNil(t, duplicate.ExpiresAt)
 	require.True(t, source.ExpiresAt.Equal(*duplicate.ExpiresAt))
 	require.Equal(t, source.Notes, duplicate.Notes)

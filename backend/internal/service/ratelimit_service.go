@@ -1026,6 +1026,14 @@ func (s *RateLimitService) handle403(ctx context.Context, account *Account, upst
 		return false
 	}
 
+	if isRelayBalance403(account, responseBody) {
+		until := time.Now().Add(20 * time.Minute)
+		s.notifyAccountSchedulingBlocked(account, until, "relay_insufficient_balance")
+		if err := s.accountRepo.SetTempUnschedulable(ctx, account.ID, until, "Relay balance exhausted (403); recharge and recheck required"); err != nil {
+			slog.Warn("relay_balance_cooldown_failed", "account_id", account.ID, "error", err)
+		}
+		return true
+	}
 	if account.Platform == PlatformAntigravity {
 		return s.handleAntigravity403(ctx, account, upstreamMsg, responseBody)
 	}
@@ -3116,5 +3124,33 @@ func (s *RateLimitService) triggerStreamTimeoutError(ctx context.Context, accoun
 	}
 
 	slog.Warn("stream_timeout_account_error", "account_id", account.ID, "model", model)
+	return true
+}
+
+// A structured, key-scoped balance code is evidence; arbitrary 403 prose is not.
+func isRelayBalance403(account *Account, body []byte) bool {
+	if account == nil || !isRelayAccountEndpoint(account.Platform, account.Type, account.Credentials) || !account.IsPoolMode() || !gjson.ValidBytes(body) {
+		return false
+	}
+	code := gjson.GetBytes(body, "error.code")
+	if code.Type != gjson.String {
+		return false
+	}
+	switch code.String() {
+	case "insufficient_balance", "insufficient_user_quota", "user_quota_not_enough", "token_quota_not_enough":
+		return true
+	default:
+		return false
+	}
+}
+
+// A balance response already placed in cooldown must rotate rather than replay.
+func poolModeRetryableResponse(account *Account, status int, body []byte) bool {
+	if account == nil || !account.IsPoolMode() || !account.IsPoolModeRetryableStatus(status) {
+		return false
+	}
+	if status == http.StatusForbidden && account.IsCustomErrorCodesEnabled() && account.ShouldHandleErrorCode(status) && isRelayBalance403(account, body) {
+		return false
+	}
 	return true
 }

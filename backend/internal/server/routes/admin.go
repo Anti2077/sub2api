@@ -430,6 +430,7 @@ func registerAccountRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpAu
 		accounts.POST("/tags", h.Admin.Account.UpdateAccountTags)
 		accounts.GET("/folders", h.Admin.Account.FolderOverview)
 		accounts.POST("/folders", h.Admin.Account.SaveFolder)
+		accounts.POST("/folders/preview", h.Admin.Account.PreviewFolder)
 		accounts.DELETE("/folders/:id", h.Admin.Account.DeleteFolder)
 		accounts.POST("/folders/move", h.Admin.Account.MoveToFolder)
 		accounts.GET("", h.Admin.Account.List)

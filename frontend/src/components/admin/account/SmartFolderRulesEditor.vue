@@ -11,6 +11,9 @@
       <input :value="modelValue.name || ''" maxlength="200" class="input" type="text" @input="update('name', ($event.target as HTMLInputElement).value)" />
     </label>
     <AccountTagsInput :model-value="modelValue.tags || []" :disabled="modelValue.tag_state === 'untagged'" @update:model-value="update('tags', $event)" />
+    <div><span class="input-label">{{ t('admin.accounts.folders.excludeTags') }}</span>
+      <AccountTagsInput :model-value="modelValue.exclude_tags || []" @update:model-value="update('exclude_tags', $event)" />
+    </div>
     <div class="grid gap-4 sm:grid-cols-2">
       <label class="block"><span class="input-label">{{ t('admin.accounts.folders.tagMatch') }}</span>
         <select :aria-label="t('admin.accounts.folders.tagMatch')" :value="modelValue.tag_match || 'all'" class="input" @change="update('tag_match', ($event.target as HTMLSelectElement).value)">
@@ -26,6 +29,10 @@
     <details class="rounded-lg border border-gray-200 p-3 dark:border-dark-600" :open="hasAdvanced || undefined">
       <summary class="cursor-pointer text-sm font-medium text-gray-700 dark:text-dark-100">{{ t('admin.accounts.folders.advanced') }}</summary>
       <div class="mt-4 space-y-4">
+        <SearchMultiSelect :model-value="modelValue.runtime_states || []" :options="runtimeOptions" :label="t('admin.accounts.folders.runtimeStates')"
+          :placeholder="t('admin.accounts.folders.any')" :search-placeholder="t('common.search')" :empty-text="t('common.noData')" :remove-label="t('common.delete')"
+          @update:model-value="update('runtime_states', $event.map(String))" />
+        <p class="input-hint">{{ t('admin.accounts.folders.runtimeHint') }}</p>
         <SearchMultiSelect :model-value="modelValue.types || []" :options="typeOptions" :label="t('admin.accounts.folders.accountType')"
           :placeholder="t('admin.accounts.allTypes')" :search-placeholder="t('common.search')" :empty-text="t('common.noData')" :remove-label="t('common.delete')"
           @update:model-value="update('types', $event.map(String))" />
@@ -58,7 +65,8 @@ import type { AccountFolderRules } from '@/api/admin/accountFolders'
 const props = defineProps<{ modelValue: AccountFolderRules }>()
 const emit = defineEmits<{ 'update:modelValue': [rules: AccountFolderRules] }>()
 const { t } = useI18n()
-const hasAdvanced = computed(() => !!(props.modelValue.types?.length || props.modelValue.statuses?.length || props.modelValue.schedulable !== undefined || props.modelValue.expiry))
+const hasAdvanced = computed(() => !!(props.modelValue.runtime_states?.length || props.modelValue.types?.length || props.modelValue.statuses?.length || props.modelValue.schedulable !== undefined || props.modelValue.expiry))
+const runtimeOptions = computed(() => ['cooling', 'rate_limited', 'overloaded', 'expired'].map(value => ({ value, label: t(`admin.accounts.folders.runtime.${value}`) })))
 const typeOptions = computed(() => [
   { value: 'oauth', label: 'OAuth' }, { value: 'setup-token', label: 'Setup Token' }, { value: 'apikey', label: 'API Key' },
   { value: 'upstream', label: t('admin.accounts.folders.upstream') }, { value: 'bedrock', label: 'AWS Bedrock' }, { value: 'service_account', label: 'Service Account' }

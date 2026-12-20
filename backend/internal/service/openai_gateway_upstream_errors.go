@@ -429,6 +429,10 @@ func (s *OpenAIGatewayService) newOpenAIAccountFailoverErrorWithClassificationHe
 		upstreamMsg,
 		retryableOnSameAccount || oauth429Retry,
 	)
+	if statusCode == http.StatusForbidden && shouldDisable && isRelayBalance403(account, responseBody) {
+		failoverErr.RetryableOnSameAccount = false
+		failoverErr.SameAccountRetryDeadline = time.Time{}
+	}
 	if shouldDisable && account != nil && account.Platform == PlatformOpenAI && failoverErr.RequestScopedTransient {
 		// A configured model cooldown takes precedence over capacity-shed replay.
 		failoverErr.RetryableOnSameAccount = false

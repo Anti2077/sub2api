@@ -1,7 +1,21 @@
 export default {
     accounts: {
       resetColumns: 'Reset columns',
+      relayTemplate: {"title": "Account connection template", "auto": "Detect custom relay endpoint", "relay": "Relay API key", "direct": "Direct / manual settings", "hint": "Relay defaults enable pool mode, custom 403 handling, billing probes and account cost-rate sync. Explicit choices win. Official endpoints and OAuth are excluded. Default interval: 240 minutes; saved global settings win. Customer prices are unchanged. Copies remain paused.", "provider": "Provider tag", "usage": "Usage tag", "rateSync": "Sync upstream account cost rate"},
       folders: {
+"excludeTags": "Exclude tags (any match excludes)",
+  "runtimeStates": "Runtime state (live windows)",
+  "runtimeHint": "Scheduling enabled is a configuration switch. Runtime windows are evaluated now and never stored as labels. A clear window does not guarantee availability: model, group, quota, profit and remaining candidates still constrain scheduling.",
+  "runtime": {
+    "cooling": "Temporarily cooling down",
+    "rate_limited": "Rate-limit window",
+    "overloaded": "Overload window",
+    "expired": "Expired with auto-pause"
+  },
+  "preview": "Preview current rule",
+  "previewCount": "Current rule matches {count} accounts (up to 10 shown)",
+  "alsoMatches": "Also matches saved rules",
+  "previewHint": "Different fields use AND; values within a field use OR. Included tags use all/any; any excluded tag rejects. Preview checks only this rule. A parent list is the union of itself and its direct children; child rules do not inherit parent rules. Folders may overlap, so counts cannot be added.",
         title: "Smart folders",
         create: "New smart folder",
         createChild: "New subfolder",

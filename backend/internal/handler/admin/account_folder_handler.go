@@ -73,3 +73,19 @@ func (h *AccountHandler) UpdateAccountTags(c *gin.Context) {
 func (h *AccountHandler) MoveToFolder(c *gin.Context) {
 	response.BadRequest(c, "Smart folders use saved conditions. Update account tags instead.")
 }
+
+func (h *AccountHandler) PreviewFolder(c *gin.Context) {
+	var req struct {
+		Rules *service.AccountFolderRules `json:"rules"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.BadRequest(c, "Invalid folder preview")
+		return
+	}
+	result, err := h.accountFolders.Preview(c.Request.Context(), req.Rules)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, result)
+}

@@ -1566,3 +1566,63 @@ describe('CreateAccountModal OpenAI ignore default service_tier downgrade', () =
     )
   })
 })
+
+it('applies relay defaults in the create payload and preserves an explicit pool opt-out', async () => {
+  const wrapper = mountModal()
+  await selectButtonByText(wrapper, 'OpenAI'); await selectButtonByText(wrapper, 'API Key')
+  await wrapper.get('form#create-account-form input[type="text"]').setValue('Relay account')
+  await wrapper.get('input[type="password"]').setValue('test-key')
+  const base = wrapper.findAll('input').find(input => input.attributes('placeholder')?.includes('https://api.openai.com'))!
+  expect(base).toBeDefined(); await base.setValue('https://relay.example/v1'); await flushPromises()
+  await wrapper.get('[data-testid="pool-mode-toggle"]').trigger('click')
+  await base.setValue('https://another-relay.example/v1'); await flushPromises()
+  await wrapper.get('#create-account-form').trigger('submit.prevent'); await flushPromises()
+  const payload = createAccountMock.mock.calls.at(-1)![0]
+  expect(payload.credentials.pool_mode).toBe(false)
+  expect(payload.credentials.custom_error_codes_enabled).toBe(true)
+  expect(payload.credentials.custom_error_codes).toContain(403)
+  expect(payload.upstream_billing_probe_enabled).toBe(true)
+  expect(payload.upstream_billing_rate_sync_enabled).toBe(true)
+  expect(payload.upstream_billing_group_sync_enabled).toBe(false)
+})
+
+// These exact rule labels are the existing production classification contract.
+it('creates a relay payload that matches existing provider and image folders', async () => {
+ const wrapper = mountModal()
+ await selectButtonByText(wrapper, 'OpenAI')
+ await selectButtonByText(wrapper, 'API Key')
+ await wrapper.get('form#create-account-form input[type="text"]').setValue('Image relay')
+ await wrapper.get('input[type="password"]').setValue('test-key')
+ await wrapper.get('input[placeholder="https://api.openai.com"]').setValue('https://relay.example/v1')
+ await wrapper.get('[data-testid="template-provider"]').setValue(' biubiu ')
+ await wrapper.get('[data-testid="template-usage"]').setValue(' 生图 ')
+ wrapper.findComponent(AccountTagsInput).vm.$emit('update:modelValue', ['供应商：biubiu', 'legacy'])
+ await flushPromises()
+ await wrapper.get('#create-account-form').trigger('submit.prevent')
+ await flushPromises()
+ const tags = createAccountMock.mock.calls.at(-1)![0].extra.account_tags
+ expect(tags).toEqual(expect.arrayContaining(['供应商：biubiu', 'legacy']))
+ for (const existingFolder of [{ tags: ['中转', '上游:biubiu'], tag_match: 'all' }, { tags: ['中转'], tag_match: 'all' }, { tags: ['用途:生图'], tag_match: 'all' }]) {
+  expect(existingFolder.tags.every(tag => tags.includes(tag))).toBe(true)
+ }
+ wrapper.unmount()
+})
+
+it.each(['auto', 'direct'])('classifies a new account without old labels according to the %s template', async (template) => {
+ const wrapper = mountModal()
+ await selectButtonByText(wrapper, 'OpenAI')
+ await selectButtonByText(wrapper, 'API Key')
+ await wrapper.get('form#create-account-form input[type="text"]').setValue('New relay')
+ await wrapper.get('input[type="password"]').setValue('test-key')
+ await wrapper.get('input[placeholder="https://api.openai.com"]').setValue('https://relay.example/v1')
+ await wrapper.get('[data-testid="relay-template"] select').setValue(template)
+ await wrapper.get('[data-testid="template-provider"]').setValue('biubiu')
+ await wrapper.get('[data-testid="template-usage"]').setValue('生图')
+ await wrapper.get('#create-account-form').trigger('submit.prevent')
+ await flushPromises()
+ const tags = createAccountMock.mock.calls.at(-1)![0].extra.account_tags
+ const productionSupplierRule = { tags: ['中转', '上游:biubiu'], tag_match: 'all' }
+ expect(productionSupplierRule.tags.every(tag => tags.includes(tag))).toBe(template === 'auto')
+ expect(tags.includes('中转')).toBe(template === 'auto')
+ wrapper.unmount()
+})

@@ -37,7 +37,7 @@ const (
 	UpstreamBillingRateSyncEnabledExtraKey  = "upstream_billing_rate_sync_enabled"
 	UpstreamBillingGroupSyncEnabledExtraKey = "upstream_billing_group_sync_enabled"
 
-	upstreamBillingProbeDefaultIntervalMinutes = 30
+	upstreamBillingProbeDefaultIntervalMinutes = 240
 	upstreamBillingProbeMinIntervalMinutes     = 5
 	upstreamBillingProbeMaxIntervalMinutes     = 24 * 60
 	upstreamBillingProbeCycleInterval          = time.Minute
@@ -1149,6 +1149,14 @@ var upstreamBillingProbeOfficialAPIDomains = []string{
 	"typesafe.ai",
 	"commandcode.ai",
 	"cline.bot",
+	"moonshot.ai",
+	"z.ai",
+	"minimax.io",
+	"minimaxi.com",
+	"minimax.com",
+	"minimax.chat",
+	"azure.com",
+	"azure-api.net",
 }
 
 func upstreamBillingProbeTargetIsOfficialAPI(baseURL string) bool {
