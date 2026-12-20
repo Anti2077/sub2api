@@ -25,7 +25,7 @@ func TestAccountFolderHierarchyAndDeleteIntegration(t *testing.T) {
 	child, err := repo.Save(ctx, 0, "folder-child-"+suffix, &root.ID, childRules)
 	require.NoError(t, err)
 	_, err = repo.Save(ctx, 0, "folder-grandchild-"+suffix, &child.ID, childRules)
-	require.Error(t, err)
+	require.NoError(t, err)
 	_, err = repo.Save(ctx, root.ID, root.Name, &child.ID, rootRules)
 	require.Error(t, err)
 	_, err = repo.Save(ctx, 0, root.Name, nil, rootRules)

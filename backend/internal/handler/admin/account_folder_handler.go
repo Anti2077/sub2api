@@ -76,13 +76,14 @@ func (h *AccountHandler) MoveToFolder(c *gin.Context) {
 
 func (h *AccountHandler) PreviewFolder(c *gin.Context) {
 	var req struct {
+		service.AccountFolderPreviewOptions
 		Rules *service.AccountFolderRules `json:"rules"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "Invalid folder preview")
 		return
 	}
-	result, err := h.accountFolders.Preview(c.Request.Context(), req.Rules)
+	result, err := h.accountFolders.Preview(c.Request.Context(), req.Rules, req.AccountFolderPreviewOptions)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

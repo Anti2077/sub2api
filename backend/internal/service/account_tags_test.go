@@ -91,7 +91,7 @@ func TestAccountTagsUpdateKeepsLabelsUnlessExplicitlyProvided(t *testing.T) {
 
 func TestAccountFolderRulesValidation(t *testing.T) {
 	for _, rules := range []*AccountFolderRules{
-		nil, {}, {TagMatch: "any"}, {Tags: []string{"one"}, TagMatch: "invalid"},
+		nil, {Tags: []string{"one"}, TagMatch: "invalid"},
 		{TagState: "untagged", Tags: []string{"contradiction"}}, {Types: []string{"bad"}},
 		{Statuses: []string{"rate_limited"}}, {Expiry: "tomorrow"}, {Platforms: []string{""}},
 	} {
@@ -99,7 +99,7 @@ func TestAccountFolderRulesValidation(t *testing.T) {
 	}
 	disabled := false
 	for _, rules := range []*AccountFolderRules{
-		{Platforms: []string{"openai", "grok"}}, {Tags: []string{" a ", "a"}, TagMatch: "all"},
+		{}, {TagMatch: "any"}, {InheritParent: true}, {Platforms: []string{"openai", "grok"}}, {Tags: []string{" a ", "a"}, TagMatch: "all"},
 		{Name: " test "}, {TagState: "untagged"}, {Schedulable: &disabled},
 		{Expiry: "expiring_7d"}, {Types: []string{"oauth"}, Statuses: []string{"active"}},
 	} {

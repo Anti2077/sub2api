@@ -19,13 +19,19 @@ func NewAccountFolderRepository(db *sql.DB) service.AccountFolderRepository {
 
 func (r *accountFolderRepository) Overview(ctx context.Context) (*service.AccountFolderOverview, error) {
 	result := &service.AccountFolderOverview{Folders: []service.AccountFolder{}}
-	rows, err := r.db.QueryContext(ctx, `SELECT f.id,f.name,f.parent_id,f.rules,
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx, `WITH scopes AS MATERIALIZED (SELECT * FROM account_folder_scope_rules)
+        SELECT f.id,f.name,f.parent_id,f.rules,
         (SELECT COUNT(*) FROM accounts a WHERE a.deleted_at IS NULL AND EXISTS (
-            SELECT 1 FROM account_folders scope WHERE (scope.id=f.id OR scope.parent_id=f.id)
-            AND account_matches_smart_folder(a.platform,a.type,a.status,a.name,a.extra,a.schedulable,a.expires_at,a.auto_pause_on_expired,a.rate_limit_reset_at,a.overload_until,a.temp_unschedulable_until,scope.rules))),
+            SELECT 1 FROM scopes scope WHERE scope.root_id=f.id
+            AND account_matches_smart_folder_chain(a.platform,a.type,a.status,a.name,a.extra,a.schedulable,a.expires_at,a.auto_pause_on_expired,a.rate_limit_reset_at,a.overload_until,a.temp_unschedulable_until,scope.rule_chain))),
         (SELECT COUNT(*) FROM accounts a WHERE a.deleted_at IS NULL AND a.status='error' AND EXISTS (
-            SELECT 1 FROM account_folders scope WHERE (scope.id=f.id OR scope.parent_id=f.id)
-            AND account_matches_smart_folder(a.platform,a.type,a.status,a.name,a.extra,a.schedulable,a.expires_at,a.auto_pause_on_expired,a.rate_limit_reset_at,a.overload_until,a.temp_unschedulable_until,scope.rules)))
+            SELECT 1 FROM scopes scope WHERE scope.root_id=f.id
+            AND account_matches_smart_folder_chain(a.platform,a.type,a.status,a.name,a.extra,a.schedulable,a.expires_at,a.auto_pause_on_expired,a.rate_limit_reset_at,a.overload_until,a.temp_unschedulable_until,scope.rule_chain)))
         FROM account_folders f ORDER BY LOWER(f.name),f.id`)
 	if err != nil {
 		return nil, err
@@ -45,8 +51,14 @@ func (r *accountFolderRepository) Overview(ctx context.Context) (*service.Accoun
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
-	err = r.db.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(*) FILTER (WHERE NOT EXISTS(SELECT 1 FROM account_folders f WHERE account_matches_smart_folder(a.platform,a.type,a.status,a.name,a.extra,a.schedulable,a.expires_at,a.auto_pause_on_expired,a.rate_limit_reset_at,a.overload_until,a.temp_unschedulable_until,f.rules))) FROM accounts a WHERE a.deleted_at IS NULL`).Scan(&result.Total, &result.Unfiled)
-	return result, err
+	if err = rows.Close(); err != nil {
+		return nil, err
+	}
+	err = tx.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(*) FILTER (WHERE NOT EXISTS(SELECT 1 FROM account_folder_scope_rules f WHERE f.root_id=f.id AND account_matches_smart_folder_chain(a.platform,a.type,a.status,a.name,a.extra,a.schedulable,a.expires_at,a.auto_pause_on_expired,a.rate_limit_reset_at,a.overload_until,a.temp_unschedulable_until,f.rule_chain))) FROM accounts a WHERE a.deleted_at IS NULL`).Scan(&result.Total, &result.Unfiled)
+	if err != nil {
+		return nil, err
+	}
+	return result, tx.Commit()
 }
 
 func folderDBError(err error) error {
@@ -54,8 +66,22 @@ func folderDBError(err error) error {
 		return infraerrors.NotFound("ACCOUNT_FOLDER_NOT_FOUND", "Folder or account no longer exists")
 	}
 	var pgerr *pq.Error
-	if errors.As(err, &pgerr) && pgerr.Code == "23505" {
-		return infraerrors.BadRequest("ACCOUNT_FOLDER_DUPLICATE", "A folder with this name already exists here")
+	if errors.As(err, &pgerr) {
+		switch pgerr.Code {
+		case "23505":
+			return infraerrors.BadRequest("ACCOUNT_FOLDER_DUPLICATE", "A folder with this name already exists here")
+		case "23503":
+			return infraerrors.NotFound("ACCOUNT_FOLDER_NOT_FOUND", "Parent folder no longer exists")
+		case "23514":
+			switch pgerr.Constraint {
+			case "account_folders_cycle":
+				return infraerrors.BadRequest("ACCOUNT_FOLDER_CYCLE", "Cannot move a folder under itself or a descendant")
+			case "account_folders_depth":
+				return infraerrors.BadRequest("ACCOUNT_FOLDER_DEPTH", "Folders support at most 16 levels, including the moved subtree")
+			case "account_folders_inherit_parent":
+				return infraerrors.BadRequest("ACCOUNT_FOLDER_INHERIT_PARENT", "Inherited folders require a parent")
+			}
+		}
 	}
 	return err
 }
@@ -65,26 +91,13 @@ func (r *accountFolderRepository) Save(ctx context.Context, id int64, name strin
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	// Serialize topology changes so concurrent reparenting cannot create cycles
-	// or a third level. Move/delete share this lock to avoid orphan races.
-	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(246,1)`); err != nil {
+	// The database guard validates cycles and subtree depth, including direct
+	// SQL writes; delete uses the same lock. Rules remain independent by default.
+	if err = rules.Validate(); err != nil {
 		return nil, err
 	}
-	if parent != nil {
-		var parentParent *int64
-		if err = tx.QueryRowContext(ctx, `SELECT parent_id FROM account_folders WHERE id=$1`, *parent).Scan(&parentParent); err != nil {
-			return nil, folderDBError(err)
-		}
-		var children bool
-		if id > 0 {
-			err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM account_folders WHERE parent_id=$1)`, id).Scan(&children)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if parentParent != nil || children {
-			return nil, infraerrors.BadRequest("ACCOUNT_FOLDER_DEPTH", "Folders support at most two levels")
-		}
+	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(246,1)`); err != nil {
+		return nil, err
 	}
 	payload, err := json.Marshal(rules)
 	if err != nil {
@@ -189,18 +202,46 @@ func (r *accountFolderRepository) UpdateTags(ctx context.Context, ids []int64, t
 	return count, tx.Commit()
 }
 
-func (r *accountFolderRepository) Preview(ctx context.Context, rules *service.AccountFolderRules) (*service.AccountFolderPreview, error) {
+func (r *accountFolderRepository) Preview(ctx context.Context, rules *service.AccountFolderRules, options ...service.AccountFolderPreviewOptions) (*service.AccountFolderPreview, error) {
+	if err := rules.Validate(); err != nil {
+		return nil, err
+	}
+	var opt service.AccountFolderPreviewOptions
+	if len(options) > 0 {
+		opt = options[0]
+	}
+	if opt.ID < 0 || (opt.ParentID != nil && *opt.ParentID <= 0) {
+		return nil, infraerrors.BadRequest("INVALID_ACCOUNT_FOLDER", "Invalid folder ID or parent")
+	}
 	payload, err := json.Marshal(rules)
 	if err != nil {
 		return nil, err
 	}
+	// Validate and query the hypothetical tree from one consistent read snapshot.
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if opt.ID > 0 {
+		var id int64
+		if err = tx.QueryRowContext(ctx, `SELECT id FROM account_folders WHERE id=$1`, opt.ID).Scan(&id); err != nil {
+			return nil, folderDBError(err)
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `SELECT account_folder_validate_topology($1,$2,$3::jsonb)`, opt.ID, opt.ParentID, string(payload)); err != nil {
+		return nil, folderDBError(err)
+	}
 	result := &service.AccountFolderPreview{Samples: []service.AccountFolderPreviewSample{}}
-	rows, err := r.db.QueryContext(ctx, `SELECT a.id,a.name,COUNT(*) OVER(),
-  COALESCE((SELECT jsonb_agg(f.id ORDER BY f.id) FROM account_folders f WHERE
-   account_matches_smart_folder(a.platform,a.type,a.status,a.name,a.extra,a.schedulable,a.expires_at,a.auto_pause_on_expired,a.rate_limit_reset_at,a.overload_until,a.temp_unschedulable_until,f.rules)), '[]'::jsonb)
-  FROM accounts a WHERE a.deleted_at IS NULL AND
-   account_matches_smart_folder(a.platform,a.type,a.status,a.name,a.extra,a.schedulable,a.expires_at,a.auto_pause_on_expired,a.rate_limit_reset_at,a.overload_until,a.temp_unschedulable_until,$1::jsonb)
-  ORDER BY a.id LIMIT 10`, string(payload))
+	rows, err := tx.QueryContext(ctx, `WITH scopes AS MATERIALIZED (
+   SELECT * FROM account_folder_rule_sets($1,$2,$3::jsonb)
+  ) SELECT a.id,a.name,COUNT(*) OVER(),
+  COALESCE((SELECT jsonb_agg(DISTINCT f.root_id ORDER BY f.root_id) FROM scopes f WHERE f.root_id>0 AND
+   account_matches_smart_folder_chain(a.platform,a.type,a.status,a.name,a.extra,a.schedulable,a.expires_at,a.auto_pause_on_expired,a.rate_limit_reset_at,a.overload_until,a.temp_unschedulable_until,f.rule_chain)), '[]'::jsonb)
+  FROM accounts a WHERE a.deleted_at IS NULL AND EXISTS (
+   SELECT 1 FROM scopes f WHERE f.root_id=$1 AND
+   account_matches_smart_folder_chain(a.platform,a.type,a.status,a.name,a.extra,a.schedulable,a.expires_at,a.auto_pause_on_expired,a.rate_limit_reset_at,a.overload_until,a.temp_unschedulable_until,f.rule_chain))
+  ORDER BY a.id LIMIT 10`, opt.ID, opt.ParentID, string(payload))
 	if err != nil {
 		return nil, err
 	}
@@ -216,5 +257,11 @@ func (r *accountFolderRepository) Preview(ctx context.Context, rules *service.Ac
 		}
 		result.Samples = append(result.Samples, sample)
 	}
-	return result, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if err = rows.Close(); err != nil {
+		return nil, err
+	}
+	return result, tx.Commit()
 }
