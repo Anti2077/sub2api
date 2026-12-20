@@ -206,6 +206,10 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/wiki/clients/rustdesk',
+    redirect: '/wiki/clients/todesk'
+  },
+  {
     path: '/wiki/:section/:slug',
     name: 'WikiArticle',
     component: () => import('@/features/wiki/WikiArticleView.vue'),

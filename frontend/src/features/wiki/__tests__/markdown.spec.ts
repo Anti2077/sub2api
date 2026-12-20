@@ -26,17 +26,17 @@ describe('Wiki Markdown rendering', () => {
 
   it('keeps only local wiki images with alt text and lazy loading', () => {
     const result = renderWikiMarkdown([
-      '![Network settings](/wiki/images/rustdesk/network.png)',
+      '![Network settings](/wiki/images/example/network.png)',
       '![External](https://example.com/tracker.png)',
       '![Traversal](/wiki/images/../secret.png)',
-      '<img src="/wiki/images/rustdesk/config.png" alt="Configuration" srcset="https://example.com/tracker.png">',
-      '<img src="/wiki/images/rustdesk/menu.png">',
+      '<img src="/wiki/images/example/config.png" alt="Configuration" srcset="https://example.com/tracker.png">',
+      '<img src="/wiki/images/example/menu.png">',
     ].join('\n\n'))
-    expect(result.html).toContain('src="/wiki/images/rustdesk/network.png"')
-    expect(result.html).toContain('src="/wiki/images/rustdesk/config.png"')
+    expect(result.html).toContain('src="/wiki/images/example/network.png"')
+    expect(result.html).toContain('src="/wiki/images/example/config.png"')
     expect(result.html).toContain('loading="lazy"')
     expect(result.html).toContain('decoding="async"')
-    expect(result.html).toContain('href="/wiki/images/rustdesk/network.png"')
+    expect(result.html).toContain('href="/wiki/images/example/network.png"')
     expect(result.html).toContain('aria-label="查看原图：Network settings"')
     expect(result.html).toContain('target="_blank"')
     expect(result.html).not.toContain('example.com/tracker.png')
