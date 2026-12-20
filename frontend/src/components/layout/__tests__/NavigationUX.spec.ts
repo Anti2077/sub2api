@@ -126,6 +126,7 @@ it('本站展示完整横标，配置自定义图标或其他站名时保留原�
 
 afterEach(() => {
   localStorage.removeItem('admin-navigation')
+  localStorage.removeItem('user-navigation')
   wrapper?.unmount()
   localStorage.removeItem('anti2077:reduce-motion')
   reduceMotion.value = systemReduced.value = false
@@ -135,6 +136,46 @@ afterEach(() => {
 })
 
 describe('navigation journeys', () => {
+  it('remembers the user layout independently of admin navigation, motion and the mobile drawer', async () => {
+    auth.isAdmin = false
+    auth.user.role = 'user'
+    await render('/usage')
+    const toRail = 'button[aria-label="admin.workbench.switchRail"]'
+    const toBar = 'button[aria-label="admin.workbench.switchBar"]'
+    expect(wrapper.get('.tide-bar a[href="/usage"]').classes()).toContain('selected')
+    await wrapper.get(toRail).trigger('click')
+    expect(wrapper.get('.chart-rail .is-current').attributes('href')).toBe('/usage')
+    expect(wrapper.find('a[href^="/admin/"]').exists()).toBe(false)
+    expect(wrapper.find('a[href="/custom/control"]').exists()).toBe(false)
+    expect(localStorage.getItem('user-navigation')).toBe('rail')
+    await wrapper.get('.motion-switch').trigger('click')
+    expect(wrapper.find('.chart-rail').exists()).toBe(true)
+    wrapper.unmount()
+
+    await render('/keys')
+    expect(wrapper.get('.chart-rail .is-current').attributes('href')).toBe('/keys')
+    desktop.value = false
+    await nextTick()
+    expect(wrapper.find(toBar).exists()).toBe(false)
+    await wrapper.get('.menu-trigger').trigger('click')
+    expect(wrapper.get('aside[role="dialog"]').attributes('aria-modal')).toBe('true')
+    desktop.value = true
+    await nextTick()
+    expect(app.mobileOpen).toBe(false)
+    await wrapper.get(toBar).trigger('click')
+    expect(localStorage.getItem('user-navigation')).toBe('bar')
+    expect(localStorage.getItem('admin-navigation')).toBe('rail')
+    expect(wrapper.find('.tide-bar').exists()).toBe(true)
+    auth.isAdmin = true
+    auth.user.role = 'admin'
+    await nextTick()
+    expect(wrapper.find('.chart-rail').exists()).toBe(true)
+    auth.isAdmin = false
+    auth.user.role = 'user'
+    await nextTick()
+    expect(wrapper.find('.tide-bar').exists()).toBe(true)
+  })
+
   it('places the motion setting before navigation and keeps it when the account or page changes', async () => {
     const router = await render('/dashboard')
     const control = wrapper.get('.bar-actions > [role="switch"]:first-child')
@@ -396,6 +437,7 @@ describe('navigation journeys', () => {
     app.backendModeEnabled = true
     await nextTick()
     expect(wrapper.findAll('nav a')).toHaveLength(0)
+    expect(wrapper.find('button[aria-label="admin.workbench.switchBar"]').exists()).toBe(false)
     auth.isAdmin = true
     auth.isSimpleMode = true
     await nextTick()

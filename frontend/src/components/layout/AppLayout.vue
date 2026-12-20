@@ -7,7 +7,7 @@
     </a>
     <AppSidebar :mobile="!desktop" :horizontal="horizontal" />
     <div class="chart-page" :inert="drawerOpen || undefined">
-      <AppHeader ref="header" :horizontal="horizontal" @toggle-navigation="toggleNavigation" />
+      <AppHeader ref="header" :horizontal="horizontal" :can-switch-navigation="canSwitchNavigation" @toggle-navigation="toggleNavigation" />
       <main id="workspace-content" ref="content" tabindex="-1" class="p-4 md:p-6 lg:p-8">
         <slot />
       </main>
@@ -32,12 +32,17 @@ const appStore = useAppStore()
 const authStore = useAuthStore()
 const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
 const desktop = useMediaQuery('(min-width: 1024px)')
+const canSwitchNavigation = computed(() => desktop.value && (authStore.isAdmin || !appStore.backendModeEnabled))
+const navigationKey = computed(() => authStore.isAdmin ? 'admin-navigation' : 'user-navigation')
 const sidebarMode = ref(false)
-try { sidebarMode.value = localStorage.getItem('admin-navigation') === 'rail' } catch { sidebarMode.value = false }
-const horizontal = computed(() => desktop.value && (authStore.isAdmin ? !sidebarMode.value : !appStore.backendModeEnabled))
+watch(navigationKey, (key) => {
+  try { sidebarMode.value = localStorage.getItem(key) === 'rail' } catch { sidebarMode.value = false }
+}, { immediate: true })
+const horizontal = computed(() => canSwitchNavigation.value && !sidebarMode.value)
 function toggleNavigation() {
+  if (!canSwitchNavigation.value) return
   sidebarMode.value = !sidebarMode.value
-  try { localStorage.setItem('admin-navigation', sidebarMode.value ? 'rail' : 'bar') } catch { return }
+  try { localStorage.setItem(navigationKey.value, sidebarMode.value ? 'rail' : 'bar') } catch { return }
 }
 const drawerOpen = computed(() => !desktop.value && appStore.mobileOpen)
 const header = ref<InstanceType<typeof AppHeader> | null>(null)

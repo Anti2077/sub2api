@@ -1048,7 +1048,8 @@ watch(() => route.path, () => {
   if (mobileOpen.value) closeMobile()
 })
 
-watch([() => route.path, () => currentSection.value?.key], revealCurrent, { flush: 'post' })
+watch(() => props.horizontal, () => { query.value = '' })
+watch([() => route.path, () => currentSection.value?.key, () => props.horizontal], revealCurrent, { flush: 'post' })
 
 watch(sidebarCollapsed, (compact) => {
   if (compact) query.value = ''

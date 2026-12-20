@@ -228,6 +228,56 @@ describe('user UsageView', () => {
     appStoreState.cachedPublicSettings = { allow_user_view_error_requests: true }
   })
 
+  describe('usage analysis preference', () => {
+    const key = 'user-usage-analysis-open'
+    const toggle = 'button[aria-controls="usage-analysis"]'
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+      localStorage.removeItem(key)
+    })
+
+    it('restores both choices on re-entry without recording temporary tab changes', async () => {
+      const first = mountUsageView()
+      await flushPromises()
+      expect(first.get(toggle).attributes('aria-expanded')).toBe('false')
+      expect(localStorage.getItem(key)).toBeNull()
+      await first.get(toggle).trigger('click')
+      expect(first.find('#usage-analysis').exists()).toBe(true)
+      await first.findAll('.usage-switch button')[1].trigger('click')
+      expect(first.find('#usage-analysis').exists()).toBe(false)
+      expect(localStorage.getItem(key)).toBe('true')
+      first.unmount()
+
+      const reopened = mountUsageView()
+      await flushPromises()
+      expect(reopened.get(toggle).attributes('aria-expanded')).toBe('true')
+      expect(reopened.find('#usage-analysis').exists()).toBe(true)
+      await reopened.get(toggle).trigger('click')
+      reopened.unmount()
+
+      const collapsed = mountUsageView()
+      await flushPromises()
+      expect(collapsed.get(toggle).attributes('aria-expanded')).toBe('false')
+      expect(collapsed.find('#usage-analysis').exists()).toBe(false)
+      collapsed.unmount()
+    })
+
+    it('keeps the toggle usable if the preference is invalid and storage is full', async () => {
+      localStorage.setItem(key, 'invalid')
+      const wrapper = mountUsageView()
+      await flushPromises()
+      expect(wrapper.get(toggle).attributes('aria-expanded')).toBe('false')
+      const error = new DOMException('Storage full', 'QuotaExceededError')
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw error })
+      await wrapper.get(toggle).trigger('click')
+      expect(log).toHaveBeenCalledWith(error)
+      expect(wrapper.find('#usage-analysis').exists()).toBe(true)
+      wrapper.unmount()
+    })
+  })
+
   it('opens the key selected in the key list without briefly requesting totals for all keys', async () => {
     locationQuery.api_key_id = '1'
     const wrapper = mountUsageView()

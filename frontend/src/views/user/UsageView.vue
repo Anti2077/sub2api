@@ -280,6 +280,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, useId, watch } from 'vue'
+import { useStorage } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { vTideTrack } from '@/components/common/tideTrack'
@@ -412,7 +413,11 @@ const getGranularityForRange = (start: string, end: string): 'day' | 'hour' => {
 }
 
 const route = useRoute()
-const showAnalysis = ref(false)
+const showAnalysis = useStorage('user-usage-analysis-open', false, undefined, {
+  writeDefaults: false,
+  listenToStorageChanges: false,
+  flush: 'sync',
+})
 const logsFailed = ref(false)
 const errorsFailed = ref(false)
 function isCalendarDay(value: unknown): value is string {

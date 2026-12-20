@@ -27,7 +27,7 @@
 
     <div class="bar-actions">
       <ReducedMotionSwitch />
-      <button v-if="authStore.isAdmin" type="button" class="bar-link hidden lg:flex"
+      <button v-if="canSwitchNavigation" type="button" class="bar-link hidden lg:flex"
         :title="t(horizontal ? 'admin.workbench.switchRail' : 'admin.workbench.switchBar')"
         :aria-label="t(horizontal ? 'admin.workbench.switchRail' : 'admin.workbench.switchBar')" @click="$emit('toggleNavigation')">
         <Icon :name="horizontal ? 'menu' : 'grid'" size="sm" />
@@ -249,7 +249,7 @@ import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { resolveRouteMetaKeys } from '@/router/title'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 
-defineProps<{ horizontal?: boolean }>()
+defineProps<{ horizontal?: boolean; canSwitchNavigation?: boolean }>()
 defineEmits<{ toggleNavigation: [] }>()
 const router = useRouter()
 const route = useRoute()

@@ -1,7 +1,9 @@
 <template>
-  <div class="relative" ref="containerRef">
+  <div class="relative min-w-0 max-w-full" ref="containerRef">
     <button
+      ref="triggerRef"
       type="button"
+      :aria-expanded="isOpen"
       @click="toggle"
       :class="['date-picker-trigger', isOpen && 'date-picker-trigger-open']"
     >
@@ -21,7 +23,7 @@
     </button>
 
     <Transition name="date-picker-dropdown">
-      <div v-if="isOpen" class="date-picker-dropdown">
+      <div v-if="isOpen" ref="dropdownRef" class="date-picker-dropdown">
         <!-- Quick presets -->
         <div class="date-picker-presets">
           <button
@@ -43,6 +45,7 @@
             <input
               type="date"
               v-model="localStartDate"
+              :aria-label="t('dates.startDate')"
               :max="localEndDate || tomorrow()"
               class="date-picker-input"
               @change="onDateChange"
@@ -56,6 +59,7 @@
             <input
               type="date"
               v-model="localEndDate"
+              :aria-label="t('dates.endDate')"
               :min="localStartDate"
               :max="tomorrow()"
               class="date-picker-input"
@@ -104,6 +108,8 @@ const { t, locale } = useI18n()
 
 const isOpen = ref(false)
 const containerRef = ref<HTMLElement | null>(null)
+const triggerRef = ref<HTMLButtonElement | null>(null)
+const dropdownRef = ref<HTMLElement | null>(null)
 const localStartDate = ref(props.startDate)
 const localEndDate = ref(props.endDate)
 const activePreset = ref<string | null>('last24Hours')
@@ -260,6 +266,43 @@ const toggle = () => {
   isOpen.value = !isOpen.value
 }
 
+watch(isOpen, (open, _, onCleanup) => {
+  const anchor = containerRef.value
+  const panel = dropdownRef.value
+  if (!open || !anchor || !panel) return
+
+  const reposition = () => {
+    const margin = 8
+    const viewportWidth = document.documentElement.clientWidth || window.innerWidth
+    const rect = anchor.getBoundingClientRect()
+    panel.style.maxWidth = `${viewportWidth - 2 * margin}px`
+    const width = panel.offsetWidth
+    const preferred = rect.left + width <= viewportWidth - margin ? rect.left : rect.right - width
+    const left = Math.max(margin, Math.min(preferred, viewportWidth - margin - width))
+    panel.style.left = `${left - rect.left}px`
+
+    const below = window.innerHeight - rect.bottom - 2 * margin
+    const above = rect.top - 2 * margin
+    const fullHeight = panel.scrollHeight + (panel.offsetHeight - panel.clientHeight)
+    const flip = fullHeight > below && above > below
+    panel.style.top = flip ? 'auto' : `calc(100% + ${margin}px)`
+    panel.style.bottom = flip ? `calc(100% + ${margin}px)` : 'auto'
+    panel.style.maxHeight = `${Math.max(0, flip ? above : below)}px`
+  }
+
+  reposition()
+  const observer = new ResizeObserver(reposition)
+  observer.observe(anchor)
+  observer.observe(panel)
+  window.addEventListener('resize', reposition)
+  window.addEventListener('scroll', reposition, true)
+  onCleanup(() => {
+    observer.disconnect()
+    window.removeEventListener('resize', reposition)
+    window.removeEventListener('scroll', reposition, true)
+  })
+}, { flush: 'post' })
+
 const apply = () => {
   emit('update:startDate', localStartDate.value)
   emit('update:endDate', localEndDate.value)
@@ -269,6 +312,7 @@ const apply = () => {
     preset: activePreset.value
   })
   isOpen.value = false
+  triggerRef.value?.focus({ preventScroll: true })
 }
 
 const handleClickOutside = (event: MouseEvent) => {
@@ -280,6 +324,7 @@ const handleClickOutside = (event: MouseEvent) => {
 const handleEscape = (event: KeyboardEvent) => {
   if (event.key === 'Escape' && isOpen.value) {
     isOpen.value = false
+    triggerRef.value?.focus({ preventScroll: true })
   }
 }
 
@@ -323,7 +368,7 @@ onUnmounted(() => {
 
 <style scoped>
 .date-picker-trigger {
-  @apply flex items-center gap-2;
+  @apply flex max-w-full items-center gap-2;
   @apply rounded-lg px-3 py-2 text-sm;
   @apply bg-white dark:bg-dark-800;
   @apply border border-gray-200 dark:border-control-border;
@@ -351,13 +396,12 @@ onUnmounted(() => {
 }
 
 .date-picker-dropdown {
-  @apply absolute left-0 z-[100] mt-2;
+  @apply absolute z-[100] w-[22rem] overflow-y-auto overscroll-contain;
+  container-type: inline-size;
   @apply bg-white dark:bg-dark-800;
   @apply rounded-xl;
   @apply border border-gray-200 dark:border-dark-700;
   @apply shadow-lg shadow-black/10 dark:shadow-black/30;
-  @apply overflow-hidden;
-  @apply min-w-[320px];
 }
 
 .date-picker-presets {
@@ -385,7 +429,7 @@ onUnmounted(() => {
 }
 
 .date-picker-field {
-  @apply flex-1;
+  @apply min-w-0 flex-1;
 }
 
 .date-picker-label {
@@ -393,7 +437,7 @@ onUnmounted(() => {
 }
 
 .date-picker-input {
-  @apply w-full rounded-md px-2 py-1.5 text-sm;
+  @apply min-w-0 w-full rounded-md px-2 py-1.5 text-sm;
   @apply bg-gray-50 dark:bg-dark-700;
   @apply border border-gray-200 dark:border-control-border;
   @apply text-gray-900 dark:text-gray-100;
@@ -413,6 +457,12 @@ onUnmounted(() => {
   @apply flex items-center justify-center pb-1;
 }
 
+@container (max-width: 21rem) {
+  .date-picker-custom { flex-direction: column; align-items: stretch; }
+  .date-picker-field { flex: none; }
+  .date-picker-separator { display: none; }
+}
+
 .date-picker-actions {
   @apply flex justify-end p-2 pt-0;
 }
@@ -427,7 +477,7 @@ onUnmounted(() => {
 /* Dropdown animation */
 .date-picker-dropdown-enter-active,
 .date-picker-dropdown-leave-active {
-  transition: all 0.2s ease;
+  transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
 .date-picker-dropdown-enter-from,
