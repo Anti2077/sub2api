@@ -78,6 +78,10 @@ func (s *APIKeyService) ResolveAPIKeyGroup(ctx context.Context, key *APIKey, mod
 	out.PricingGroups = nil
 	out.AvailableGroups = nil
 	out.AvailableModels = nil
+	out.ListingModelsByGroup = nil
+	if model == "" {
+		out.ListingModelsByGroup = make(map[int64][]string, len(key.GroupIDs))
+	}
 	seen := map[string]bool{}
 	bestRate := -1.0
 	var bound *Group
@@ -97,6 +101,9 @@ func (s *APIKeyService) ResolveAPIKeyGroup(ctx context.Context, key *APIKey, mod
 			models = group.ModelAllowlist.FilterForListing(models)
 		}
 		out.AvailableGroups = append(out.AvailableGroups, group)
+		if model == "" {
+			out.ListingModelsByGroup[id] = models
+		}
 		for _, name := range models {
 			if name != "" && !strings.Contains(name, "*") && !seen[name] {
 				seen[name] = true

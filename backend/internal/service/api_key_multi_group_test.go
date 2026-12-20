@@ -64,6 +64,18 @@ func aggregateFixture() (*APIKeyService, *APIKey, map[int64]*Group) {
 	return svc, key, groups
 }
 
+func TestAggregateKeyCatalogRetainsAuthorizedSourcesOnly(t *testing.T) {
+	service, key, groups := aggregateFixture()
+	groups[2].ModelAllowlist = GroupModelAllowlist{Enabled: true, Models: []string{"shared"}}
+	listed, err := service.ResolveAPIKeyGroup(context.Background(), key, "", "")
+	require.NoError(t, err)
+	require.Equal(t, map[int64][]string{1: {"gpt-test", "shared"}, 2: {"shared"}}, listed.ListingModelsByGroup)
+	require.Nil(t, key.ListingModelsByGroup)
+	routed, err := service.ResolveAPIKeyGroup(context.Background(), key, "shared", "")
+	require.NoError(t, err)
+	require.Nil(t, routed.ListingModelsByGroup)
+}
+
 func TestAggregateKeyRoutesByModelAndDoesNotMutateCachedKey(t *testing.T) {
 	svc, key, groups := aggregateFixture()
 	out, err := svc.ResolveAPIKeyGroup(context.Background(), key, "claude-test", "")
