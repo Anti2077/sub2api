@@ -233,3 +233,17 @@ func TestSmartFolderLegacyRuntimeRulesFailClosedIntegration(t *testing.T) {
 	require.False(t, legacy)
 	require.True(t, current)
 }
+
+func TestSmartFolderCanonicalRelayTagsIntegration(t *testing.T) {
+	// Exact existing production rules must match new payloads while legacy labels
+	// remain queryable; exclusions and the legacy SQL signature must agree.
+	extra := `{"account_tags":["供应商：biubiu","用途：生图","上游:biubiu","用途:生图"]}`
+	for _, tag := range []string{"上游:biubiu", "用途:生图", "供应商：biubiu", "用途：生图"} {
+		rules, err := json.Marshal(service.AccountFolderRules{Tags: []string{tag}})
+		require.NoError(t, err)
+		var legacy, current bool
+		require.NoError(t, integrationDB.QueryRow(`SELECT account_matches_smart_folder('openai','apikey','active','relay',$1::jsonb,true,NULL,$2::jsonb), account_matches_smart_folder('openai','apikey','active','relay',$1::jsonb,true,NULL,true,NULL,NULL,NULL,$2::jsonb)`, extra, string(rules)).Scan(&legacy, &current))
+		require.True(t, legacy, tag)
+		require.True(t, current, tag)
+	}
+}

@@ -346,7 +346,7 @@ func TestImportDataExplicitEmptyGroupIDsSkipsDefaultGroup(t *testing.T) {
 
 func TestImportDataPreservesExplicitRelayOptOut(t *testing.T) {
 	router, adminSvc := setupAccountDataRouter()
-	body := []byte(`{"data":{"type":"sub2api-data","version":1,"proxies":[],"accounts":[{"name":"relay","platform":"openai","type":"apikey","credentials":{"base_url":"https://relay.example","api_key":"fixture","pool_mode":false},"extra":{"upstream_billing_probe_enabled":false,"upstream_billing_rate_sync_enabled":false},"account_template":"direct"}]}}`)
+	body := []byte(`{"data":{"type":"sub2api-data","version":1,"proxies":[],"accounts":[{"name":"relay","platform":"openai","type":"apikey","credentials":{"base_url":"https://relay.example","api_key":"fixture","pool_mode":false},"extra":{"upstream_billing_probe_enabled":false,"upstream_billing_rate_sync_enabled":false,"account_tags":["供应商：biubiu","用途：生图","keep"]},"account_template":"direct"}]}}`)
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/accounts/data", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -359,5 +359,6 @@ func TestImportDataPreservesExplicitRelayOptOut(t *testing.T) {
 	require.NotNil(t, input.RateSyncEnabled)
 	require.False(t, *input.RateSyncEnabled)
 	require.Equal(t, "direct", input.AccountTemplate)
+	require.Equal(t, []any{"供应商：biubiu", "用途：生图", "keep"}, input.Extra[service.AccountTagsExtraKey])
 	require.Equal(t, false, input.Credentials["pool_mode"])
 }

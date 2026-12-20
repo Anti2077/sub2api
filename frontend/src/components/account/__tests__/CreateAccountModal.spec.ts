@@ -1585,3 +1585,25 @@ it('applies relay defaults in the create payload and preserves an explicit pool 
   expect(payload.upstream_billing_rate_sync_enabled).toBe(true)
   expect(payload.upstream_billing_group_sync_enabled).toBe(false)
 })
+
+// These exact rule labels are the existing production classification contract.
+it('creates a relay payload that matches existing provider and image folders', async () => {
+ const wrapper = mountModal()
+ await selectButtonByText(wrapper, 'OpenAI')
+ await selectButtonByText(wrapper, 'API Key')
+ await wrapper.get('form#create-account-form input[type="text"]').setValue('Image relay')
+ await wrapper.get('input[type="password"]').setValue('test-key')
+ await wrapper.get('input[placeholder="https://api.openai.com"]').setValue('https://relay.example/v1')
+ await wrapper.get('[data-testid="template-provider"]').setValue(' biubiu ')
+ await wrapper.get('[data-testid="template-usage"]').setValue(' 生图 ')
+ wrapper.findComponent(AccountTagsInput).vm.$emit('update:modelValue', ['供应商：biubiu', 'legacy'])
+ await flushPromises()
+ await wrapper.get('#create-account-form').trigger('submit.prevent')
+ await flushPromises()
+ const tags = createAccountMock.mock.calls.at(-1)![0].extra.account_tags
+ expect(tags).toEqual(expect.arrayContaining(['供应商：biubiu', 'legacy']))
+ for (const existingFolder of [{ tags: ['上游:biubiu'] }, { tags: ['用途:生图'] }]) {
+  expect(existingFolder.tags.every(tag => tags.includes(tag))).toBe(true)
+ }
+ wrapper.unmount()
+})

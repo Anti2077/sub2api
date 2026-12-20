@@ -501,7 +501,7 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 	if err := applyRelayCreateDefaults(input, accountExtra); err != nil {
 		return nil, err
 	}
-	if err := NormalizeAccountTagsExtra(accountExtra); err != nil {
+	if err := normalizeCreateAccountTagsExtra(accountExtra); err != nil {
 		return nil, err
 	}
 	if input.Platform == PlatformTypeSafe && input.Type != AccountTypeAPIKey {

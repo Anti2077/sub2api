@@ -8,7 +8,7 @@ describe('relay template boundaries', () => {
     expect(isRelayEndpoint('typesafe', 'apikey', 'https://relay.example')).toBe(false)
   })
   it('creates labels only from explicit provider and usage values', () => {
-    expect(connectionTemplateTags(' Biubiu ', ' GPT文本 ')).toEqual(['供应商：Biubiu', '用途：GPT文本'])
+    expect(connectionTemplateTags(' Biubiu ', ' GPT文本 ')).toEqual(['上游:Biubiu', '用途:GPT文本'])
     expect(connectionTemplateTags('', '')).toEqual([])
   })
 })

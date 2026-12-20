@@ -1,8 +1,10 @@
 package service
 
 import (
-	"github.com/stretchr/testify/require"
+	"fmt"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestRelayCreateDefaultsAndExplicitOverrides(t *testing.T) {
@@ -24,10 +26,11 @@ func TestRelayCreateDefaultsAndExplicitOverrides(t *testing.T) {
 			require.Equal(t, tc.wantPool, account.IsPoolMode())
 			require.Equal(t, tc.wantProbe, upstreamBillingProbeEnabled(account))
 			require.Equal(t, tc.wantRate, account.Extra[UpstreamBillingRateSyncEnabledExtraKey] == true)
-			if tc.name == "defaults" {
+			switch tc.name {
+			case "defaults":
 				require.Equal(t, []int{403}, account.Credentials["custom_error_codes"])
 				require.NotContains(t, tc.credentials, "pool_mode")
-			} else if tc.name == "explicit off" {
+			case "explicit off":
 				require.Equal(t, []int{429}, account.Credentials["custom_error_codes"])
 				require.Equal(t, false, account.Extra[UpstreamBillingProbeEnabledExtraKey])
 			}
@@ -66,4 +69,33 @@ func TestRelayTemplateValidation(t *testing.T) {
 		_, err := buildAccountForCreate(input, nil)
 		require.Error(t, err)
 	}
+}
+
+func TestRelayCreateTagsKeepLegacyAndMatchExistingFolders(t *testing.T) {
+	// Decoded JSON arrays and typed arrays share validation; create and copy
+	// call the same builder. The folder labels are fixed production rules.
+	for _, tags := range []any{[]string{"供应商：biubiu", "用途：生图", "keep"}, []any{"供应商：biubiu", "用途：生图", "keep"}, []string{"上游:biubiu", "用途:生图", "keep"}} {
+		extra := map[string]any{AccountTagsExtraKey: tags}
+		a, err := buildAccountForCreate(&CreateAccountInput{Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"base_url": "https://relay.example"}}, extra)
+		require.NoError(t, err)
+		require.Contains(t, a.Extra[AccountTagsExtraKey], "上游:biubiu")
+		require.Contains(t, a.Extra[AccountTagsExtraKey], "用途:生图")
+		require.Contains(t, a.Extra[AccountTagsExtraKey], "keep")
+		if values, ok := tags.([]string); ok && values[0] == "上游:biubiu" {
+			require.Len(t, a.Extra[AccountTagsExtraKey], 3)
+		} else {
+			require.Contains(t, a.Extra[AccountTagsExtraKey], "供应商：biubiu")
+			require.Contains(t, a.Extra[AccountTagsExtraKey], "用途：生图")
+			require.Len(t, a.Extra[AccountTagsExtraKey], 5)
+		}
+	}
+}
+
+func TestRelayCreateTagAliasesRespectLimit(t *testing.T) {
+	tags := []string{"供应商：biubiu"}
+	for i := 1; i < MaxAccountTags; i++ {
+		tags = append(tags, fmt.Sprint("tag-", i))
+	}
+	_, err := buildAccountForCreate(&CreateAccountInput{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}, map[string]any{AccountTagsExtraKey: tags})
+	require.Error(t, err) // Never drop a legacy label to make room for an alias.
 }

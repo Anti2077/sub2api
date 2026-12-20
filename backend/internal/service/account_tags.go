@@ -69,3 +69,32 @@ func NormalizeAccountTagsExtra(extra map[string]any) error {
 	extra[AccountTagsExtraKey] = normalized
 	return nil
 }
+
+// normalizeCreateAccountTagsExtra adds aliases only on creation (including copy
+// and management JSON import). Existing labels and saved rules remain intact.
+func normalizeCreateAccountTagsExtra(extra map[string]any) error {
+	if err := NormalizeAccountTagsExtra(extra); err != nil {
+		return err
+	}
+	tags, ok := extra[AccountTagsExtraKey].([]string)
+	if !ok {
+		return nil
+	}
+	aliases := append([]string(nil), tags...)
+	for _, tag := range tags {
+		for _, prefix := range []struct{ old, canonical string }{
+			{"供应商：", "上游:"}, {"供应商:", "上游:"}, {"上游：", "上游:"}, {"用途：", "用途:"},
+		} {
+			if value, found := strings.CutPrefix(tag, prefix.old); found && strings.TrimSpace(value) != "" {
+				aliases = append(aliases, prefix.canonical+strings.TrimSpace(value))
+				break
+			}
+		}
+	}
+	normalized, err := NormalizeAccountTags(aliases)
+	if err != nil {
+		return err
+	}
+	extra[AccountTagsExtraKey] = normalized
+	return nil
+}

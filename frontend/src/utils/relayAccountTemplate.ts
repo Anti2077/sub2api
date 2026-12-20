@@ -8,5 +8,5 @@ export function isRelayEndpoint(platform: string, type: string, baseURL: string)
   } catch { return false }
 }
 export function connectionTemplateTags(provider: string, usage: string): string[] {
-  return [provider.trim() ? `供应商：${provider.trim()}` : '', usage.trim() ? `用途：${usage.trim()}` : ''].filter(Boolean)
+  return [provider.trim() ? `上游:${provider.trim()}` : '', usage.trim() ? `用途:${usage.trim()}` : ''].filter(Boolean)
 }

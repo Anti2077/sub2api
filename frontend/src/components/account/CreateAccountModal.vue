@@ -78,8 +78,8 @@
           </select>
         </label>
         <p class="input-hint">{{ t('admin.accounts.relayTemplate.hint') }}</p>
-        <label class="block"><span class="input-label">{{ t('admin.accounts.relayTemplate.provider') }}</span><input v-model="templateProvider" maxlength="60" class="input" /></label>
-        <label class="block"><span class="input-label">{{ t('admin.accounts.relayTemplate.usage') }}</span><input v-model="templateUsage" maxlength="60" class="input" /></label>
+        <label class="block"><span class="input-label">{{ t('admin.accounts.relayTemplate.provider') }}</span><input v-model="templateProvider" data-testid="template-provider" maxlength="60" class="input" /></label>
+        <label class="block"><span class="input-label">{{ t('admin.accounts.relayTemplate.usage') }}</span><input v-model="templateUsage" data-testid="template-usage" maxlength="60" class="input" /></label>
         <label class="flex items-center gap-2"><input v-model="poolModeEnabled" type="checkbox" @change="relayTouched.pool = true" />{{ t('admin.accounts.poolMode') }}</label>
         <label class="flex items-center gap-2"><input v-model="customErrorCodesEnabled" type="checkbox" @change="relayTouched.codes = true" />{{ t('admin.accounts.customErrorCodes') }}</label>
         <label class="flex items-center gap-2"><input v-model="upstreamRateSyncEnabled" type="checkbox" @change="relayTouched.rate = true" />{{ t('admin.accounts.relayTemplate.rateSync') }}</label>

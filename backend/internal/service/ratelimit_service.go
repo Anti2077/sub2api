@@ -3149,5 +3149,8 @@ func poolModeRetryableResponse(account *Account, status int, body []byte) bool {
 	if account == nil || !account.IsPoolMode() || !account.IsPoolModeRetryableStatus(status) {
 		return false
 	}
-	return !(status == http.StatusForbidden && account.IsCustomErrorCodesEnabled() && account.ShouldHandleErrorCode(status) && isRelayBalance403(account, body))
+	if status == http.StatusForbidden && account.IsCustomErrorCodesEnabled() && account.ShouldHandleErrorCode(status) && isRelayBalance403(account, body) {
+		return false
+	}
+	return true
 }
