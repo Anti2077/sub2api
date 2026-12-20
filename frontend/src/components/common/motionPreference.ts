@@ -1,25 +1,42 @@
 import { computed, ref } from 'vue'
-import { useMediaQuery } from '@vueuse/core'
 
 const key = 'anti2077:reduce-motion'
-export const reduceMotion = ref(false)
+const media = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-reduced-motion: no-preference)') : undefined
+const systemReduced = ref(media?.matches === false)
 
-try {
-  reduceMotion.value = localStorage.getItem(key) === '1'
-} catch {
-  reduceMotion.value = false
+function updateSystem() {
+  systemReduced.value = media?.matches === false
 }
 
-export function toggleReducedMotion() {
-  reduceMotion.value = !reduceMotion.value
+media?.addEventListener?.('change', updateSystem)
+import.meta.hot?.dispose(() => media?.removeEventListener?.('change', updateSystem))
+
+function readOverride() {
   try {
-    localStorage.setItem(key, reduceMotion.value ? '1' : '0')
+    const stored = localStorage.getItem(key)
+    if (stored === '1') return true
+    if (stored === 'full') return false
+    return null
+  } catch {
+    return null
+  }
+}
+
+export const motionOverride = ref<boolean | null>(readOverride())
+export const reduceMotion = computed(() => motionOverride.value ?? systemReduced.value)
+export const followingReducedSystem = computed(() => motionOverride.value === null && systemReduced.value)
+
+export function toggleReducedMotion() {
+  const next = !reduceMotion.value
+  const followSystem = next === systemReduced.value
+  motionOverride.value = followSystem ? null : next
+  try {
+    localStorage.setItem(key, followSystem ? '0' : next ? '1' : 'full')
   } catch {
     return
   }
 }
 
 export function useMotionAllowed() {
-  const allowed = useMediaQuery('(prefers-reduced-motion: no-preference)')
-  return computed(() => allowed.value && !reduceMotion.value)
+  return computed(() => !reduceMotion.value)
 }

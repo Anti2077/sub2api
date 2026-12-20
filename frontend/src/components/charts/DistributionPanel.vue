@@ -292,7 +292,7 @@ th:first-child, .first { text-align: start; }
   .segments span { transition: flex-grow .35s var(--ease-tide), opacity .2s, box-shadow .2s; }
   .data-row td { transition: background .15s; }
 }
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+@media (hover: hover) and (pointer: fine) and (forced-colors: none) {
   .summary .segments { transition: transform .42s var(--ease-tide), box-shadow .22s; }
   .prism-plane.lit .segments { box-shadow: 0 4px 0 color-mix(in srgb, var(--tone) 48%, #0a2143), 0 8px 10px -3px #092c5554; }
   .prism-plane.lit .segments span { box-shadow: inset 0 2px 0 #ffffff56, inset 0 -2px 0 #06254438; }

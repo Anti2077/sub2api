@@ -1,9 +1,8 @@
 <template>
-  <button type="button" class="motion-switch" role="switch" :aria-checked="enabled"
-    :aria-disabled="systemReduced || undefined" :aria-label="label" :title="hint"
-    @click="!systemReduced && toggleReducedMotion()">
+  <button type="button" class="motion-switch" role="switch" :aria-checked="reduceMotion"
+    :aria-label="label" :title="t('accessPanel.motionHint')" @click="toggleReducedMotion">
     <span class="full">{{ label }}</span>
-    <span class="compact" aria-hidden="true">{{ t(systemReduced ? 'accessPanel.motionSystemShort' : 'accessPanel.reduceMotionShort') }}</span>
+    <span class="compact" aria-hidden="true">{{ t(followingReducedSystem ? 'accessPanel.motionSystemShort' : 'accessPanel.reduceMotionShort') }}</span>
     <span class="track" aria-hidden="true"><span /></span>
   </button>
 </template>
@@ -11,14 +10,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useMediaQuery } from '@vueuse/core'
-import { reduceMotion, toggleReducedMotion } from '@/components/common/motionPreference'
+import { followingReducedSystem, reduceMotion, toggleReducedMotion } from '@/components/common/motionPreference'
 
 const { t } = useI18n()
-const systemReduced = useMediaQuery('(prefers-reduced-motion: reduce)')
-const enabled = computed(() => systemReduced.value || reduceMotion.value)
-const label = computed(() => t(systemReduced.value ? 'accessPanel.motionSystem' : 'accessPanel.reduceMotion'))
-const hint = computed(() => systemReduced.value ? label.value : t('accessPanel.motionHint'))
+const label = computed(() => t(followingReducedSystem.value ? 'accessPanel.motionSystem' : 'accessPanel.reduceMotion'))
 </script>
 
 <style scoped>
@@ -30,7 +25,6 @@ const hint = computed(() => systemReduced.value ? label.value : t('accessPanel.m
 .motion-switch:is(:hover, :focus-visible) { background: var(--well); }
 .motion-switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .motion-switch[aria-checked=true] { color: var(--link); }
-.motion-switch[aria-disabled=true] { cursor: default; }
 .compact { display: none; }
 .track {
   display: flex; align-items: center; width: 34px; height: 20px; padding: 3px;

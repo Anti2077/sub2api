@@ -3,10 +3,20 @@ import { nextTick, reactive, ref } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AppLayout from '../AppLayout.vue'
-import { reduceMotion } from '@/components/common/motionPreference'
+import { motionOverride } from '@/components/common/motionPreference'
 
 const desktop = ref(true)
-const systemReduced = ref(false)
+const system = vi.hoisted(() => {
+  const media = Object.assign(new EventTarget(), { matches: true })
+  const original = window.matchMedia
+  vi.stubGlobal('matchMedia', (query: string) => query.includes('prefers-reduced-motion') ? media : original(query))
+  return media
+})
+
+function setSystemReduced(reduced: boolean) {
+  system.matches = !reduced
+  system.dispatchEvent(new Event('change'))
+}
 const app = reactive({
   mobileOpen: false,
   sidebarCollapsed: false,
@@ -51,7 +61,7 @@ const translate = (key: string) => key
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: translate }) }))
 vi.mock('@/i18n', () => ({ i18n: {} }))
-vi.mock('@vueuse/core', () => ({ useMediaQuery: (query: string) => query.includes('prefers-reduced-motion') ? systemReduced : desktop }))
+vi.mock('@vueuse/core', () => ({ useMediaQuery: () => desktop }))
 vi.mock('@/stores', () => ({
   useAppStore: () => app,
   useAuthStore: () => auth,
@@ -129,7 +139,8 @@ afterEach(() => {
   localStorage.removeItem('user-navigation')
   wrapper?.unmount()
   localStorage.removeItem('anti2077:reduce-motion')
-  reduceMotion.value = systemReduced.value = false
+  motionOverride.value = null
+  setSystemReduced(false)
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
   vi.clearAllMocks()
   document.body.style.overflow = ''
@@ -197,17 +208,29 @@ describe('navigation journeys', () => {
     expect(localStorage.getItem('anti2077:reduce-motion')).toBe('0')
   })
 
-  it('reflects the system setting without overwriting a personal choice', async () => {
+  it('allows opting out of system reduction and returning to system control', async () => {
     await render('/dashboard')
     const control = wrapper.get('.motion-switch')
-    systemReduced.value = true
+    setSystemReduced(true)
     await nextTick()
     expect(control.attributes('aria-checked')).toBe('true')
-    expect(control.attributes('aria-disabled')).toBe('true')
+    expect(control.attributes('aria-disabled')).toBeUndefined()
     expect(control.attributes('aria-label')).toBe('accessPanel.motionSystem')
     await control.trigger('click')
-    expect(localStorage.getItem('anti2077:reduce-motion')).toBeNull()
-    systemReduced.value = false
+    expect(control.attributes('aria-checked')).toBe('false')
+    expect(control.attributes('aria-label')).toBe('accessPanel.reduceMotion')
+    expect(wrapper.get('.chart-shell').attributes('data-reduced-motion')).toBeUndefined()
+    expect(localStorage.getItem('anti2077:reduce-motion')).toBe('full')
+    expect(localStorage.getItem('admin-navigation')).toBe('rail')
+    setSystemReduced(false)
+    setSystemReduced(true)
+    await nextTick()
+    expect(control.attributes('aria-checked')).toBe('false')
+    await control.trigger('click')
+    expect(control.attributes('aria-checked')).toBe('true')
+    expect(control.attributes('aria-label')).toBe('accessPanel.motionSystem')
+    expect(wrapper.get('.chart-shell').attributes('data-reduced-motion')).toBe('true')
+    setSystemReduced(false)
     await nextTick()
     expect(control.attributes('aria-checked')).toBe('false')
   })

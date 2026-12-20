@@ -1,10 +1,10 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import PrismCard from '../PrismCard.vue'
-import { reduceMotion } from '../motionPreference'
+import { motionOverride } from '../motionPreference'
 
 afterEach(() => {
-  reduceMotion.value = false
+  motionOverride.value = null
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -23,14 +23,14 @@ describe('PrismCard', () => {
     pending?.(0)
     expect(plane.classes()).toContain('lit')
     await move()
-    reduceMotion.value = true
+    motionOverride.value = true
     expect(plane.classes()).not.toContain('lit')
     expect(pending).toBeUndefined()
     await move()
     expect(pending).toBeUndefined()
     expect(wrapper.classes()).toContain('is-static')
     expect(wrapper.attributes('tabindex')).toBe('0')
-    reduceMotion.value = false
+    motionOverride.value = false
     await move()
     pending?.(0)
     expect(plane.classes()).toContain('lit')

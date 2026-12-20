@@ -17,7 +17,6 @@ let field: ReturnType<typeof createSmokeField> | undefined
 let resize: ResizeObserver | undefined
 let intersection: IntersectionObserver | undefined
 let theme: MutationObserver | undefined
-let reduced: MediaQueryList | undefined
 let contrast: MediaQueryList | undefined
 let visible = true
 let frame: number | undefined
@@ -82,7 +81,7 @@ function fit() {
   const canvas = surface.value
   if (!canvas) return
   const { clientWidth: width, clientHeight: height } = canvas
-  if (!width || !height || reduceMotion.value || reduced?.matches || contrast?.matches) {
+  if (!width || !height || reduceMotion.value || contrast?.matches) {
     field = undefined
     canvas.width = 0
   } else {
@@ -101,14 +100,12 @@ function fit() {
 }
 
 watch([smokePaused, () => props.suspended], sync)
-watch(reduceMotion, fit)
+watch(reduceMotion, fit, { flush: 'sync' })
 
 onMounted(() => {
   const canvas = surface.value
   if (!canvas) return
-  reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')
   contrast = window.matchMedia?.('(forced-colors: active), (prefers-contrast: more)')
-  reduced?.addEventListener?.('change', fit)
   contrast?.addEventListener?.('change', fit)
   if (window.ResizeObserver) {
     resize = new ResizeObserver(fit)
@@ -136,7 +133,6 @@ onBeforeUnmount(() => {
   resize?.disconnect()
   intersection?.disconnect()
   theme?.disconnect()
-  reduced?.removeEventListener?.('change', fit)
   contrast?.removeEventListener?.('change', fit)
   window.removeEventListener('resize', fit)
   window.removeEventListener('pointermove', move)
@@ -152,7 +148,7 @@ onBeforeUnmount(() => {
   opacity: .26;
 }
 html.dark .smoke-backdrop { opacity: .32; }
-@media print, (prefers-reduced-motion: reduce), (forced-colors: active), (prefers-contrast: more) {
+@media print, (forced-colors: active), (prefers-contrast: more) {
   .smoke-backdrop { display: none; }
 }
 </style>

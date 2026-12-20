@@ -23,7 +23,7 @@ let motion: MediaQueryList | undefined
 function move(event: PointerEvent) {
   if (reduceMotion.value || event.pointerType === 'touch' || typeof window.matchMedia !== 'function') return
   if (!motion) {
-    motion = window.matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none)')
+    motion = window.matchMedia('(hover: hover) and (pointer: fine) and (forced-colors: none)')
     motion.addEventListener?.('change', reset)
   }
   if (!motion.matches) return
@@ -73,7 +73,7 @@ onBeforeUnmount(() => {
 .is-round { --prism-radius: 50%; }
 .is-reading:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .laminate { display: none; }
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+@media (forced-colors: none) {
   .prism-plane, .prism-plane :deep([data-space]) { transform-style: preserve-3d; }
   .prism-plane { transition: transform .46s var(--ease-tide), box-shadow .46s ease; }
   .prism-plane :deep([data-depth]) { transition: transform .42s var(--ease-tide); }
@@ -105,7 +105,7 @@ onBeforeUnmount(() => {
     box-shadow: 0 12px 25px -13px #225ca565;
   }
 }
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+@media (hover: hover) and (pointer: fine) and (forced-colors: none) {
   .prism-plane.lit {
     transform: perspective(var(--prism-lens)) translateY(var(--rise, -2px)) rotateX(var(--pitch)) rotateY(var(--yaw)) translateZ(5px) scale(1.008);
     box-shadow: calc(-.65 * var(--dx)) calc(12px - var(--dy)) 30px -12px #092f5970;

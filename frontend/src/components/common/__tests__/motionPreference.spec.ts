@@ -7,6 +7,23 @@ afterEach(() => {
 })
 
 describe('motion preference', () => {
+  it('requires an explicit opt-in for full motion on a reduced system and remembers it', async () => {
+    const system = Object.assign(new EventTarget(), { matches: false })
+    vi.stubGlobal('matchMedia', () => system)
+    localStorage.setItem('anti2077:reduce-motion', '0')
+    const first = await import('../motionPreference')
+    expect(first.followingReducedSystem.value).toBe(true)
+    expect(first.useMotionAllowed().value).toBe(false)
+    first.toggleReducedMotion()
+    vi.resetModules()
+    const second = await import('../motionPreference')
+    expect(second.reduceMotion.value).toBe(false)
+    expect(second.followingReducedSystem.value).toBe(false)
+    expect(second.useMotionAllowed().value).toBe(true)
+    second.toggleReducedMotion()
+    expect(second.followingReducedSystem.value).toBe(true)
+  })
+
   it('restores the browser choice on the next load', async () => {
     const first = await import('../motionPreference')
     expect(first.reduceMotion.value).toBe(false)

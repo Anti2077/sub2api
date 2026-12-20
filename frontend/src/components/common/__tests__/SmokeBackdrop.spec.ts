@@ -1,13 +1,19 @@
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { reduceMotion } from '../motionPreference'
+import { motionOverride, toggleReducedMotion } from '../motionPreference'
 import SmokeBackdrop from '../SmokeBackdrop.vue'
 import SmokeToggle from '../SmokeToggle.vue'
 import * as smokeField from '../smokeField'
 import { smokeAvailable, smokePaused } from '../smokeMotion'
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+
+const noPreference = vi.hoisted(() => {
+  const media = Object.assign(new EventTarget(), { matches: true })
+  vi.stubGlobal('matchMedia', () => media)
+  return media
+})
 
 function snapshot(field: ReturnType<typeof smokeField.createSmokeField>, dark: boolean) {
   const cells = new Map<string, string>()
@@ -55,15 +61,16 @@ describe('wide smoke', () => {
 describe('smoke controls', () => {
   let scheduled: FrameRequestCallback | undefined
   const draw = vi.fn()
-  const reduced = Object.assign(new EventTarget(), { matches: false })
   const contrast = Object.assign(new EventTarget(), { matches: false })
   const context = { scale: vi.fn(), clearRect: draw, fillText: () => undefined }
   beforeEach(() => {
     smokePaused.value = false
-    contrast.matches = reduced.matches = false
+    contrast.matches = false
+    noPreference.matches = true
+    noPreference.dispatchEvent(new Event('change'))
     draw.mockClear()
     vi.stubGlobal('ResizeObserver', undefined)
-    vi.stubGlobal('matchMedia', (query: string) => query.includes('reduce') ? reduced : contrast)
+    vi.stubGlobal('matchMedia', (query: string) => query.includes('reduce') ? noPreference : contrast)
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { scheduled = callback; return 4 })
     vi.stubGlobal('cancelAnimationFrame', () => { scheduled = undefined })
     vi.spyOn(HTMLCanvasElement.prototype, 'clientWidth', 'get').mockReturnValue(360)
@@ -73,6 +80,8 @@ describe('smoke controls', () => {
   afterEach(() => {
     document.documentElement.classList.remove('dark')
     localStorage.removeItem('anti2077:smoke-paused')
+    localStorage.removeItem('anti2077:reduce-motion')
+    motionOverride.value = null
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
@@ -136,17 +145,18 @@ describe('smoke controls', () => {
     button.unmount()
   })
 
-  it.each([['reduced motion', reduced], ['more contrast', contrast]] as const)('disables drawing for %s', async (_, media) => {
-    media.matches = true
+  it.each([['reduced motion', noPreference, false], ['more contrast', contrast, true]] as const)('disables drawing for %s', async (_, media, disabled) => {
+    media.matches = disabled
+    media.dispatchEvent(new Event('change'))
     const view = mount(SmokeBackdrop)
     const button = mount(SmokeToggle)
     expect(draw).not.toHaveBeenCalled()
     expect(button.find('button').exists()).toBe(false)
-    media.matches = false
+    media.matches = !disabled
     media.dispatchEvent(new Event('change'))
     await nextTick()
     expect(button.find('button').exists()).toBe(true)
-    media.matches = true
+    media.matches = disabled
     media.dispatchEvent(new Event('change'))
     expect(scheduled).toBeUndefined()
     expect(view.element.getAttribute('width')).toBe('0')
@@ -154,29 +164,43 @@ describe('smoke controls', () => {
     view.unmount()
   })
 
+  it('restores smoke under system reduction without overriding increased contrast', () => {
+    noPreference.matches = false
+    noPreference.dispatchEvent(new Event('change'))
+    const view = mount(SmokeBackdrop)
+    expect(smokeAvailable.value).toBe(false)
+    toggleReducedMotion()
+    expect(scheduled).toBeTypeOf('function')
+    contrast.matches = true
+    contrast.dispatchEvent(new Event('change'))
+    expect(smokeAvailable.value).toBe(false)
+    expect(scheduled).toBeUndefined()
+    view.unmount()
+  })
+
   it('holds the background without discarding an independent pause choice', async () => {
     const view = mount(SmokeBackdrop)
     try {
       expect(scheduled).toBeTypeOf('function')
-      reduceMotion.value = true
+      motionOverride.value = true
       await nextTick()
       expect(scheduled).toBeUndefined()
       expect(view.attributes('width')).toBe('0')
       expect(smokeAvailable.value).toBe(false)
-      reduceMotion.value = false
+      motionOverride.value = false
       await nextTick()
       expect(scheduled).toBeTypeOf('function')
       smokePaused.value = true
       await nextTick()
-      reduceMotion.value = true
+      motionOverride.value = true
       await nextTick()
-      reduceMotion.value = false
+      motionOverride.value = false
       await nextTick()
       expect(smokePaused.value).toBe(true)
       expect(scheduled).toBeUndefined()
     } finally {
       view.unmount()
-      reduceMotion.value = false
+      motionOverride.value = null
       smokePaused.value = false
     }
   })

@@ -43,7 +43,7 @@ const arcs = computed(() => {
 .share-relief { position: relative; width: 100%; min-width: 0; aspect-ratio: 1; }
 .source { position: absolute; inset: 0; }
 .relief { display: none; position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke-width: 13; }
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+@media (hover: hover) and (pointer: fine) and (forced-colors: none) {
   .source { transition: opacity .16s; }
   .relief { display: block; opacity: 0; transition: opacity .16s; filter: drop-shadow(0 4px 3px #08254730); }
   .prism-plane.lit .has-arcs .source, .has-arcs.linked .source { opacity: 0; }

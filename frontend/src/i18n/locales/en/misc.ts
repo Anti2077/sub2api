@@ -22,7 +22,7 @@ export default {
     reduceMotionShort: 'Less FX',
     motionSystemShort: 'System',
     motionSystem: 'Reduce motion (system setting)',
-    motionHint: 'Turn on to stop card tilt, lift and background motion',
+    motionHint: 'Turn on to reduce card and background motion, or off to restore it without changing system settings',
     pauseArt: 'Pause background animation',
     playArt: 'Play background animation',
     unavailable: 'Verification settings could not be loaded. Please try again.',

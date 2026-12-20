@@ -22,7 +22,7 @@ export default {
     reduceMotionShort: '减弱动效',
     motionSystemShort: '随系统',
     motionSystem: '减弱动态效果（跟随系统）',
-    motionHint: '开启后停止卡片倾斜、浮起和背景动效',
+    motionHint: '开启可减弱卡片和背景动效，关闭可恢复动效，不改变系统设置',
     pauseArt: '暂停背景动效',
     playArt: '播放背景动效',
     unavailable: '暂时无法读取验证设置，请重新加载。',

@@ -109,7 +109,7 @@ function extinguish() {
 function illuminate(event: PointerEvent) {
   if (reduceMotion.value || event.pointerType !== 'mouse' || !window.matchMedia) return
   if (!motion) {
-    motion = window.matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none)')
+    motion = window.matchMedia('(hover: hover) and (pointer: fine) and (forced-colors: none)')
     motion.addEventListener?.('change', extinguish)
   }
   if (!motion.matches) return
@@ -173,7 +173,7 @@ const longContextNote = computed(() => {
 .plaza-group { position: relative; isolation: isolate; }
 .plaza-rim { display: none; pointer-events: none; }
 .plaza-group:focus-within { border-color: var(--focus); }
-@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+@media (hover: hover) and (pointer: fine) and (forced-colors: none) {
   .plaza-group { transition: border-color .25s, box-shadow .3s; }
   .plaza-group:hover { box-shadow: 0 12px 32px -21px #3274e78c; }
   @supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {

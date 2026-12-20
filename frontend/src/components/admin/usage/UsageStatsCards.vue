@@ -150,7 +150,7 @@ const cacheDetailLabel = () => t('usage.cacheBreakdown')
 .tokens span { background: var(--tone); }
 .tokens span:first-child { border-top-left-radius: 9px; border-bottom-left-radius: 9px; }
 .tokens span:last-child { border-top-right-radius: 9px; border-bottom-right-radius: 9px; }
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+@media (forced-colors: none) {
   .tokens span, .metric-icon { transition: box-shadow .28s var(--ease-tide), transform .28s var(--ease-tide); }
   .metrics .lit .tokens span {
     --side: color-mix(in srgb, var(--tone) 60%, #09284c);
