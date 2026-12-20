@@ -132,30 +132,20 @@ func (s *Store) List(ctx context.Context, actor, kind, targetType, targetID, cur
 		if !ok {
 			return nil, invalid("kind", "unsupported list")
 		}
-		rows, e := s.db.QueryContext(ctx, query, targetType, targetID)
+		// Materialize rows and their observation time in the same SELECT.
+		e := s.db.QueryRowContext(ctx, `SELECT COALESCE(jsonb_agg(raw),'[]'::jsonb),statement_timestamp() FROM (`+query+`) AS snapshot(raw)`, targetType, targetID).Scan(&raw, &asOf)
 		if e != nil {
 			return nil, e
 		}
-		items := []json.RawMessage{}
-		for rows.Next() {
-			var b []byte
-			if e = rows.Scan(&b); e != nil {
-				_ = rows.Close()
-				return nil, e
-			}
-			items = append(items, json.RawMessage(b))
-		}
-		e = rows.Err()
-		_ = rows.Close()
-		if e != nil {
+		var bounded []json.RawMessage
+		if e = json.Unmarshal(raw, &bounded); e != nil {
 			return nil, e
 		}
-		if len(items) > 10000 {
+		if len(bounded) > 10000 {
 			return nil, invalid("filters", "more than 10000 rows; narrow filters")
 		}
-		raw, _ = json.Marshal(items)
 		c.Token = uuid.NewString()
-		e = s.db.QueryRowContext(ctx, `INSERT INTO operating_ledger_read_snapshots(token,actor,kind,filters,rows) VALUES($1,$2,$3,$4,$5) RETURNING as_of`, c.Token, actor, kind, filters, string(raw)).Scan(&asOf)
+		_, e = s.db.ExecContext(ctx, `INSERT INTO operating_ledger_read_snapshots(token,actor,kind,filters,rows,as_of) VALUES($1,$2,$3,$4,$5,$6)`, c.Token, actor, kind, filters, string(raw), asOf)
 		if e != nil {
 			return nil, e
 		}
