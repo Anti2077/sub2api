@@ -1,0 +1,122 @@
+//go:build integration
+
+package operatingledger_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/Wei-Shaw/sub2api/internal/handler"
+	admin "github.com/Wei-Shaw/sub2api/internal/handler/admin"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
+	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/server/routes"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+)
+
+// Real registered routes and PostgreSQL; identity is a deliberately explicit
+// test double. This is HTTP/backend integration, not production auth or UI E2E.
+func TestPostgresRegisteredHTTPWriteAndPermissions(t *testing.T) {
+	if pg == nil {
+		t.Skip("PostgreSQL requires LEDGER_TEST_DSN or Docker")
+	}
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(gin.Recovery())
+	auth := middleware.AdminAuthMiddleware(func(c *gin.Context) {
+		p := adminaccess.Policy{}
+		switch c.GetHeader("X-Ledger-Test-Role") {
+		case "writer":
+			p.GlobalPermissions = []string{"ledger:read", "ledger:batches", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow"}
+		case "read":
+			p.GlobalPermissions = []string{"ledger:read"}
+		case "unrelated":
+			p.GlobalPermissions = []string{"payment.read"}
+		default:
+			c.AbortWithStatus(401)
+			return
+		}
+		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 123})
+		c.Set(string(middleware.ContextKeyUserRole), "admin")
+		c.Request = c.Request.WithContext(adminaccess.WithPrincipal(context.Background(), &adminaccess.Principal{KeyID: c.GetHeader("X-Ledger-Test-Role"), Policy: p}))
+		c.Next()
+	})
+	h := &handler.Handlers{Admin: &handler.AdminHandlers{Account: &admin.AccountHandler{}, OperatingLedger: admin.NewOperatingLedgerHandler(pg)}}
+	routes.RegisterAdminRoutes(r.Group("/api/v1"), h, auth, middleware.AuditLogMiddleware(func(c *gin.Context) { c.Next() }), middleware.StepUpAuthMiddleware(func(c *gin.Context) { c.Next() }), nil, nil)
+	server := httptest.NewServer(r)
+	defer server.Close()
+	base := server.URL + "/api/v1/admin/operating-ledger"
+	transcript := []map[string]any{}
+	request := func(method, path, role string, body any) (int, map[string]any) {
+		t.Helper()
+		var buf bytes.Buffer
+		if body != nil {
+			require.NoError(t, json.NewEncoder(&buf).Encode(body))
+		}
+		req, e := http.NewRequest(method, base+path, &buf)
+		require.NoError(t, e)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Ledger-Test-Role", role)
+		res, e := server.Client().Do(req)
+		require.NoError(t, e)
+		defer func() { _ = res.Body.Close() }()
+		var data map[string]any
+		if res.StatusCode != 401 {
+			require.NoError(t, json.NewDecoder(res.Body).Decode(&data))
+			require.Equal(t, "no-store", res.Header.Get("Cache-Control"))
+		}
+		transcript = append(transcript, map[string]any{"method": method, "path": path, "role": role, "status": res.StatusCode, "response": data})
+		return res.StatusCode, data
+	}
+	for _, role := range []string{"read", "unrelated"} {
+		status, _ := request("POST", "/expenses/preview", role, map[string]any{})
+		require.Equal(t, 403, status)
+	}
+	status, _ := request("GET", "/capabilities", "", nil)
+	require.Equal(t, 401, status)
+	status, _ = request("POST", "/expenses/preview", "writer", map[string]any{"amount": 1.23, "currency": "CNY", "reason": "numeric float rejected"})
+	require.Equal(t, 400, status)
+	status, preview := request("POST", "/expenses/preview", "writer", map[string]any{"amount": "0.00", "currency": "CNY", "incurred_at": "2024-02-01T00:00:00+08:00", "category": "integration", "reason": "HTTP known zero"})
+	require.Equal(t, 200, status)
+	result := object(t, object(t, preview["data"])["result"])
+	token, ok := result["preview_token"].(string)
+	require.True(t, ok)
+	key := unique(t, "http")
+	status, committed := request("POST", "/expenses", "writer", map[string]any{"preview_token": token, "idempotency_key": key})
+	require.Equal(t, 200, status)
+	status, replayed := request("POST", "/expenses", "writer", map[string]any{"preview_token": token, "idempotency_key": key})
+	require.Equal(t, 200, status)
+	require.Equal(t, object(t, committed["data"])["result"], object(t, replayed["data"])["result"])
+	status, _ = request("GET", "/operations/"+key+"?operation=expenses", "read", nil)
+	require.Equal(t, 403, status)
+	status, operation := request("GET", "/operations/"+key+"?operation=expenses", "writer", nil)
+	require.Equal(t, 200, status)
+	require.Equal(t, object(t, committed["data"])["result"], object(t, operation["data"])["result"])
+	status, caps := request("GET", "/capabilities", "writer", nil)
+	require.Equal(t, 200, status)
+	require.Equal(t, "0.2-write-1", object(t, object(t, caps["data"])["capabilities"])["schema_version"])
+	for _, path := range []string{"/audit", "/expenses", "/sales", "/lots", "/pending", "/redeem-batches", "/codes", "/requests/1/allocations", "/monthly?from=2024-01-01T00:00:00Z&to=2024-03-01T00:00:00Z"} {
+		status, _ = request("GET", path, "writer", nil)
+		require.Equal(t, 200, status, path)
+	}
+	if out := os.Getenv("LEDGER_HTTP_ARTIFACT"); out != "" {
+		require.NoError(t, os.MkdirAll(filepath.Dir(out), 0700))
+		b, e := json.MarshalIndent(transcript, "", "  ")
+		require.NoError(t, e)
+		require.NoError(t, os.WriteFile(out, b, 0600))
+	}
+}
+
+func object(t *testing.T, value any) map[string]any {
+	t.Helper()
+	v, ok := value.(map[string]any)
+	require.True(t, ok)
+	return v
+}

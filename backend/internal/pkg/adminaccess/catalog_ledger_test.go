@@ -22,7 +22,22 @@ func TestOperatingLedgerReadIsExplicitAndReadOnly(t *testing.T) {
 			}
 		}
 	}
-	if RouteAllowed(p, "GET", "/api/v1/admin/operating-ledger/audit") {
+	if RouteAllowed(p, "GET", "/api/v1/admin/operating-ledger/future-unregistered") {
 		t.Fatal("unregistered future route permitted")
+	}
+}
+
+func TestLedgerNewScopesDoNotInheritOtherWrites(t *testing.T) {
+	for scope, path := range map[string]string{"ledger:batches": "/redeem-batches", "ledger:sales": "/sales", "ledger:expense": "/expenses", "ledger:adjust": "/adjustments", "ledger:shadow": "/shadow/process"} {
+		p := Policy{GlobalPermissions: []string{scope}}
+		if err := ValidatePolicy(p); err != nil {
+			t.Fatal(err)
+		}
+		if !RouteAllowed(p, "POST", "/api/v1/admin/operating-ledger"+path) {
+			t.Fatal(scope)
+		}
+		if RouteAllowed(Policy{GlobalPermissions: []string{"ledger:read"}}, "POST", "/api/v1/admin/operating-ledger"+path) {
+			t.Fatal("read escalated", path)
+		}
 	}
 }

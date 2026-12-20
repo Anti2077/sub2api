@@ -18,10 +18,13 @@ import (
 type operatingLedgerReader interface {
 	Summary(context.Context, operatingledger.Period) (*operatingledger.Summary, error)
 }
-type OperatingLedgerHandler struct{ reader operatingLedgerReader }
+type OperatingLedgerHandler struct {
+	reader operatingLedgerReader
+	store  *operatingledger.Store
+}
 
 func NewOperatingLedgerHandler(db *sql.DB) *OperatingLedgerHandler {
-	return &OperatingLedgerHandler{reader: operatingledger.NewReader(db)}
+	return &OperatingLedgerHandler{reader: operatingledger.NewReader(db), store: operatingledger.NewStore(db)}
 }
 
 // Defense in depth: requests must already carry a verified admin identity.
@@ -55,7 +58,11 @@ func (h *OperatingLedgerHandler) Capabilities(c *gin.Context) {
 	if !operatingLedgerAccess(c) {
 		return
 	}
-	response.Success(c, gin.H{"request_id": c.GetString("operating_ledger_request_id"), "as_of": time.Now().UTC(), "capabilities": operatingledger.ReadCapabilities()})
+	caps := operatingledger.ReadCapabilities()
+	if h.store != nil {
+		caps = operatingledger.WriteCapabilities()
+	}
+	response.Success(c, gin.H{"request_id": c.GetString("operating_ledger_request_id"), "as_of": time.Now().UTC(), "capabilities": caps})
 }
 func (h *OperatingLedgerHandler) Summary(c *gin.Context) {
 	if !operatingLedgerAccess(c) {

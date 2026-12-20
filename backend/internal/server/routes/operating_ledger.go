@@ -1,8 +1,10 @@
 package routes
 
 import (
+	"context"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/gin-gonic/gin"
+	"time"
 )
 
 func registerOperatingLedgerRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
@@ -10,6 +12,32 @@ func registerOperatingLedgerRoutes(admin *gin.RouterGroup, h *handler.Handlers) 
 		return
 	}
 	ledger := admin.Group("/operating-ledger")
+	ledger.Use(func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
+		defer cancel()
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	})
 	ledger.GET("/capabilities", h.Admin.OperatingLedger.Capabilities)
 	ledger.GET("/summary", h.Admin.OperatingLedger.Summary)
+	ledger.GET("/requests/:event_id/allocations", h.Admin.OperatingLedger.Allocations)
+	ledger.GET("/codes", h.Admin.OperatingLedger.LedgerList("codes"))
+	ledger.GET("/monthly", h.Admin.OperatingLedger.Monthly)
+	ledger.GET("/operations/:key", h.Admin.OperatingLedger.Operation)
+	ledger.GET("/audit", h.Admin.OperatingLedger.LedgerList("audit"))
+	ledger.GET("/lots", h.Admin.OperatingLedger.LedgerList("lots"))
+	ledger.GET("/pending", h.Admin.OperatingLedger.LedgerList("pending"))
+	ledger.GET("/sales", h.Admin.OperatingLedger.LedgerList("sales"))
+	ledger.GET("/expenses", h.Admin.OperatingLedger.LedgerList("expenses"))
+	ledger.GET("/redeem-batches", h.Admin.OperatingLedger.LedgerList("redeem-batches"))
+	ledger.POST("/shadow/process", h.Admin.OperatingLedger.ShadowProcess)
+	for _, op := range []string{"redeem-batches", "sales", "expenses", "adjustments"} {
+		ledger.POST("/"+op+"/preview", h.Admin.OperatingLedger.PreviewOperation(op))
+		ledger.POST("/"+op, h.Admin.OperatingLedger.CommitOperation(op))
+	}
+	ledger.POST("/expenses/:id/reversals/preview", h.Admin.OperatingLedger.PreviewOperation("expense-reversals"))
+	ledger.POST("/expenses/:id/reversals", h.Admin.OperatingLedger.CommitOperation("expense-reversals"))
+	ledger.POST("/expenses/:id/payments/preview", h.Admin.OperatingLedger.PreviewOperation("expense-payments"))
+	ledger.POST("/expenses/:id/payments", h.Admin.OperatingLedger.CommitOperation("expense-payments"))
+
 }

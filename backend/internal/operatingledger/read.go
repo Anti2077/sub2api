@@ -130,8 +130,27 @@ type Capabilities struct {
 	PolicyVersions []string        `json:"policy_versions"`
 	Cutover        *string         `json:"cutover"`
 	MaxPeriodDays  int             `json:"max_period_days"`
+	QuantityLimits map[string]int  `json:"quantity_limits,omitempty"`
 }
 
 func ReadCapabilities() Capabilities {
 	return Capabilities{SchemaVersion: SchemaVersion, LedgerStatus: "not_initialized", ReadOnly: true, Precision: map[string]int{"credit": 8, "cny_cash": 2, "allocation": 10, "exchange_rate": 18}, Timezones: []string{Timezone}, CreditUnits: []string{"site_balance"}, Currencies: []string{}, Permissions: []string{"ledger:read"}, Features: map[string]bool{"capabilities": true, "summary": true, "monetary_reporting": false, "sales": false, "adjustments": false, "expenses": false, "export": false, "fifo": false}, PolicyVersions: []string{}, MaxPeriodDays: 366}
+}
+
+// WriteCapabilities describes only the delivered development slice. A complete
+// income/cost report, policy adoption, export and production cutover stay closed.
+func WriteCapabilities() Capabilities {
+	c := ReadCapabilities()
+	c.SchemaVersion = "0.2-write-1"
+	c.LedgerStatus = "shadow_unreconciled"
+	c.ReadOnly = false
+	c.Currencies = []string{"CNY"}
+	c.Permissions = []string{"ledger:read", "ledger:batches", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow"}
+	for _, k := range []string{"redeem_batches", "sales", "expenses", "expense_payments", "expense_reversals", "cash_refund_recording", "operation_lookup", "audit", "shadow_fifo", "recorded_monthly_subtotals"} {
+		c.Features[k] = true
+	}
+	c.QuantityLimits = map[string]int{"redeem_batches": 100, "sales_codes": 100, "page_size": 50, "snapshot_rows": 10000}
+	c.Features["adjustments"] = false
+	c.PolicyVersions = []string{"stable_cents_v1", "shadow_fifo_v1"}
+	return c
 }

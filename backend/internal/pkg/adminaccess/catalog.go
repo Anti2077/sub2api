@@ -20,7 +20,13 @@ type permissionDefinition struct {
 // 接口按方法和 Gin 完整路径精确登记；新增接口不会继承同目录权限。
 // 全站权限与账户规则独立，选中分组绝不会隐式授予全站操作。
 var definitions = []permissionDefinition{
-	{Permission{"ledger:read", "读取经营核算能力与月报（不含写入）", "财务", "global"}, []string{"GET /operating-ledger/capabilities", "GET /operating-ledger/summary"}},
+	{Permission{"ledger:read", "读取经营核算能力与月报（不含写入）", "财务", "global"}, []string{"GET /operating-ledger/capabilities", "GET /operating-ledger/summary", "GET /operating-ledger/monthly", "GET /operating-ledger/codes", "GET /operating-ledger/requests/:event_id/allocations", "GET /operating-ledger/audit", "GET /operating-ledger/lots", "GET /operating-ledger/pending", "GET /operating-ledger/sales", "GET /operating-ledger/expenses", "GET /operating-ledger/redeem-batches"}},
+	{Permission{"ledger:sales", "登记经营核算销售及实收", "财务", "global"}, []string{"POST /operating-ledger/sales/preview", "POST /operating-ledger/sales", "GET /operating-ledger/operations/:key"}},
+	{Permission{"ledger:expense", "登记经营费用付款与冲销", "财务", "global"}, []string{"POST /operating-ledger/expenses/preview", "POST /operating-ledger/expenses", "POST /operating-ledger/expenses/:id/reversals/preview", "POST /operating-ledger/expenses/:id/reversals", "POST /operating-ledger/expenses/:id/payments/preview", "POST /operating-ledger/expenses/:id/payments", "GET /operating-ledger/operations/:key"}},
+	{Permission{"ledger:adjust", "追加经营核算现金退款记录", "财务", "global"}, []string{"POST /operating-ledger/adjustments/preview", "POST /operating-ledger/adjustments", "GET /operating-ledger/operations/:key"}},
+	{Permission{"ledger:batches", "原子生成余额码及预计售价", "财务", "global"}, []string{"POST /operating-ledger/redeem-batches/preview", "POST /operating-ledger/redeem-batches", "GET /operating-ledger/operations/:key"}},
+	{Permission{"ledger:shadow", "运行影子FIFO建议投影（不启用生产cutover）", "财务", "global"}, []string{"POST /operating-ledger/shadow/process"}},
+
 	{Permission{"accounts.identity.read", "读取账户邮箱、套餐及创建时间（不含令牌）", "账户", "account"}, []string{"GET /accounts/:id"}},
 	{Permission{"accounts.usage.read", "读取及主动刷新授权账户额度与快照", "账户", "account"}, []string{"GET /accounts/:id/usage", "POST /accounts/usage/batch"}},
 	{Permission{"accounts.stats.read", "读取账户用量与费用统计", "账户", "account"}, []string{"GET /accounts/:id/today-stats", "POST /accounts/today-stats/batch", "GET /accounts/:id/stats"}},
