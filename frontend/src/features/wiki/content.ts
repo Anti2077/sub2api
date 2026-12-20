@@ -7,7 +7,7 @@ import grokBuildSource from '@/content/wiki/zh/clients/grok-build.md?raw'
 import openMinisSource from '@/content/wiki/zh/clients/open-minis.md?raw'
 import proxyDirectRoutingSource from '@/content/wiki/zh/troubleshooting/proxy-direct-routing.md?raw'
 import requestErrorsSource from '@/content/wiki/zh/troubleshooting/request-errors.md?raw'
-import rustdeskSource from '@/content/wiki/zh/clients/rustdesk.md?raw'
+import todeskSource from '@/content/wiki/zh/clients/todesk.md?raw'
 
 export type WikiSectionId = 'getting-started' | 'clients' | 'troubleshooting'
 export type WikiArticleStatus = 'verified' | 'draft'
@@ -42,7 +42,7 @@ export const wikiSections: readonly WikiSection[] = [
   {
     id: 'clients',
     title: '客户端配置',
-    description: '把 Sub2API 接入常用的 AI 编程与桌面客户端。',
+    description: '配置常用的 AI 客户端，或通过 ToDesk 接受远程协助。',
     order: 20,
   },
   {
@@ -139,16 +139,16 @@ export const wikiArticles: readonly WikiArticle[] = [
     source: grokBuildSource,
   },
   {
-    slug: 'rustdesk',
+    slug: 'todesk',
     section: 'clients',
-    title: '使用本站服务器配置 RustDesk',
-    summary: '从蓝奏云下载 Windows、Mac 或 Linux 安装包，导入本站服务器配置并发送本机 ID。',
+    title: '用 ToDesk 接受远程协助',
+    summary: 'Windows 临时求助首选 Lite 精简版。也可下载完整版、Mac 或 Linux 版，按步骤确认连接并安全断开。',
     order: 60,
-    tags: ['RustDesk', '蓝奏云', '下载', 'Windows', 'macOS', 'Linux', '远程维护', 'ID 服务器', '中继服务器'],
+    tags: ['ToDesk Lite', '精简版', '被控端', '远程控制', '远程协助', '远程维护', '下载', 'Windows', 'macOS', 'Linux'],
     status: 'verified',
-    lastVerified: '2026-10-13',
-    verifiedWith: 'RustDesk 1.5.0 官方安装包 SHA-256 与蓝奏云分享页；配置步骤依据 2026-09-29 的 macOS 截图，截图版本未记录',
-    source: rustdeskSource,
+    lastVerified: '2026-12-20',
+    verifiedWith: 'ToDesk 官方下载中心（Windows 和 macOS 5.5.0.0、Windows 精简版入口）',
+    source: todeskSource,
   },
   {
     slug: 'request-errors',

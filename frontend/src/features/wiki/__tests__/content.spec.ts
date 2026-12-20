@@ -30,6 +30,13 @@ describe('Wiki content registry', () => {
     expect(searchWikiArticles('Shadowrocket DIRECT').map((article) => article.slug)).toContain('proxy-direct-routing')
   })
 
+  it('finds the new remote assistance guide without listing the retired client', () => {
+    for (const term of ['ToDesk Lite', '精简版', '被控端', '远程控制']) {
+      expect(searchWikiArticles(term)[0]?.slug).toBe('todesk')
+    }
+    expect(searchWikiArticles('RustDesk')).toEqual([])
+  })
+
   it('rejects duplicate paths and incomplete verified metadata', () => {
     const duplicate = { ...wikiArticles[0], lastVerified: null } as WikiArticle
     expect(validateWikiArticles([wikiArticles[0], duplicate])).toEqual([
