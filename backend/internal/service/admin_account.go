@@ -501,7 +501,8 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 	if err := applyRelayCreateDefaults(input, accountExtra); err != nil {
 		return nil, err
 	}
-	if err := normalizeCreateAccountTagsExtra(accountExtra); err != nil {
+	relayTemplate := accountExtra["account_connection_template"] != "direct" && isRelayAccountEndpoint(input.Platform, input.Type, input.Credentials)
+	if err := normalizeCreateAccountTagsExtra(accountExtra, relayTemplate); err != nil {
 		return nil, err
 	}
 	if input.Platform == PlatformTypeSafe && input.Type != AccountTypeAPIKey {

@@ -78,15 +78,16 @@ func TestRelayCreateTagsKeepLegacyAndMatchExistingFolders(t *testing.T) {
 		extra := map[string]any{AccountTagsExtraKey: tags}
 		a, err := buildAccountForCreate(&CreateAccountInput{Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"base_url": "https://relay.example"}}, extra)
 		require.NoError(t, err)
+		require.Contains(t, a.Extra[AccountTagsExtraKey], "中转")
 		require.Contains(t, a.Extra[AccountTagsExtraKey], "上游:biubiu")
 		require.Contains(t, a.Extra[AccountTagsExtraKey], "用途:生图")
 		require.Contains(t, a.Extra[AccountTagsExtraKey], "keep")
 		if values, ok := tags.([]string); ok && values[0] == "上游:biubiu" {
-			require.Len(t, a.Extra[AccountTagsExtraKey], 3)
+			require.Len(t, a.Extra[AccountTagsExtraKey], 4)
 		} else {
 			require.Contains(t, a.Extra[AccountTagsExtraKey], "供应商：biubiu")
 			require.Contains(t, a.Extra[AccountTagsExtraKey], "用途：生图")
-			require.Len(t, a.Extra[AccountTagsExtraKey], 5)
+			require.Len(t, a.Extra[AccountTagsExtraKey], 6)
 		}
 	}
 }
@@ -98,4 +99,53 @@ func TestRelayCreateTagAliasesRespectLimit(t *testing.T) {
 	}
 	_, err := buildAccountForCreate(&CreateAccountInput{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}, map[string]any{AccountTagsExtraKey: tags})
 	require.Error(t, err) // Never drop a legacy label to make room for an alias.
+}
+
+func TestRelayCreateIdentityTagsRespectScopeAndLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name, platform, typ, url, template string
+		relay                              bool
+	}{
+		{"empty extra", PlatformOpenAI, AccountTypeAPIKey, "https://relay.example", "", true},
+		{"explicit relay", PlatformOpenAI, AccountTypeAPIKey, "https://relay.example", "relay", true},
+		{"direct", PlatformOpenAI, AccountTypeAPIKey, "https://relay.example", "direct", false},
+		{"official", PlatformOpenAI, AccountTypeAPIKey, "https://api.openai.com", "", false},
+		{"oauth", PlatformGemini, AccountTypeOAuth, "https://relay.example", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, err := buildAccountForCreate(&CreateAccountInput{Platform: tc.platform, Type: tc.typ, AccountTemplate: tc.template, Credentials: map[string]any{"base_url": tc.url, "pool_mode": false, "custom_error_codes_enabled": false}}, nil)
+			require.NoError(t, err)
+			if tc.relay {
+				require.Equal(t, []string{"中转"}, a.Extra[AccountTagsExtraKey])
+			} else {
+				require.NotContains(t, a.Extra, AccountTagsExtraKey)
+			}
+			require.False(t, a.IsPoolMode())
+			require.False(t, a.IsCustomErrorCodesEnabled())
+		})
+	}
+	for _, count := range []int{31, 32} {
+		tags := make([]string, count)
+		for i := range tags {
+			tags[i] = fmt.Sprint("existing-", i)
+		}
+		a, err := buildAccountForCreate(&CreateAccountInput{Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"base_url": "https://relay.example"}}, map[string]any{AccountTagsExtraKey: tags})
+		if count == 32 {
+			require.Error(t, err)
+		} else {
+			require.NoError(t, err)
+			require.Len(t, a.Extra[AccountTagsExtraKey], 32)
+			for _, tag := range tags {
+				require.Contains(t, a.Extra[AccountTagsExtraKey], tag)
+			}
+		}
+	}
+	tags := make([]string, 32)
+	tags[0] = "中转"
+	for i := 1; i < len(tags); i++ {
+		tags[i] = fmt.Sprint("existing-", i)
+	}
+	a, err := buildAccountForCreate(&CreateAccountInput{Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"base_url": "https://relay.example"}}, map[string]any{AccountTagsExtraKey: tags})
+	require.NoError(t, err)
+	require.Len(t, a.Extra[AccountTagsExtraKey], 32)
 }

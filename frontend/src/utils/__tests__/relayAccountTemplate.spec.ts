@@ -10,5 +10,6 @@ describe('relay template boundaries', () => {
   it('creates labels only from explicit provider and usage values', () => {
     expect(connectionTemplateTags(' Biubiu ', ' GPT文本 ')).toEqual(['上游:Biubiu', '用途:GPT文本'])
     expect(connectionTemplateTags('', '')).toEqual([])
+    expect(connectionTemplateTags('biubiu', '生图', true)).toEqual(['中转', '上游:biubiu', '用途:生图'])
   })
 })

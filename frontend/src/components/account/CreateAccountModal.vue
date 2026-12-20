@@ -4551,7 +4551,7 @@ const selectedTags = ref<string[]>([])
 const upstreamRequestIdHeader = ref('')
 const withUpstreamRequestIdHeader = <T extends Record<string, unknown> | undefined>(extra: T): T | Record<string, unknown> => {
   const name = upstreamRequestIdHeader.value.trim()
-  const combinedTags = [...new Set([...selectedTags.value, ...((form.type === 'apikey' || (form.platform === 'antigravity' && antigravityAccountType.value === 'upstream')) ? connectionTemplateTags(templateProvider.value, templateUsage.value) : [])])]
+  const combinedTags = [...new Set([...selectedTags.value, ...((form.type === 'apikey' || (form.platform === 'antigravity' && antigravityAccountType.value === 'upstream')) ? connectionTemplateTags(templateProvider.value, templateUsage.value, relayTemplateApplies.value) : [])])]
   const tagged = combinedTags.length ? withAccountTags(extra, combinedTags) : extra
   if (!name) return tagged
   return { ...(tagged || {}), upstream_request_id_header: name }
@@ -5450,8 +5450,10 @@ const isOAuthFlow = computed(() => {
   return accountCategory.value === 'oauth-based'
 })
 
+const relayTemplateApplies = computed(() => connectionTemplate.value !== 'direct' && isRelayEndpoint(form.platform, form.platform === 'antigravity' && antigravityAccountType.value === 'upstream' ? 'apikey' : form.type, form.platform === 'antigravity' ? upstreamBaseUrl.value : previewBaseUrl.value))
+
 watch(() => [form.platform, form.type, previewBaseUrl.value, upstreamBaseUrl.value, antigravityAccountType.value, connectionTemplate.value], () => {
-  const relay = connectionTemplate.value !== 'direct' && isRelayEndpoint(form.platform, form.platform === 'antigravity' && antigravityAccountType.value === 'upstream' ? 'apikey' : form.type, form.platform === 'antigravity' ? upstreamBaseUrl.value : previewBaseUrl.value)
+  const relay = relayTemplateApplies.value
   if (!relayTouched.pool) poolModeEnabled.value = relay
   if (!relayTouched.codes) { customErrorCodesEnabled.value = relay; selectedErrorCodes.value = relay ? [403] : [] }
   if (!relayTouched.rate) upstreamRateSyncEnabled.value = relay

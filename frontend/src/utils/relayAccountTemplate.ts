@@ -7,6 +7,6 @@ export function isRelayEndpoint(platform: string, type: string, baseURL: string)
     return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password && !!host && !officialRoots.some(root => host === root || host.endsWith(`.${root}`))
   } catch { return false }
 }
-export function connectionTemplateTags(provider: string, usage: string): string[] {
-  return [provider.trim() ? `上游:${provider.trim()}` : '', usage.trim() ? `用途:${usage.trim()}` : ''].filter(Boolean)
+export function connectionTemplateTags(provider: string, usage: string, relay = false): string[] {
+  return [...(relay ? ['中转'] : []), provider.trim() ? `上游:${provider.trim()}` : '', usage.trim() ? `用途:${usage.trim()}` : ''].filter(Boolean)
 }
