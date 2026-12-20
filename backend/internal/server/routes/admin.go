@@ -54,6 +54,9 @@ func RegisterAdminRoutes(
 		// 部署与运营合规确认
 		registerAdminComplianceRoutes(admin, h)
 
+		// 经营核算只读接口（尚未启用账本捕获）
+		registerOperatingLedgerRoutes(admin, h)
+
 		// 仪表盘
 		registerDashboardRoutes(admin, h)
 

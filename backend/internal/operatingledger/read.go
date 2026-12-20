@@ -1,0 +1,137 @@
+// Package operatingledger provides the read-only bootstrap of operating accounts.
+// Until durable ledger capture is implemented, existing usage is observation only:
+// no legacy charge, price or zero default is treated as cash or procurement cost.
+package operatingledger
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strconv"
+	"time"
+	_ "time/tzdata"
+)
+
+const SchemaVersion = "0.2-read-1"
+const Timezone = "Asia/Shanghai"
+const NotInitialized = "ledger_not_initialized"
+
+var ErrInvalidPeriod = errors.New("invalid operating ledger period")
+
+type Period struct {
+	From     time.Time `json:"from"`
+	To       time.Time `json:"to"`
+	Timezone string    `json:"timezone"`
+}
+
+// ParsePeriod accepts explicit instants and bounds each read to at most a year.
+// Calendar-month boundaries are converted by the client using Asia/Shanghai.
+func ParsePeriod(from, to, zone string) (Period, error) {
+	if zone != "" && zone != Timezone {
+		return Period{}, fmt.Errorf("%w: timezone must be %s", ErrInvalidPeriod, Timezone)
+	}
+	a, ea := time.Parse(time.RFC3339Nano, from)
+	b, eb := time.Parse(time.RFC3339Nano, to)
+	if ea != nil || eb != nil || !b.After(a) || a.Year() < 1970 || b.Year() > 9999 || b.Sub(a) > 366*24*time.Hour {
+		return Period{}, ErrInvalidPeriod
+	}
+	loc, err := time.LoadLocation(Timezone)
+	if err != nil {
+		return Period{}, err
+	}
+	return Period{a.In(loc), b.In(loc), Timezone}, nil
+}
+
+type Money struct {
+	Amount   *string `json:"amount"`
+	Currency *string `json:"currency"`
+	Status   string  `json:"status"`
+	Reason   string  `json:"reason"`
+}
+type Coverage struct {
+	Numerator   *string `json:"numerator"`
+	Denominator *string `json:"denominator"`
+	Ratio       *string `json:"ratio"`
+	Unit        string  `json:"unit"`
+	Status      string  `json:"status"`
+	Reason      string  `json:"reason"`
+}
+type Summary struct {
+	SchemaVersion        string              `json:"schema_version"`
+	LedgerStatus         string              `json:"ledger_status"`
+	Period               Period              `json:"period"`
+	AsOf                 time.Time           `json:"as_of"`
+	ReportVersion        *string             `json:"report_version"`
+	ProcessedWatermark   *string             `json:"processed_watermark"`
+	PendingCount         *string             `json:"pending_count"`
+	ObservedRequestCount string              `json:"observed_request_count"`
+	ObservationSource    string              `json:"observation_source"`
+	RecognizedRevenue    Money               `json:"recognized_revenue"`
+	ActualCost           Money               `json:"actual_cost"`
+	OperatingExpense     Money               `json:"operating_expense"`
+	CashIn               Money               `json:"cash_in"`
+	CashOut              Money               `json:"cash_out"`
+	KnownMargin          Money               `json:"known_margin"`
+	Completeness         map[string]Coverage `json:"completeness"`
+	Warnings             []string            `json:"warnings"`
+}
+
+type Reader struct{ db *sql.DB }
+
+func NewReader(db *sql.DB) *Reader { return &Reader{db: db} }
+
+// A single SELECT gives count and database observation time from one snapshot.
+// Do not replace this with SUM(actual_cost): it is not procurement evidence.
+const summarySQL = `SELECT COUNT(DISTINCT (api_key_id, request_id)), statement_timestamp()
+FROM usage_logs WHERE created_at >= $1 AND created_at < $2 AND created_at <= statement_timestamp()`
+
+func (r *Reader) Summary(ctx context.Context, p Period) (*Summary, error) {
+	validated, err := ParsePeriod(p.From.Format(time.RFC3339Nano), p.To.Format(time.RFC3339Nano), p.Timezone)
+	if err != nil {
+		return nil, err
+	}
+	if r == nil || r.db == nil {
+		return nil, errors.New("operating ledger reader unavailable")
+	}
+	var n int64
+	var asOf time.Time
+	if err := r.db.QueryRowContext(ctx, summarySQL, validated.From.UTC(), validated.To.UTC()).Scan(&n, &asOf); err != nil {
+		return nil, err
+	}
+	if n < 0 {
+		return nil, errors.New("invalid observed request count")
+	}
+	unknown := Money{Status: "unknown", Reason: NotInitialized}
+	zero, denom, ratio := "0", strconv.FormatInt(n, 10), "0.0000000000"
+	requests := Coverage{Numerator: &zero, Denominator: &denom, Ratio: &ratio, Unit: "observed_requests", Status: "known", Reason: "observed_usage_only"}
+	if n == 0 {
+		requests.Ratio = nil
+		requests.Status = "not_applicable"
+		requests.Reason = "no_observed_requests"
+	}
+	coverage := map[string]Coverage{"requests": requests}
+	for name, unit := range map[string]string{"balance": "site_balance", "cost": "money", "receipts": "money", "paired_margin": "observed_requests"} {
+		coverage[name] = Coverage{Unit: unit, Status: "unknown", Reason: NotInitialized}
+	}
+	return &Summary{SchemaVersion: SchemaVersion, LedgerStatus: "not_initialized", Period: validated, AsOf: asOf.UTC(), ObservedRequestCount: denom, ObservationSource: "usage_logs_distinct_api_key_request_id", RecognizedRevenue: unknown, ActualCost: unknown, OperatingExpense: unknown, CashIn: unknown, CashOut: unknown, KnownMargin: unknown, Completeness: coverage, Warnings: []string{NotInitialized, "usage_observations_are_not_a_complete_ledger", "currency_and_exchange_rate_unverified"}}, nil
+}
+
+type Capabilities struct {
+	SchemaVersion  string          `json:"schema_version"`
+	LedgerStatus   string          `json:"ledger_status"`
+	ReadOnly       bool            `json:"read_only"`
+	Precision      map[string]int  `json:"precision"`
+	Timezones      []string        `json:"timezones"`
+	CreditUnits    []string        `json:"credit_units"`
+	Currencies     []string        `json:"currencies"`
+	Permissions    []string        `json:"permissions"`
+	Features       map[string]bool `json:"features"`
+	PolicyVersions []string        `json:"policy_versions"`
+	Cutover        *string         `json:"cutover"`
+	MaxPeriodDays  int             `json:"max_period_days"`
+}
+
+func ReadCapabilities() Capabilities {
+	return Capabilities{SchemaVersion: SchemaVersion, LedgerStatus: "not_initialized", ReadOnly: true, Precision: map[string]int{"credit": 8, "cny_cash": 2, "allocation": 10, "exchange_rate": 18}, Timezones: []string{Timezone}, CreditUnits: []string{"site_balance"}, Currencies: []string{}, Permissions: []string{"ledger:read"}, Features: map[string]bool{"capabilities": true, "summary": true, "monetary_reporting": false, "sales": false, "adjustments": false, "expenses": false, "export": false, "fifo": false}, PolicyVersions: []string{}, MaxPeriodDays: 366}
+}
