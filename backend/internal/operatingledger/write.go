@@ -36,6 +36,8 @@ func NewStore(db *sql.DB) *Store { return &Store{db} }
 // Payload is a closed command schema. Empty fields are removed by normalization.
 // All monetary values, ids and versions are strings on the wire.
 type Payload struct {
+	Supplier         string            `json:"supplier,omitempty"`
+	ProcurementID    string            `json:"procurement_id,omitempty"`
 	Count            int               `json:"count,omitempty"`
 	Credit           string            `json:"credit,omitempty"`
 	ExpectedTotal    *string           `json:"expected_total,omitempty"`
@@ -105,6 +107,9 @@ func normalize(op string, p Payload) (Payload, error) {
 		"expenses":          "amount currency incurred_at paid_at category external_ref reason",
 		"expense-reversals": "target_id effective_at reason expected_versions",
 		"expense-payments":  "target_id amount currency paid_at external_ref reason expected_versions",
+		"procurements":      "supplier amount currency paid_at external_ref reason",
+		"income-evidence":   "target_id sale_id kind amount currency external_ref reason expected_versions",
+		"cost-evidence":     "target_id procurement_id kind amount currency external_ref reason expected_versions",
 		"adjustments":       "target_id target_type kind amount currency effective_at external_ref reason expected_versions",
 	}
 	keys, ok := allowed[op]
@@ -209,6 +214,10 @@ func normalize(op string, p Payload) (Payload, error) {
 		if e = stamp(p.PaidAt); e != nil {
 			return p, e
 		}
+	case "procurements", "income-evidence", "cost-evidence":
+		if e = normalizeEvidence(op, &p); e != nil {
+			return p, e
+		}
 	case "adjustments":
 		if (p.TargetType != "sale" && p.TargetType != "expense") || p.Kind != "cash_refund" {
 			return p, invalid("kind", "only separately evidenced sale/expense cash_refund supported")
@@ -224,7 +233,7 @@ func normalize(op string, p Payload) (Payload, error) {
 			return p, e
 		}
 	}
-	if op != "redeem-batches" && op != "expense-reversals" && p.Currency != "CNY" {
+	if op != "redeem-batches" && op != "expense-reversals" && !(p.Kind == "unknown" && (op == "income-evidence" || op == "cost-evidence")) && p.Currency != "CNY" {
 		return p, invalid("currency", "CNY required")
 	}
 	return p, nil
@@ -247,6 +256,14 @@ func keysFor(op string, p Payload) []string {
 		return r
 	case "expense-reversals", "expense-payments":
 		return []string{"expense:" + p.TargetID}
+	case "income-evidence":
+		r := []string{"lot:" + p.TargetID}
+		if p.SaleID != "" {
+			r = append(r, "sale:"+p.SaleID)
+		}
+		return r
+	case "cost-evidence":
+		return []string{"allocation:" + p.TargetID, "procurement:" + p.ProcurementID}
 	case "adjustments":
 		return []string{p.TargetType + ":" + p.TargetID}
 	}
@@ -433,6 +450,8 @@ func cash(ctx context.Context, tx *sql.Tx, kind, id, direction, amt, currency, a
 }
 func (s *Store) apply(ctx context.Context, tx *sql.Tx, actor, op string, p Payload, r *Result) error {
 	switch op {
+	case "procurements", "income-evidence", "cost-evidence":
+		return s.applyEvidence(ctx, tx, op, p, r)
 	case "redeem-batches":
 		_, e := tx.ExecContext(ctx, `INSERT INTO operating_ledger_batches(id,actor,credit,quantity,expected_total,currency,reason) VALUES($1,$2,$3,$4,$5,NULLIF($6,''),$7)`, r.ID, actor, p.Credit, p.Count, p.ExpectedTotal, p.Currency, p.Reason)
 		if e != nil {

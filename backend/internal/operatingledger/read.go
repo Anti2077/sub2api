@@ -145,8 +145,8 @@ func WriteCapabilities() Capabilities {
 	c.LedgerStatus = "shadow_unreconciled"
 	c.ReadOnly = false
 	c.Currencies = []string{"CNY"}
-	c.Permissions = []string{"ledger:read", "ledger:batches", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow"}
-	for _, k := range []string{"redeem_batches", "sales", "expenses", "expense_payments", "expense_reversals", "cash_refund_recording", "operation_lookup", "audit", "shadow_fifo", "recorded_monthly_subtotals"} {
+	c.Permissions = []string{"ledger:read", "ledger:batches", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow", "ledger:evidence"}
+	for _, k := range []string{"redeem_batches", "sales", "expenses", "expense_payments", "expense_reversals", "cash_refund_recording", "operation_lookup", "audit", "shadow_fifo", "recorded_monthly_subtotals", "evidenced_consumption", "income_evidence", "cost_evidence", "procurements", "immutable_report_versions"} {
 		c.Features[k] = true
 	}
 	c.QuantityLimits = map[string]int{"redeem_batches": 100, "sales_codes": 100, "page_size": 50, "snapshot_rows": 10000}

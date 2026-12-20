@@ -28,7 +28,7 @@ func TestOperatingLedgerReadIsExplicitAndReadOnly(t *testing.T) {
 }
 
 func TestLedgerNewScopesDoNotInheritOtherWrites(t *testing.T) {
-	for scope, path := range map[string]string{"ledger:batches": "/redeem-batches", "ledger:sales": "/sales", "ledger:expense": "/expenses", "ledger:adjust": "/adjustments", "ledger:shadow": "/shadow/process"} {
+	for scope, path := range map[string]string{"ledger:batches": "/redeem-batches", "ledger:sales": "/sales", "ledger:expense": "/expenses", "ledger:adjust": "/adjustments", "ledger:shadow": "/shadow/process", "ledger:evidence": "/procurements"} {
 		p := Policy{GlobalPermissions: []string{scope}}
 		if err := ValidatePolicy(p); err != nil {
 			t.Fatal(err)

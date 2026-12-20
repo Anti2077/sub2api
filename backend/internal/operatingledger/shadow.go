@@ -80,7 +80,12 @@ func (s *Store) ProcessWallet(ctx context.Context, userID int64, limit int) (int
 			case "image_release":
 				e = releaseHold(ctx, tx, userID, ev.id, source, df.Neg(), decimal.Zero)
 			case "image_capture":
-				e = releaseHold(ctx, tx, userID, ev.id, source, df.Neg(), total.Neg())
+				var factID int64
+				e = tx.QueryRowContext(ctx, `SELECT id FROM operating_ledger_billing_facts WHERE event_id=$1 AND phase='image_capture'`, ev.id).Scan(&factID)
+				if e != nil {
+					return 0, e
+				}
+				e = releaseHold(context.WithValue(ctx, factContextKey{}, factID), tx, userID, ev.id, source, df.Neg(), total.Neg())
 			default:
 				e = allocation(ctx, tx, ev.id, nil, "unattributed_frozen_change", df.Abs())
 			}

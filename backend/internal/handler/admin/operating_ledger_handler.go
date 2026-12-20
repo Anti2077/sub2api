@@ -77,7 +77,7 @@ func operatingLedgerCapabilitiesForCaller(c *gin.Context, caps operatingledger.C
 	routes := map[string]string{
 		"ledger:read": "/summary", "ledger:batches": "/redeem-batches",
 		"ledger:sales": "/sales", "ledger:expense": "/expenses",
-		"ledger:adjust": "/adjustments", "ledger:shadow": "/shadow/process",
+		"ledger:adjust": "/adjustments", "ledger:shadow": "/shadow/process", "ledger:evidence": "/procurements",
 	}
 	grants := make([]string, 0, len(caps.Permissions))
 	for _, permission := range caps.Permissions {
@@ -94,7 +94,7 @@ func operatingLedgerCapabilitiesForCaller(c *gin.Context, caps operatingledger.C
 	for feature, path := range map[string]string{
 		"redeem_batches": "/redeem-batches", "sales": "/sales", "expenses": "/expenses",
 		"expense_payments": "/expenses/:id/payments", "expense_reversals": "/expenses/:id/reversals",
-		"cash_refund_recording": "/adjustments", "shadow_fifo": "/shadow/process",
+		"cash_refund_recording": "/adjustments", "shadow_fifo": "/shadow/process", "income_evidence": "/income-evidence", "cost_evidence": "/cost-evidence", "procurements": "/procurements",
 	} {
 		caps.Features[feature] = caps.Features[feature] && allowed(http.MethodPost, path)
 		writeAllowed = writeAllowed || caps.Features[feature]

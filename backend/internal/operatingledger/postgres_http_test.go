@@ -34,7 +34,7 @@ func TestPostgresRegisteredHTTPWriteAndPermissions(t *testing.T) {
 		p := adminaccess.Policy{}
 		switch c.GetHeader("X-Ledger-Test-Role") {
 		case "writer":
-			p.GlobalPermissions = []string{"ledger:read", "ledger:batches", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow"}
+			p.GlobalPermissions = []string{"ledger:read", "ledger:batches", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow", "ledger:evidence"}
 		case "read":
 			p.GlobalPermissions = []string{"ledger:read"}
 		case "unrelated":
@@ -76,6 +76,10 @@ func TestPostgresRegisteredHTTPWriteAndPermissions(t *testing.T) {
 		return res.StatusCode, data
 	}
 	for _, role := range []string{"read", "unrelated"} {
+		for _, path := range []string{"/procurements/preview", "/income-evidence/preview", "/cost-evidence/preview"} {
+			status, _ := request("POST", path, role, map[string]any{})
+			require.Equal(t, 403, status)
+		}
 		status, _ := request("POST", "/expenses/preview", role, map[string]any{})
 		require.Equal(t, 403, status)
 	}
@@ -111,10 +115,15 @@ func TestPostgresRegisteredHTTPWriteAndPermissions(t *testing.T) {
 	status, operation := request("GET", "/operations/"+key+"?operation=expenses", "writer", nil)
 	require.Equal(t, 200, status)
 	require.Equal(t, object(t, committed["data"])["result"], object(t, operation["data"])["result"])
+	status, preview = request("POST", "/procurements/preview", "writer", map[string]any{"supplier": "test supplier", "amount": "0.00", "currency": "CNY", "paid_at": "2024-02-01T00:00:00+08:00", "external_ref": unique(t, "http-proof"), "reason": "explicit zero supplier cost"})
+	require.Equal(t, 200, status)
+	result = object(t, object(t, preview["data"])["result"])
+	status, _ = request("POST", "/procurements", "writer", map[string]any{"preview_token": result["preview_token"], "idempotency_key": unique(t, "http-proof-key")})
+	require.Equal(t, 200, status)
 	status, caps := request("GET", "/capabilities", "writer", nil)
 	require.Equal(t, 200, status)
 	require.Equal(t, "0.2-write-1", object(t, object(t, caps["data"])["capabilities"])["schema_version"])
-	for _, path := range []string{"/audit", "/expenses", "/sales", "/lots", "/pending", "/redeem-batches", "/codes", "/requests/1/allocations", "/monthly?from=2024-01-01T00:00:00Z&to=2024-03-01T00:00:00Z"} {
+	for _, path := range []string{"/audit", "/expenses", "/sales", "/lots", "/pending", "/redeem-batches", "/codes", "/procurements", "/income-evidence", "/cost-evidence", "/consumption", "/requests/1/allocations", "/monthly?from=2024-01-01T00:00:00Z&to=2024-03-01T00:00:00Z"} {
 		status, _ = request("GET", path, "writer", nil)
 		require.Equal(t, 200, status, path)
 	}

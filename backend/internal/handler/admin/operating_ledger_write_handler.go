@@ -125,7 +125,7 @@ func (h *OperatingLedgerHandler) Operation(c *gin.Context) {
 // Result lookup rechecks the original write permission; read-only accounting
 // access never permits replay of another operation's result.
 func ledgerOperationPermission(c *gin.Context, op string) bool {
-	routes := map[string]string{"redeem-batches": "/redeem-batches", "sales": "/sales", "expenses": "/expenses", "expense-reversals": "/expenses/:id/reversals", "expense-payments": "/expenses/:id/payments", "adjustments": "/adjustments"}
+	routes := map[string]string{"redeem-batches": "/redeem-batches", "sales": "/sales", "expenses": "/expenses", "expense-reversals": "/expenses/:id/reversals", "expense-payments": "/expenses/:id/payments", "adjustments": "/adjustments", "procurements": "/procurements", "income-evidence": "/income-evidence", "cost-evidence": "/cost-evidence"}
 	path, ok := routes[op]
 	if !ok {
 		response.BadRequest(c, "operation required")
@@ -186,7 +186,12 @@ func (h *OperatingLedgerHandler) Monthly(c *gin.Context) {
 		response.BadRequest(c, "Invalid report period")
 		return
 	}
-	r, e := h.store.Report(c.Request.Context(), p)
+	var r *operatingledger.MonthlyReport
+	if version := c.Query("version"); version != "" {
+		r, e = h.store.StoredReport(c.Request.Context(), version, p)
+	} else {
+		r, e = h.store.Report(c.Request.Context(), p)
+	}
 	if e != nil {
 		ledgerFailure(c, e)
 		return
