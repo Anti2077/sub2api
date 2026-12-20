@@ -59,10 +59,49 @@ func (h *OperatingLedgerHandler) Capabilities(c *gin.Context) {
 		return
 	}
 	caps := operatingledger.ReadCapabilities()
-	if h.store != nil {
+	if h != nil && h.store.Available() {
 		caps = operatingledger.WriteCapabilities()
 	}
+	caps = operatingLedgerCapabilitiesForCaller(c, caps)
 	response.Success(c, gin.H{"request_id": c.GetString("operating_ledger_request_id"), "as_of": time.Now().UTC(), "capabilities": caps})
+}
+
+// Capabilities are effective grants for this verified caller. The catalog is
+// only a list of implemented permissions; it must never be reported as grants
+// on a scoped key. Keep every feature closed unless its actual route is allowed.
+func operatingLedgerCapabilitiesForCaller(c *gin.Context, caps operatingledger.Capabilities) operatingledger.Capabilities {
+	principal := adminaccess.FromContext(c.Request.Context())
+	allowed := func(method, path string) bool {
+		return principal == nil || adminaccess.RouteAllowed(principal.Policy, method, "/api/v1/admin/operating-ledger"+path)
+	}
+	routes := map[string]string{
+		"ledger:read": "/summary", "ledger:batches": "/redeem-batches",
+		"ledger:sales": "/sales", "ledger:expense": "/expenses",
+		"ledger:adjust": "/adjustments", "ledger:shadow": "/shadow/process",
+	}
+	grants := make([]string, 0, len(caps.Permissions))
+	for _, permission := range caps.Permissions {
+		method := http.MethodPost
+		if permission == "ledger:read" {
+			method = http.MethodGet
+		}
+		if path, ok := routes[permission]; ok && allowed(method, path) {
+			grants = append(grants, permission)
+		}
+	}
+	caps.Permissions = grants
+	writeAllowed := false
+	for feature, path := range map[string]string{
+		"redeem_batches": "/redeem-batches", "sales": "/sales", "expenses": "/expenses",
+		"expense_payments": "/expenses/:id/payments", "expense_reversals": "/expenses/:id/reversals",
+		"cash_refund_recording": "/adjustments", "shadow_fifo": "/shadow/process",
+	} {
+		caps.Features[feature] = caps.Features[feature] && allowed(http.MethodPost, path)
+		writeAllowed = writeAllowed || caps.Features[feature]
+	}
+	caps.Features["operation_lookup"] = caps.Features["operation_lookup"] && allowed(http.MethodGet, "/operations/:key")
+	caps.ReadOnly = caps.ReadOnly || !writeAllowed
+	return caps
 }
 func (h *OperatingLedgerHandler) Summary(c *gin.Context) {
 	if !operatingLedgerAccess(c) {

@@ -169,3 +169,66 @@ func TestOperatingLedgerSummarySQLToHTTP(t *testing.T) {
 	require.NotEmpty(t, body.Data.RequestID)
 	require.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestOperatingLedgerCapabilitiesReflectCallerGrants(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		policy      *adminaccess.Policy
+		permissions []string
+		features    []string
+		readOnly    bool
+	}{
+		{name: "read-only-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read"}}, permissions: []string{"ledger:read"}, readOnly: true},
+		{name: "sales-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read", "ledger:sales"}}, permissions: []string{"ledger:read", "ledger:sales"}, features: []string{"sales", "operation_lookup"}},
+		{name: "expense-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read", "ledger:expense"}}, permissions: []string{"ledger:read", "ledger:expense"}, features: []string{"expenses", "expense_payments", "expense_reversals", "operation_lookup"}},
+		{name: "batch-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read", "ledger:batches"}}, permissions: []string{"ledger:read", "ledger:batches"}, features: []string{"redeem_batches", "operation_lookup"}},
+		{name: "refund-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read", "ledger:adjust"}}, permissions: []string{"ledger:read", "ledger:adjust"}, features: []string{"cash_refund_recording", "operation_lookup"}},
+		{name: "shadow-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read", "ledger:shadow"}}, permissions: []string{"ledger:read", "ledger:shadow"}, features: []string{"shadow_fifo"}},
+		{name: "admin-jwt", permissions: []string{"ledger:read", "ledger:batches", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow"}, features: []string{"redeem_batches", "sales", "expenses", "expense_payments", "expense_reversals", "cash_refund_recording", "operation_lookup", "shadow_fifo"}},
+		{name: "full-access-key", policy: &adminaccess.Policy{FullAccess: true}, permissions: []string{"ledger:read", "ledger:batches", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow"}, features: []string{"redeem_batches", "sales", "expenses", "expense_payments", "expense_reversals", "cash_refund_recording", "operation_lookup", "shadow_fifo"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				mock.ExpectClose()
+				require.NoError(t, db.Close())
+				require.NoError(t, mock.ExpectationsWereMet())
+			})
+			gin.SetMode(gin.TestMode)
+			r := gin.New()
+			r.Use(func(c *gin.Context) {
+				c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 1})
+				c.Set(string(middleware.ContextKeyUserRole), "admin")
+				if tc.policy != nil {
+					c.Request = c.Request.WithContext(adminaccess.WithPrincipal(c.Request.Context(), &adminaccess.Principal{Policy: *tc.policy}))
+				}
+				c.Next()
+			})
+			r.GET("/api/v1/admin/operating-ledger/capabilities", NewOperatingLedgerHandler(db).Capabilities)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/admin/operating-ledger/capabilities", nil))
+			require.Equal(t, 200, w.Code, w.Body.String())
+			var body struct {
+				Data struct {
+					Capabilities operatingledger.Capabilities `json:"capabilities"`
+				} `json:"data"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			effective := body.Data.Capabilities
+			require.ElementsMatch(t, tc.permissions, effective.Permissions)
+			require.Equal(t, tc.readOnly, effective.ReadOnly)
+			for _, name := range []string{"redeem_batches", "sales", "expenses", "expense_payments", "expense_reversals", "cash_refund_recording", "operation_lookup", "shadow_fifo"} {
+				expected := false
+				for _, enabled := range tc.features {
+					expected = expected || enabled == name
+				}
+				require.Equal(t, expected, effective.Features[name], name)
+			}
+			require.True(t, effective.Features["recorded_monthly_subtotals"])
+			for _, name := range []string{"fifo", "monetary_reporting", "adjustments", "export"} {
+				require.False(t, effective.Features[name], name)
+			}
+		})
+	}
+}
