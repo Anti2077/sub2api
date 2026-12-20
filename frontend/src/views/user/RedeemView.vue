@@ -17,7 +17,13 @@
           </p>
         </section>
 
-      <RedeemTicket ref="ticket" v-model="redeemCode" :locked="submitting" :invalid="invalidCode === redeemCode.trim()" @redeem="handleRedeem" />
+      <div ref="station" class="station" :style="{ minHeight: slip && stationHeight ? stationHeight + 'px' : undefined }">
+        <span v-if="printMessage" class="sr-only" role="status">{{ printMessage }}</span>
+        <BalanceSlip :slip="slip" @dismiss="dismissSlip" />
+        <div :inert="!!slip" :class="{ covered: slip }">
+          <RedeemTicket ref="ticket" v-model="redeemCode" :locked="submitting" :invalid="invalidCode === redeemCode.trim()" @redeem="handleRedeem" />
+        </div>
+      </div>
 
       <!-- Success Message -->
       <transition name="fade">
@@ -310,6 +316,7 @@ import type { RedeemResult } from '@/api/redeem'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import RedeemCeremony from '@/components/redeem/RedeemCeremony.vue'
+import BalanceSlip, { type Slip } from '@/components/redeem/BalanceSlip.vue'
 import RedeemTicket from '@/components/redeem/RedeemTicket.vue'
 import TideArtwork from '@/components/common/TideArtwork.vue'
 import { formatDateTime } from '@/utils/format'
@@ -333,6 +340,15 @@ watch(redeemCode, () => { invalidCode.value = null; errorMessage.value = '' })
 
 const ceremony = ref<InstanceType<typeof RedeemCeremony>>()
 const ticket = ref<InstanceType<typeof RedeemTicket>>()
+const station = ref<HTMLElement>()
+const stationHeight = ref(0)
+const printMessage = ref('')
+const slip = ref<Slip | null>(null)
+function dismissSlip() {
+  redeemCode.value = ''
+  slip.value = null
+  ticket.value?.reset()
+}
 const ceremonyActive = ref(false)
 const ceremonyProgress = ref(0)
 const balanceOverride = ref<number | null>(null)
@@ -440,6 +456,8 @@ const handleRedeem = async () => {
     appStore.showError(t('redeem.pleaseEnterCode'))
     return
   }
+  stationHeight.value = station.value?.offsetHeight || 0
+  printMessage.value = ''
   submitting.value = true
   errorMessage.value = ''
   redeemResult.value = null
@@ -467,8 +485,9 @@ const handleRedeem = async () => {
   concurrencyOverride.value = beforeConcurrency
   animationResult.value = result
   // Start visual delivery promptly from authoritative response values while refreshing in parallel.
+  let refreshedBalance: number | undefined
   const refresh = (async () => {
-    try { await authStore.refreshUser() }
+    try { refreshedBalance = (await authStore.refreshUser())?.balance }
     catch (error) {
       console.error('Failed to refresh user after redeem:', error)
       if (!disposed) appStore.showWarning(t('redeem.userRefreshFailed'))
@@ -486,19 +505,28 @@ const handleRedeem = async () => {
     if ((result.type === 'balance' && result.new_balance === undefined) ||
         (result.type === 'concurrency' && result.new_concurrency === undefined)) await refresh
     if (disposed) return
+    const after = result.new_balance ?? refreshedBalance
+    const print = result.type === 'balance' && after != null && Number.isFinite(after)
+      ? { before: beforeBalance, after, value: result.value, id: result.id, used_at: result.used_at,
+          mask: code.length > 8 ? code.slice(0, 3) + '••••' + code.slice(-3) : '••••' }
+      : null
     animationFrom = result.type === 'concurrency' ? beforeConcurrency : beforeBalance
     animationTo = result.type === 'concurrency'
       ? result.new_concurrency ?? user.value?.concurrency ?? beforeConcurrency
-      : result.new_balance ?? user.value?.balance ?? beforeBalance
+      : result.new_balance ?? refreshedBalance ?? user.value?.balance ?? beforeBalance
     // Subscription delivery targets its own result, never the monetary balance.
     if (result.type === 'subscription') redeemResult.value = result
     await nextTick()
     try {
-      await Promise.all([ticket.value?.accept(result), result.value > 0 ? ceremony.value?.play() : Promise.resolve()])
+      const delivery = Promise.resolve(ticket.value?.accept(result)).then(() => {
+        if (!disposed) slip.value = print
+      })
+      await Promise.all([delivery, result.value > 0 && !station.value?.closest('[data-reduced-motion]') ? ceremony.value?.play() : Promise.resolve()])
     } catch { /* Visual feedback cannot invalidate an already successful redemption. */ }
     if (disposed) return
     updateCeremonyProgress(1)
-    redeemResult.value = result
+    if (print) printMessage.value = result.message || t('redeem.redeemSuccess')
+    redeemResult.value = print ? null : result
     redeemCode.value = ''
     appStore.showSuccess(t('redeem.codeRedeemSuccess'))
     await Promise.all([refresh, fetchHistory()])
@@ -506,7 +534,7 @@ const handleRedeem = async () => {
     if (!disposed) {
       // Preserve authoritative totals even if a profile refresh failed or returned stale data.
       balanceOverride.value = result.type === 'balance'
-        ? result.new_balance ?? user.value?.balance ?? beforeBalance : null
+        ? result.new_balance ?? refreshedBalance ?? user.value?.balance ?? beforeBalance : null
       concurrencyOverride.value = result.type === 'concurrency'
         ? result.new_concurrency ?? user.value?.concurrency ?? beforeConcurrency : null
       submitting.value = false
@@ -534,6 +562,8 @@ onMounted(async () => {
   grid-template-columns: minmax(0, 1fr);
 }
 .redeem-column { display: grid; min-width: 0; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+.station { position:relative; min-height:370px; }
+.covered { opacity:.14; filter:blur(3px); pointer-events:none }
 .balance-slip {
   position: relative;
   overflow: hidden;

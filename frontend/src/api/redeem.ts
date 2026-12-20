@@ -32,6 +32,8 @@ export interface RedeemHistoryItem {
  * @returns Redemption result with updated balance or concurrency
  */
 export interface RedeemResult {
+  id?: number
+  used_at?: string
   message?: string
   type: string
   value: number

@@ -30,6 +30,14 @@
           />
         </div>
         <RedeemCardReceipt v-if="complete && receipt?.type === 'card'" :card="receipt.card" />
+        <div v-if="!complete" class="ticket-action">
+          <span>{{ t('redeem.redeemCodeHint') }}</span>
+          <button type="button" class="btn btn-primary" data-testid="redeem-direct"
+            :disabled="locked || pending || dragging || invalid || !modelValue.trim()"
+            @click="requestRedeem">
+            {{ t(pending || locked ? 'redeem.redeeming' : 'redeem.redeemButton') }}
+          </button>
+        </div>
         <div class="ticket-bottom">
           <div class="barcode" aria-hidden="true" />
           <span :key="complete ? 'used' : 'waiting'" :class="{ 'ticket-used-reveal': complete }">{{
@@ -98,14 +106,6 @@
         )
       }}
     </p>
-    <div v-if="!complete" class="ticket-action">
-      <span>{{ t('redeem.redeemCodeHint') }}</span>
-      <button type="button" class="btn btn-primary" data-testid="redeem-direct"
-        :disabled="locked || pending || dragging || invalid || !modelValue.trim()"
-        @click="requestRedeem">
-        {{ t(pending || locked ? 'redeem.redeeming' : 'redeem.redeemButton') }}
-      </button>
-    </div>
     <button
       v-if="complete"
       type="button"
@@ -145,6 +145,7 @@ let pointer: number | null = null,
 const clamp = (x: number) => Math.max(0, Math.min(1, x))
 const ease = (x: number) => 1 - (1 - clamp(x)) ** 3
 const reduce = () =>
+  !!paper.value?.closest('[data-reduced-motion]') ||
   !window.matchMedia ||
   window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
   document.hidden
@@ -746,4 +747,17 @@ defineExpose({ accept, rollback, reset })
 .ticket-receipted .ticket-stamp { position: relative; inset: auto; width: fit-content; margin: 14px 8px 4px auto; padding: 6px 10px; font-size: 16px; }
 .ticket-receipted .ticket-top { flex-wrap: wrap; }
 .ticket-receipted .ticket-bottom { gap: 12px; }
+
+.ticket-scene .ticket-entry input { padding:12px; border:1px solid var(--rule); border-radius:12px; background:#628cc00f; font-size:16px }
+.ticket-scene .ticket-entry input:focus { outline:2px solid #549bef; outline-offset:2px }
+.ticket-scene .ticket-invalid input { border-color:#ea5757 }
+.ticket-action { margin-top:14px; flex-wrap:wrap }
+.ticket-action button { flex:1; max-width:100% }
+.ticket-top { font-size:10px; letter-spacing:.1em }
+.ticket-body h2 { font-size:clamp(20px,3vw,26px); line-height:1.3 }
+.ticket-top::before { content:'✦'; color:#ca9a42 }
+.ticket-top span:first-child { margin-right:auto }
+.ticket-scene .ticket-body { background-image:radial-gradient(ellipse at 5% 0%,#528ded22,transparent 70%) }
+.ticket-scene .ticket-stub { background-color:#214577; color:#fff }
+.ticket-stub .stub-label,.ticket-stub .stub-foot,.ticket-stub .stub-grip small { color:#f1d59c }
 </style>

@@ -55,6 +55,26 @@ describe('RedeemView refresh after redemption', () => {
     vi.restoreAllMocks()
   })
 
+  it.each(['outside', 'escape'])('prints a masked receipt and dismisses via %s', async (method) => {
+    redeem.mockResolvedValue({ type: 'balance', value: 20, new_balance: 30, id: 82, used_at: '2026-12-20T09:00:00Z' })
+    const wrapper = await submitCode()
+    const paper = wrapper.get('article')
+    for (const label of ['$10.00', '+$20.00', '$30.00', '#82', '17:00', 'RED••••ODE']) {
+      expect(paper.text()).toContain(label)
+    }
+    expect(paper.find('button').exists()).toBe(false)
+    expect(paper.text()).not.toContain('REDEEM-CODE')
+    await paper.trigger('click')
+    expect(wrapper.find('article').exists()).toBe(true)
+    if (method === 'outside') document.body.click()
+    else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.find('article').exists()).toBe(false)
+    expect(wrapper.get('.text-4xl').text()).toContain('$30.00')
+    expect(redeem).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
+
   it.each(['balance', 'concurrency', 'subscription'])(
     'keeps a successful %s redemption when profile refresh fails', async (type) => {
       redeem.mockResolvedValue({ type, value: 20, message: 'Code applied' })

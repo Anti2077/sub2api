@@ -875,6 +875,11 @@ export default {
 
   // Redeem
   redeem: {
+    slipTitle: '充值到账回执',
+    beforeSlip: '兑换前余额',
+    afterSlip: '兑换后余额',
+    slipTime: '兑换时间 · 北京时间',
+    slipId: '兑换记录编号',
     ticketInvalid: '兑换码无效，请修改后重试',
     ticketTitle: '账户额度兑换券',
     ticketDescription: '账户额度兑换凭据',
