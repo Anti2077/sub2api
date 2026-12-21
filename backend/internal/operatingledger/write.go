@@ -36,6 +36,10 @@ func NewStore(db *sql.DB) *Store { return &Store{db} }
 // Payload is a closed command schema. Empty fields are removed by normalization.
 // All monetary values, ids and versions are strings on the wire.
 type Payload struct {
+	OriginalAmount        string            `json:"original_amount,omitempty"`
+	OriginalCurrency      string            `json:"original_currency,omitempty"`
+	ExchangeRate          string            `json:"exchange_rate,omitempty"`
+	ExchangeRef           string            `json:"exchange_ref,omitempty"`
 	PreviousProcurementID string            `json:"previous_procurement_id,omitempty"`
 	Supplier              string            `json:"supplier,omitempty"`
 	ProcurementID         string            `json:"procurement_id,omitempty"`
@@ -110,7 +114,7 @@ func normalize(op string, p Payload) (Payload, error) {
 		"expenses":          "amount currency incurred_at paid_at category external_ref reason",
 		"expense-reversals": "target_id effective_at reason expected_versions",
 		"expense-payments":  "target_id amount currency paid_at external_ref reason expected_versions",
-		"procurements":      "supplier amount currency paid_at external_ref reason",
+		"procurements":      "supplier amount currency paid_at external_ref reason original_amount original_currency exchange_rate exchange_ref",
 		"income-evidence":   "target_id sale_id kind amount currency external_ref reason expected_versions",
 		"cost-evidence":     "target_id procurement_id previous_procurement_id kind amount currency external_ref reason expected_versions",
 		"adjustments":       "target_id target_type kind amount currency effective_at external_ref reason expected_versions",

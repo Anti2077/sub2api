@@ -27,6 +27,9 @@ func normalizeEvidence(op string, p *Payload) error {
 		if e != nil {
 			return e
 		}
+		if e = normalizeProcurementExchange(p); e != nil {
+			return e
+		}
 		return stamp(p.PaidAt)
 	}
 	if !validID(p.TargetID) {
@@ -85,6 +88,12 @@ func (s *Store) applyEvidence(ctx context.Context, tx *sql.Tx, op string, p Payl
 		_, e := tx.ExecContext(ctx, `INSERT INTO operating_ledger_procurements(id,supplier,amount,currency,paid_at,evidence_ref,reason) VALUES($1,$2,$3,$4,$5,$6,$7)`, r.ID, p.Supplier, p.Amount, p.Currency, p.PaidAt, p.ExternalRef, p.Reason)
 		if e != nil {
 			return e
+		}
+		if p.OriginalAmount != "" {
+			_, e = tx.ExecContext(ctx, `INSERT INTO operating_ledger_procurement_exchange(procurement_id,original_amount,original_currency,exchange_rate,exchange_ref) VALUES($1,$2,$3,$4,$5)`, r.ID, p.OriginalAmount, p.OriginalCurrency, p.ExchangeRate, p.ExchangeRef)
+			if e != nil {
+				return e
+			}
 		}
 		if e = addVersion(ctx, tx, "procurement", r.ID, r); e != nil {
 			return e
