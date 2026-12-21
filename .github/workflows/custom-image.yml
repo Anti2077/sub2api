@@ -1,18 +1,17 @@
-name: Custom and Dev Images
+name: Recursive folder candidate image (isolated driver)
 
 on:
-  push:
-    branches:
-      - Anti2077/custom
-      - Anti2077/dev
   workflow_dispatch:
 
 permissions:
   contents: read
-  packages: write
+
+env:
+  SOURCE_SHA: 28996b3377c2c8a8f4f390a8aded28206823c11c
+  SOURCE_TREE: 360a1dd33cd982812ff88f1c42348cd7c33839dd
 
 concurrency:
-  group: custom-image-${{ github.ref }}
+  group: recursive-candidate-image-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -20,7 +19,19 @@ jobs:
     name: Verify single-image startup before publishing
     runs-on: ubuntu-latest
     steps:
+      - name: Require isolated driver branch
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = 'momo/recursive-image-driver-20261221'
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Verify exact application source
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
       - uses: docker/setup-buildx-action@v3
       - name: Build native smoke image
         uses: docker/build-push-action@v6
@@ -48,36 +59,35 @@ jobs:
 
   publish:
     needs: smoke
-    name: Publish multi-platform image
+    name: Publish multi-platform candidate image
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Verify exact application source
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
 
       - name: Set image coordinates
         id: image
         shell: bash
         run: |
-          case "${GITHUB_REF_NAME}" in
-            Anti2077/dev)
-              variant=dev
-              description="Development Sub2API build from Anti2077/dev"
-              ;;
-            Anti2077/custom)
-              variant=custom
-              description="Personal Sub2API build from Anti2077/custom"
-              ;;
-            *)
-              echo "Unsupported image branch: ${GITHUB_REF_NAME}" >&2
-              exit 1
-              ;;
-          esac
-
+          test "$GITHUB_REF_NAME" = 'momo/recursive-image-driver-20261221'
+          version="candidate-${SOURCE_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
-          echo "variant=${variant}" >> "$GITHUB_OUTPUT"
-          echo "description=${description}" >> "$GITHUB_OUTPUT"
-          echo "version=${variant}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "variant=recursive-candidate" >> "$GITHUB_OUTPUT"
+          echo "description=Recursive folders; source ${SOURCE_SHA}; not production approved" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -119,13 +129,15 @@ jobs:
         with:
           images: ${{ steps.image.outputs.name }}
           tags: |
-            type=raw,value=${{ steps.image.outputs.variant }}
             type=raw,value=${{ steps.image.outputs.version }}
           labels: |
+            org.opencontainers.image.revision=${{ env.SOURCE_SHA }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.title=Sub2API ${{ steps.image.outputs.variant }}
             org.opencontainers.image.description=${{ steps.image.outputs.description }}
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@v6
         with:
           no-cache-filters: runtime
@@ -137,14 +149,37 @@ jobs:
           labels: ${{ steps.metadata.outputs.labels }}
           build-args: |
             VERSION=${{ steps.image.outputs.version }}
-            COMMIT=${{ github.sha }}
+            COMMIT=${{ env.SOURCE_SHA }}
             BUILD_TYPE=container
             UPDATE_REPO=${{ github.repository }}
-            UPDATE_BRANCH=${{ github.ref_name }}
-            UPDATE_IMAGE=${{ steps.image.outputs.name }}:${{ steps.image.outputs.variant }}
+            UPDATE_BRANCH=momo/recursive-release-20261221
+            UPDATE_IMAGE=${{ steps.image.outputs.name }}:${{ steps.image.outputs.version }}
           cache-from: |
             type=registry,ref=${{ steps.image.outputs.name }}:buildcache-${{ steps.image.outputs.variant }}
             type=gha
           cache-to: type=registry,ref=${{ steps.image.outputs.name }}:buildcache-${{ steps.image.outputs.variant }},mode=max,image-manifest=true,oci-mediatypes=true
           provenance: mode=max
           sbom: true
+
+      - name: Save candidate build receipt
+        shell: bash
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE: ${{ steps.image.outputs.name }}
+          VERSION: ${{ steps.image.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          digest = os.environ['DIGEST']
+          assert re.fullmatch(r'sha256:[0-9a-f]{64}', digest), digest
+          receipt = {k: os.environ[k] for k in ['SOURCE_SHA', 'SOURCE_TREE', 'GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'IMAGE', 'VERSION']}
+          receipt['digest'] = digest
+          receipt['acceptance'] = 'build receipt only; registry platform revision and native E2E still required'
+          with open('candidate-image-receipt.json', 'w') as stream:
+              json.dump(receipt, stream, indent=2)
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: recursive-candidate-image-${{ github.run_id }}-${{ github.run_attempt }}
+          path: candidate-image-receipt.json
+          retention-days: 14
