@@ -130,6 +130,13 @@ export default {
       "label": "Read accounts (redacted)",
       "category": "Accounts"
     },
+    "ledger:evidence": {"label": "Append income and procurement cost evidence (shadow ledger)", "category": "Finance"},
+    "ledger:read": {"label": "Read ledger capabilities and reports", "category": "Finance"},
+    "ledger:sales": {"label": "Record sales and receipts", "category": "Finance"},
+    "ledger:expense": {"label": "Record expenses, payments and reversals", "category": "Finance"},
+    "ledger:adjust": {"label": "Record cash refunds", "category": "Finance"},
+    "ledger:batches": {"label": "Generate balance codes with expected prices", "category": "Finance"},
+    "ledger:shadow": {"label": "Run shadow FIFO without production cutover", "category": "Finance"},
     "accounts_dcreate": {
       "label": "Create accounts",
       "category": "Accounts"
