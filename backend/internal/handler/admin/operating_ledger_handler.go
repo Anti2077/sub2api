@@ -100,6 +100,8 @@ func operatingLedgerCapabilitiesForCaller(c *gin.Context, caps operatingledger.C
 		caps.Features[feature] = caps.Features[feature] && allowed(http.MethodPost, path)
 		writeAllowed = writeAllowed || caps.Features[feature]
 	}
+	caps.Features["financial_monthly"] = caps.Features["financial_monthly"] && allowed(http.MethodGet, "/monthly")
+	caps.Features["financial_entries"] = caps.Features["financial_entries"] && allowed(http.MethodGet, "/financial-entries")
 	caps.Features["request_cost_reporting"] = caps.Features["request_cost_reporting"] && allowed(http.MethodGet, "/request-facts")
 	caps.Features["request_context_snapshots"] = caps.Features["request_context_snapshots"] && allowed(http.MethodGet, "/request-facts")
 	caps.Features["payment_source_observations"] = caps.Features["payment_source_observations"] && allowed(http.MethodGet, "/payment-receipts")

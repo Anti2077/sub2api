@@ -196,6 +196,9 @@ func (h *OperatingLedgerHandler) Monthly(c *gin.Context) {
 		ledgerFailure(c, e)
 		return
 	}
+	// The full breakdown is frozen with the report, but served through its
+	// bounded, version-bound endpoint instead of bloating the monthly response.
+	r.FinancialEntries = nil
 	ledgerSuccess(c, r)
 }
 func (h *OperatingLedgerHandler) Allocations(c *gin.Context) {
@@ -207,6 +210,26 @@ func (h *OperatingLedgerHandler) Allocations(c *gin.Context) {
 		return
 	}
 	r, e := h.store.List(c.Request.Context(), ledgerActor(c), "allocations", "event", c.Param("event_id"), c.Query("cursor"))
+	if e != nil {
+		ledgerFailure(c, e)
+		return
+	}
+	ledgerSuccess(c, r)
+}
+
+func (h *OperatingLedgerHandler) FinancialEntries(c *gin.Context) {
+	if !operatingLedgerAccess(c) {
+		return
+	}
+	if !h.store.Available() {
+		ledgerFailure(c, errors.New("ledger unavailable"))
+		return
+	}
+	if len(c.Query("cursor")) > 1000 {
+		response.BadRequest(c, "invalid cursor")
+		return
+	}
+	r, e := h.store.FinancialEntries(c.Request.Context(), c.Query("version"), c.Query("metric"), c.Query("cursor"))
 	if e != nil {
 		ledgerFailure(c, e)
 		return

@@ -19,6 +19,8 @@ type RecordedTotals struct {
 	Reason   string `json:"reason"`
 }
 type MonthlyReport struct {
+	Financial                   *FinancialReport             `json:"financial,omitempty"`
+	FinancialEntries            []FinancialEntry             `json:"financial_entries,omitempty"`
 	RequestCosts                *RequestCostCoverage         `json:"request_costs"`
 	RequestContexts             *RequestContextCoverage      `json:"request_contexts"`
 	Runtime                     *RuntimeStatus               `json:"runtime"`
@@ -114,6 +116,13 @@ func (s *Store) Report(ctx context.Context, p Period) (*MonthlyReport, error) {
 		return nil, e
 	}
 	r.EvidencedConsumption, e = evidenceConsumption(ctx, tx, p)
+	if e != nil {
+		return nil, e
+	}
+	r.Financial, r.FinancialEntries, e = financialReport(ctx, tx, p)
+	if errors.Is(e, errFinancialDetailLimit) {
+		r.Financial, r.FinancialEntries, e = unavailableFinancialReport(), nil, nil
+	}
 	if e != nil {
 		return nil, e
 	}
