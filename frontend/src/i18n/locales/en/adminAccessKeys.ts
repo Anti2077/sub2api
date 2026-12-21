@@ -131,6 +131,7 @@ export default {
       "category": "Accounts"
     },
     "ledger:evidence": {"label": "Append income and procurement cost evidence (shadow ledger)", "category": "Finance"},
+    "ledger:runtime": {"label": "Activate, pause or resume ledger processing (separate permission, no balance changes)", "category": "Finance"},
     "ledger:read": {"label": "Read ledger capabilities and reports", "category": "Finance"},
     "ledger:sales": {"label": "Record sales and receipts", "category": "Finance"},
     "ledger:expense": {"label": "Record expenses, payments and reversals", "category": "Finance"},

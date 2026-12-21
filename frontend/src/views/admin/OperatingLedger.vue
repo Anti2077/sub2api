@@ -25,6 +25,7 @@ const copy = computed(() => locale.value.startsWith('zh') ? {
   readonly: 'Read only · Sales and reconciliation unavailable', stamp: 'As of'
 })
 const month = ref(new Date(Date.now() + 28800000).toISOString().slice(0, 7))
+const runtimeLabels: Record<string,string> = {inactive:'未启用',active:'运行中',paused:'已暂停'}
 const version = ref('')
 const draft = ref('')
 watch(month,()=>{version.value='';draft.value=''})
@@ -84,6 +85,20 @@ watch([month, refresh, version], async ([selected], _, cleanup) => {
             <strong class="mt-2 block break-all text-xl">{{ result.totals || result.monetary ? money((result.totals ?? result.row)[key], copy.unknown, copy.pending, copy.na) : copy.unknown }}</strong>
           </article>
         </div>
+        <section v-if="result.runtimeEnabled || result.snapshot || version" class="card space-y-3 p-5">
+          <h2>{{ locale.startsWith('zh') ? '钱包事件处理 · 完整净利润待核' : 'Wallet processing · Net profit unverified' }}</h2>
+          <div v-for="item in (version ? ['snapshot'] as const : ['live','snapshot'] as const)" :key="item" class="break-all">
+            <strong>{{ item==='live' ? (locale.startsWith('zh')?'实时状态':'Live') : (locale.startsWith('zh')?'月报快照':'Monthly snapshot') }}</strong>
+            <template v-for="r in [result[item]]" :key="r?.version">
+              <span v-if="!r"> {{ copy.unknown }}</span>
+              <template v-else>
+                {{ locale.startsWith('zh') ? runtimeLabels[r.status] ?? copy.unknown : r.status }} · v{{ r.version }}
+                <p>{{ locale.startsWith('zh')?'积压事件 / 积压钱包 / 失败钱包':'Pending events / Pending wallets / Failed wallets' }} {{ r.pending_events ?? copy.unknown }} / {{ r.pending_wallets ?? copy.unknown }} / {{ r.failed_wallets ?? copy.unknown }}</p>
+                <p>{{ locale.startsWith('zh')?'快照钱包数 · 启用 ID':'Wallet snapshots · Activation ID' }} {{ r.snapshot_wallets ?? copy.unknown }} · {{ r.activation_id ?? '—' }}</p>
+              </template>
+            </template>
+          </div>
+        </section>
         <section v-if="result.evidence" class="card space-y-3 p-5">
           <h2 class="font-semibold">{{ locale.startsWith('zh') ? '已配对消费片段 · 影子核算' : 'Matched consumption · Shadow ledger' }}</h2>
           <p>{{ locale.startsWith('zh') ? '仅统计已有凭证的部分。配对贡献不代表净利润。采购预付款随消费计入成本，不重复计入费用。' : 'Partial evidence only. Matched contribution excludes unmatched activity and is not net profit. Prepayments become cost on consumption.' }}</p>
@@ -112,8 +127,12 @@ watch([month, refresh, version], async ([selected], _, cleanup) => {
           <span>{{ group.order_count }} {{ locale.startsWith('zh') ? '笔 · 部分记录' : 'orders · partial records' }}</span>
         </div>
       </section>
-      <LedgerHistory :payment-sources="result?.paymentSources" v-if="result?.immutable && !version" />
-      <LedgerWrite :cap="version ? undefined : result?.cap"  @saved="refresh++" />
+      <section v-if="result?.requests?.contexts || result?.requests?.costs" class="card space-y-2 p-4">
+        <p v-if="result.requests.contexts">{{ locale.startsWith('zh')?'请求来源 · 已记录 / 缺失':'Request sources · captured / missing' }} {{ result.requests.contexts.captured_contexts ?? copy.unknown }} / {{ result.requests.contexts.missing_contexts ?? copy.unknown }}</p>
+        <p v-if="result.requests.costs">{{ locale.startsWith('zh')?'整笔成本 · 已知 / 待核请求':'Request costs · known / unknown' }} {{ result.requests.costs.known_requests ?? copy.unknown }} / {{ result.requests.costs.unknown_requests ?? copy.unknown }} · {{ locale.startsWith('zh')?'仅已知部分':'Known portion only' }} {{ money(result.requests.costs.known_cost,copy.unknown,copy.pending,copy.na) }}</p>
+      </section>
+      <LedgerHistory :contexts="result?.contextsEnabled" :costs="result?.costsEnabled" :payment-sources="result?.paymentSources" v-if="result?.immutable && !version" />
+      <LedgerWrite :runtime="result?.live" :cap="version ? undefined : result?.cap"  @saved="refresh++" />
     </section>
   </AppLayout>
 </template>

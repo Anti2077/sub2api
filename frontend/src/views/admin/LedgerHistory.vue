@@ -4,14 +4,16 @@ import {useI18n} from 'vue-i18n'
 import {apiClient} from '@/api/client'
 const {locale}=useI18n()
 const zh=computed(()=>locale.value.startsWith('zh'))
-const props=defineProps<{paymentSources?:boolean}>()
+const props=defineProps<{contexts?:boolean; costs?:boolean; paymentSources?:boolean}>()
 const sources=computed(()=>[
  ['sales','销售与超收','sale'],['sale-amendments','对价更正','sale'],['consideration-journal','对价分录','sale'],
  ['procurements','采购与预付余额','procurement'],['lots','钱包来源批次','wallet'],['consumption','逐笔消费','wallet'],
  ['income-evidence','收入凭证','lot'],['cost-evidence','成本凭证','allocation'],['evidence-journal','凭证分录',''],
+ ...(props.contexts ? [['request-facts','请求来源与成本','wallet']] : []),
+ ...(props.costs ? [['request-cost-evidence','整笔请求成本凭证','billing-fact'],['request-cost-journal','整笔请求成本分录','billing-fact']] : []),
  ...(props.paymentSources ? [['payment-receipts','支付到账观察','order'],['payment-states','支付状态变更','order']] : [])
 ])
-const labels:Record<string,string>={source:'来源快照',income_origin:'收入来源',income_status:'收入状态',unknown_reason:'待核原因',order_id:'订单编号',paid_amount:'实付',observed_at:'观察时间',previous_status:'上次状态',amount:'金额',version:'版本',id:'编号',revision:'修订',net_received:'净实收',overpayment:'超收',amendment_id:'更正编号',items:'有效明细',refunded_cash:'已退款',net_paid:'净实付',allocated_cost:'已分配成本',unallocated_prepaid:'未分配预付',revenue:'收入',cost:'成本',paired_contribution:'配对贡献',supplier:'供应商',status:'状态',final_total:'最终对价',received_total:'已收',allocation_id:'消费片段',allocation_version:'消费版本',lot_id:'来源批次',credit:'额度',reason:'原因',kind:'类型',occurred_at:'发生时间',external_ref:'凭证编号',currency:'币种',target_id:'目标编号',sale_id:'销售编号',procurement_id:'采购编号'}
+const labels:Record<string,string>={billing_fact_id:'请求事实 ID',cost_version:'成本版本',supplier_cost:'供应商成本',original_currency:'原币币种',original_amount:'原币金额',exchange_ref:'结算凭证编号',exchange_rate:'结算汇率',source:'来源快照',income_origin:'收入来源',income_status:'收入状态',unknown_reason:'待核原因',order_id:'订单编号',paid_amount:'实付',observed_at:'观察时间',previous_status:'上次状态',amount:'金额',version:'版本',id:'编号',revision:'修订',net_received:'净实收',overpayment:'超收',amendment_id:'更正编号',items:'有效明细',refunded_cash:'已退款',net_paid:'净实付',allocated_cost:'已分配成本',unallocated_prepaid:'未分配预付',revenue:'收入',cost:'成本',paired_contribution:'配对贡献',supplier:'供应商',status:'状态',final_total:'最终对价',received_total:'已收',allocation_id:'消费片段',allocation_version:'消费版本',lot_id:'来源批次',credit:'额度',reason:'原因',kind:'类型',occurred_at:'发生时间',external_ref:'凭证编号',currency:'币种',target_id:'目标编号',sale_id:'销售编号',procurement_id:'采购编号'}
 const index=ref(0),filter=ref(''),cursor=ref(''),busy=ref(false),failed=ref(false)
 const rows=ref<Record<string,unknown>[]>()
 let active:AbortController|undefined

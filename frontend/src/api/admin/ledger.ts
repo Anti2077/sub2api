@@ -56,6 +56,10 @@ export async function readMonth(month: string, signal: AbortSignal, version?: st
   let evidence: Evidence | undefined
   const paymentSources = cap.features.payment_source_observations === true
   let observations: {currency:string|null;paid_amount:string;order_count:string;reason:string}[] | undefined
+  type Runtime = {status:string;version:string;activation_id?:string|null;snapshot_wallets:string;pending_wallets:string;pending_events:string;failed_wallets:string}
+  const requests: { costs?: {known_requests:string;unknown_requests:string;known_cost:Money}; contexts?: {captured_contexts:string;missing_contexts:string} } = {}
+  let snapshot: Runtime | undefined
+  let live: Runtime | undefined
   let reportVersion: string | undefined
   let totals: Record<string, Money> | undefined
   if (cap.schema_version === '0.2-write-1' && cap.features.recorded_monthly_subtotals === true) {
@@ -67,12 +71,23 @@ export async function readMonth(month: string, signal: AbortSignal, version?: st
     if (report.pending_count != null) row.pending_count = report.pending_count
     if (paymentSources && Array.isArray(report.provider_receipt_observations)) observations = report.provider_receipt_observations
     evidence = report.evidenced_consumption
-    if (evidence) reportVersion = report.report_version
+    if (cap.features.request_cost_reporting) requests.costs = report.request_costs
+    if (cap.features.request_context_snapshots) requests.contexts = report.request_contexts
+    snapshot = report.runtime
+    reportVersion = report.report_version
     totals = {}
     for (const key of metrics.slice(3)) {
       const item = report[key]
       if (item?.currency === 'CNY') totals[key] = { ...item, amount: item.known_total }
     }
   }
-  return { row, observations, paymentSources, immutable: cap.features.immutable_report_versions === true, evidence, reportVersion, totals, cap: writable && cap.features.operation_lookup === true ? cap : undefined, monetary: cap.features.monetary_reporting === true }
+  if (!version && cap.features.runtime_status === true) {
+    try {
+      live = (await apiClient.get(base + '/runtime', { signal, params:new URLSearchParams() })).data.result
+    } catch {
+      // Preserve the immutable monthly data when live status is unavailable.
+      live = undefined
+    }
+  }
+  return { requests, contextsEnabled:cap.features.request_context_snapshots === true, costsEnabled:cap.features.request_cost_reporting === true, snapshot, live, runtimeEnabled:cap.features.runtime_status === true, row, observations, paymentSources, immutable: cap.features.immutable_report_versions === true, evidence, reportVersion, totals, cap: writable && cap.features.operation_lookup === true ? cap : undefined, monetary: cap.features.monetary_reporting === true }
 }
