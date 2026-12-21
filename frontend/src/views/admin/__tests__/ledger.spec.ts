@@ -526,7 +526,7 @@ it.each([
     } } } as never
     if (url.endsWith('/summary')) return { data: { schema_version, period: range, observed_request_count: '2', as_of: range.from, completeness: { requests: {} } } } as never
     return { data: { result: { period: range,
-      request_contexts: { captured_contexts: '1', missing_contexts: '1' },
+      request_contexts: { captured_contexts: '1', missing_contexts: '1', subscription_requests:'1', missing_subscription_source:'0', benefit_requests:'0' },
       request_costs: { known_requests: known, unknown_requests: known === '0' ? '2' : '1', known_cost: { status, amount, currency: amount === null ? null : 'CNY' } },
     } } } as never
   })
@@ -535,6 +535,9 @@ it.each([
     await flushPromises()
     expect(app.text()).toContain('仅已知部分 ' + display)
     expect(app.text()).toContain('请求来源 · 已记录 / 缺失 1 / 1')
+    expect(app.text()).toContain('订阅请求 / 缺少来源 · 1 / 0')
+    expect(app.text()).toContain('权益请求 / 缺少回执 · 0 / 待核')
+    expect(app.text()).toContain('待处理钱包事件（全部月份）')
     expect(app.text()).toContain('收入、成本和毛利待核')
     expect(app.findComponent(Write).find('form').exists()).toBe(false)
     if (display === '待核') expect(app.text()).not.toContain('¥0')
@@ -542,4 +545,22 @@ it.each([
     app.unmount()
     get.mockRestore()
   }
+})
+
+it('looks up all-month wallet progress without treating zero as missing', async () => {
+  const w = mount(History, {global, props:{walletReview:true}})
+  const get = vi.spyOn(apiClient,'get').mockResolvedValueOnce({data:{result:{items:[
+    {wallet_id:'82',event_seq:'5',processed_seq:'5',unattributed_event_count:'0',available_difference:null},
+  ]}}})
+  try {
+    await w.get('select').setValue('9')
+    await w.get('input').setValue('82')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(get.mock.calls[0][0]).toBe('/admin/operating-ledger/pending')
+    expect(Object.fromEntries(get.mock.calls[0][1]?.params)).toEqual({target_type:'wallet',target_id:'82'})
+    expect(w.text()).toContain('这里列出全部钱包')
+    expect(w.text()).toContain('来源待核事件数0')
+    expect(w.text()).toContain('可用额度差额待核')
+  } finally { w.unmount(); get.mockRestore() }
 })

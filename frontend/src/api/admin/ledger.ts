@@ -57,7 +57,7 @@ export async function readMonth(month: string, signal: AbortSignal, version?: st
   const paymentSources = cap.features.payment_source_observations === true
   let observations: {currency:string|null;paid_amount:string;order_count:string;reason:string}[] | undefined
   type Runtime = {status:string;version:string;activation_id?:string|null;snapshot_wallets:string;pending_wallets:string;pending_events:string;failed_wallets:string}
-  const requests: { costs?: {known_requests:string;unknown_requests:string;known_cost:Money}; contexts?: {captured_contexts:string;missing_contexts:string} } = {}
+  const requests: { costs?: {known_requests:string;unknown_requests:string;known_cost:Money}; contexts?: {captured_contexts:string;missing_contexts:string;subscription_requests?:string;missing_subscription_source?:string;benefit_requests?:string;missing_reward_receipt?:string} } = {}
   let snapshot: Runtime | undefined
   let live: Runtime | undefined
   let reportVersion: string | undefined
@@ -68,7 +68,7 @@ export async function readMonth(month: string, signal: AbortSignal, version?: st
     if (report?.period?.from !== range.from || report.period.to !== range.to || report.period.timezone !== timezone) throw new Error()
     if (version && version !== report.report_version) throw new Error()
     if (report.as_of) row.as_of = report.as_of
-    if (report.pending_count != null) row.pending_count = report.pending_count
+    row.pending_count = typeof report.pending_count === 'string' && /^\d+$/.test(report.pending_count) ? report.pending_count : null
     if (paymentSources && Array.isArray(report.provider_receipt_observations)) observations = report.provider_receipt_observations
     evidence = report.evidenced_consumption
     if (cap.features.request_cost_reporting) requests.costs = report.request_costs

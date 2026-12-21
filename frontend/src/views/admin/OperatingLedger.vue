@@ -10,7 +10,7 @@ const { locale, t } = useI18n()
 const copy = computed(() => locale.value.startsWith('zh') ? {
   month: '月份 · 北京时间', retry: '重试', refresh: '刷新', loading: '正在读取月报…',
   denied: '没有经营核算读取权限', failed: '月报读取失败', invalid: '请选择有效月份',
-  unknown: '待核', pending: '待处理', na: '不适用', queue: '待补账',
+  unknown: '待核', pending: '待处理', na: '不适用', queue: '待处理钱包事件（全部月份）',
   info: '账本尚未初始化，币种与汇率待核。仅统计留存日志内按 API Key 和请求 ID 去重的请求。',
   count: '日志观测请求', coverage: '请求核算覆盖', empty: '本月暂无观测请求',
   names: ['已配对毛利', '已确认收入', '实际成本', '运营费用', '现金流入', '现金流出'],
@@ -18,7 +18,7 @@ const copy = computed(() => locale.value.startsWith('zh') ? {
 } : {
   month: 'Month · Beijing time', retry: 'Retry', refresh: 'Refresh', loading: 'Loading report…',
   denied: 'Ledger read access required', failed: 'Could not load report', invalid: 'Choose a valid month',
-  unknown: 'Unverified', pending: 'Pending', na: 'N/A', queue: 'Awaiting reconciliation',
+  unknown: 'Unverified', pending: 'Pending', na: 'N/A', queue: 'Pending wallet events · all months',
   info: 'Ledger uninitialized. Currency and rates unverified. Retained logs only, deduplicated by API key and request ID.',
   count: 'Observed requests', coverage: 'Request coverage', empty: 'No requests observed this month',
   names: ['Paired margin', 'Recognized revenue', 'Actual cost', 'Operating expenses', 'Cash in', 'Cash out'],
@@ -69,6 +69,7 @@ watch([month, refresh, version], async ([selected], _, cleanup) => {
       <p v-if="error" role="alert">{{ copy[error] }}</p>
       <p v-else-if="!result" role="status">{{ copy.loading }}</p>
       <template v-else>
+        <p v-if="version && result.totals" role="note">{{ locale.startsWith('zh') ? '历史快照仅含已登记小计，不能据此确认完整利润。' : 'Historical recorded subtotals only. Full profit remains unverified.' }}</p>
         <div v-if="!version" class="rounded-2xl bg-blue-50 p-5 text-blue-950 dark:bg-blue-950 dark:text-blue-100">
           <p class="text-sm">{{ result.totals ? (locale.startsWith('zh') ? '仅含已登记的现金与费用小计，收入、成本和毛利待核' : 'Recorded cash and expense subtotals only. Revenue, cost and margin unverified.') : copy.readonly }}</p>
           <div class="my-4 grid gap-4 sm:grid-cols-3">
@@ -129,9 +130,13 @@ watch([month, refresh, version], async ([selected], _, cleanup) => {
       </section>
       <section v-if="result?.requests?.contexts || result?.requests?.costs" class="card space-y-2 p-4">
         <p v-if="result.requests.contexts">{{ locale.startsWith('zh')?'请求来源 · 已记录 / 缺失':'Request sources · captured / missing' }} {{ result.requests.contexts.captured_contexts ?? copy.unknown }} / {{ result.requests.contexts.missing_contexts ?? copy.unknown }}</p>
+        <div v-if="result.requests.contexts" class="grid gap-2 sm:grid-cols-2">
+          <p>{{ locale.startsWith('zh') ? '订阅请求 / 缺少来源' : 'Subscription requests / missing source' }} · {{ result.requests.contexts.subscription_requests ?? copy.unknown }} / {{ result.requests.contexts.missing_subscription_source ?? copy.unknown }}</p>
+          <p>{{ locale.startsWith('zh') ? '权益请求 / 缺少回执' : 'Benefit requests / missing receipt' }} · {{ result.requests.contexts.benefit_requests ?? copy.unknown }} / {{ result.requests.contexts.missing_reward_receipt ?? copy.unknown }}</p>
+        </div>
         <p v-if="result.requests.costs">{{ locale.startsWith('zh')?'整笔成本 · 已知 / 待核请求':'Request costs · known / unknown' }} {{ result.requests.costs.known_requests ?? copy.unknown }} / {{ result.requests.costs.unknown_requests ?? copy.unknown }} · {{ locale.startsWith('zh')?'仅已知部分':'Known portion only' }} {{ money(result.requests.costs.known_cost,copy.unknown,copy.pending,copy.na) }}</p>
       </section>
-      <LedgerHistory :contexts="result?.contextsEnabled" :costs="result?.costsEnabled" :payment-sources="result?.paymentSources" v-if="result?.immutable && !version" />
+      <LedgerHistory :wallet-review="!!result?.totals" :contexts="result?.contextsEnabled" :costs="result?.costsEnabled" :payment-sources="result?.paymentSources" v-if="result?.immutable && !version" />
       <LedgerWrite :runtime="result?.live" :cap="version ? undefined : result?.cap"  @saved="refresh++" />
     </section>
   </AppLayout>
