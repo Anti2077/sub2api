@@ -2,9 +2,10 @@ package routes
 
 import (
 	"context"
+	"time"
+
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/gin-gonic/gin"
-	"time"
 )
 
 func registerOperatingLedgerRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
@@ -18,6 +19,7 @@ func registerOperatingLedgerRoutes(admin *gin.RouterGroup, h *handler.Handlers) 
 		c.Request = c.Request.WithContext(ctx)
 		c.Next()
 	})
+	ledger.GET("/runtime", h.Admin.OperatingLedger.Runtime)
 	ledger.GET("/capabilities", h.Admin.OperatingLedger.Capabilities)
 	ledger.GET("/summary", h.Admin.OperatingLedger.Summary)
 	ledger.GET("/requests/:event_id/allocations", h.Admin.OperatingLedger.Allocations)
@@ -34,7 +36,7 @@ func registerOperatingLedgerRoutes(admin *gin.RouterGroup, h *handler.Handlers) 
 		ledger.GET("/"+kind, h.Admin.OperatingLedger.LedgerList(kind))
 	}
 	ledger.POST("/shadow/process", h.Admin.OperatingLedger.ShadowProcess)
-	for _, op := range []string{"redeem-batches", "sales", "sale-amendments", "expenses", "adjustments", "procurements", "income-evidence", "cost-evidence"} {
+	for _, op := range []string{"runtime", "redeem-batches", "sales", "sale-amendments", "expenses", "adjustments", "procurements", "income-evidence", "cost-evidence"} {
 		ledger.POST("/"+op+"/preview", h.Admin.OperatingLedger.PreviewOperation(op))
 		ledger.POST("/"+op, h.Admin.OperatingLedger.CommitOperation(op))
 	}

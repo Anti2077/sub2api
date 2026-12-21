@@ -36,6 +36,8 @@ func TestPostgresRegisteredHTTPWriteAndPermissions(t *testing.T) {
 		switch c.GetHeader("X-Ledger-Test-Role") {
 		case "writer":
 			p.GlobalPermissions = []string{"ledger:read", "ledger:batches", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow", "ledger:evidence"}
+		case "runtime":
+			p.GlobalPermissions = []string{"ledger:read", "ledger:runtime"}
 		case "read":
 			p.GlobalPermissions = []string{"ledger:read"}
 		case "unrelated":
@@ -77,7 +79,7 @@ func TestPostgresRegisteredHTTPWriteAndPermissions(t *testing.T) {
 		return res.StatusCode, data
 	}
 	for _, role := range []string{"read", "unrelated"} {
-		for _, path := range []string{"/procurements/preview", "/sale-amendments/preview", "/income-evidence/preview", "/cost-evidence/preview"} {
+		for _, path := range []string{"/runtime/preview", "/procurements/preview", "/sale-amendments/preview", "/income-evidence/preview", "/cost-evidence/preview"} {
 			status, _ := request("POST", path, role, map[string]any{})
 			require.Equal(t, 403, status)
 		}
@@ -86,6 +88,10 @@ func TestPostgresRegisteredHTTPWriteAndPermissions(t *testing.T) {
 	}
 	status, _ := request("GET", "/capabilities", "", nil)
 	require.Equal(t, 401, status)
+	status, _ = request("POST", "/runtime/preview", "writer", map[string]any{})
+	require.Equal(t, 403, status)
+	status, _ = request("POST", "/runtime/preview", "runtime", map[string]any{"kind": "activate", "reason": "test explicit runtime scope", "expected_versions": map[string]string{"runtime:1": "1"}})
+	require.Equal(t, 200, status)
 	status, readCaps := request("GET", "/capabilities", "read", nil)
 	require.Equal(t, 200, status)
 	readCapability := object(t, object(t, readCaps["data"])["capabilities"])
@@ -126,7 +132,7 @@ func TestPostgresRegisteredHTTPWriteAndPermissions(t *testing.T) {
 	status, caps := request("GET", "/capabilities", "writer", nil)
 	require.Equal(t, 200, status)
 	require.Equal(t, "0.2-write-1", object(t, object(t, caps["data"])["capabilities"])["schema_version"])
-	for _, path := range []string{"/payment-receipts", "/payment-states", "/audit", "/expenses", "/sales", "/lots", "/pending", "/redeem-batches", "/codes", "/procurements", "/sale-amendments", "/consideration-journal", "/income-evidence", "/cost-evidence", "/consumption", "/requests/1/allocations", "/monthly?from=2024-01-01T00:00:00Z&to=2024-03-01T00:00:00Z"} {
+	for _, path := range []string{"/runtime", "/payment-receipts", "/payment-states", "/audit", "/expenses", "/sales", "/lots", "/pending", "/redeem-batches", "/codes", "/procurements", "/sale-amendments", "/consideration-journal", "/income-evidence", "/cost-evidence", "/consumption", "/requests/1/allocations", "/monthly?from=2024-01-01T00:00:00Z&to=2024-03-01T00:00:00Z"} {
 		if path == "/lots" {
 			_, listErr := ledger.NewStore(pg).List(context.Background(), "tester", "lots", "", "", "")
 			require.NoError(t, listErr, "direct lots read before registered HTTP route")

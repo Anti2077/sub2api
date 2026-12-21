@@ -125,7 +125,7 @@ func (h *OperatingLedgerHandler) Operation(c *gin.Context) {
 // Result lookup rechecks the original write permission; read-only accounting
 // access never permits replay of another operation's result.
 func ledgerOperationPermission(c *gin.Context, op string) bool {
-	routes := map[string]string{"sale-amendments": "/sale-amendments", "redeem-batches": "/redeem-batches", "sales": "/sales", "expenses": "/expenses", "expense-reversals": "/expenses/:id/reversals", "expense-payments": "/expenses/:id/payments", "adjustments": "/adjustments", "procurements": "/procurements", "income-evidence": "/income-evidence", "cost-evidence": "/cost-evidence"}
+	routes := map[string]string{"runtime": "/runtime", "sale-amendments": "/sale-amendments", "redeem-batches": "/redeem-batches", "sales": "/sales", "expenses": "/expenses", "expense-reversals": "/expenses/:id/reversals", "expense-payments": "/expenses/:id/payments", "adjustments": "/adjustments", "procurements": "/procurements", "income-evidence": "/income-evidence", "cost-evidence": "/cost-evidence"}
 	path, ok := routes[op]
 	if !ok {
 		response.BadRequest(c, "operation required")
@@ -207,6 +207,18 @@ func (h *OperatingLedgerHandler) Allocations(c *gin.Context) {
 		return
 	}
 	r, e := h.store.List(c.Request.Context(), ledgerActor(c), "allocations", "event", c.Param("event_id"), c.Query("cursor"))
+	if e != nil {
+		ledgerFailure(c, e)
+		return
+	}
+	ledgerSuccess(c, r)
+}
+
+func (h *OperatingLedgerHandler) Runtime(c *gin.Context) {
+	if !operatingLedgerAccess(c) {
+		return
+	}
+	r, e := h.store.Runtime(c.Request.Context())
 	if e != nil {
 		ledgerFailure(c, e)
 		return

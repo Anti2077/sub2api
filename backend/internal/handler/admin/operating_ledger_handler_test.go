@@ -178,6 +178,7 @@ func TestOperatingLedgerCapabilitiesReflectCallerGrants(t *testing.T) {
 		features    []string
 		readOnly    bool
 	}{
+		{name: "runtime-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read", "ledger:runtime"}}, permissions: []string{"ledger:read", "ledger:runtime"}, features: []string{"runtime_control", "operation_lookup"}},
 		{name: "read-only-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read"}}, permissions: []string{"ledger:read"}, readOnly: true},
 		{name: "sales-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read", "ledger:sales"}}, permissions: []string{"ledger:read", "ledger:sales"}, features: []string{"sales", "operation_lookup"}},
 		{name: "expense-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read", "ledger:expense"}}, permissions: []string{"ledger:read", "ledger:expense"}, features: []string{"expenses", "expense_payments", "expense_reversals", "operation_lookup"}},
@@ -185,8 +186,8 @@ func TestOperatingLedgerCapabilitiesReflectCallerGrants(t *testing.T) {
 		{name: "refund-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read", "ledger:adjust"}}, permissions: []string{"ledger:read", "ledger:adjust"}, features: []string{"cash_refund_recording", "operation_lookup"}},
 		{name: "shadow-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read", "ledger:shadow"}}, permissions: []string{"ledger:read", "ledger:shadow"}, features: []string{"shadow_fifo"}},
 		{name: "evidence-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read", "ledger:evidence"}}, permissions: []string{"ledger:read", "ledger:evidence"}, features: []string{"procurements", "income_evidence", "cost_evidence", "operation_lookup"}},
-		{name: "admin-jwt", permissions: []string{"ledger:read", "ledger:batches", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow", "ledger:evidence"}, features: []string{"redeem_batches", "sales", "expenses", "expense_payments", "expense_reversals", "cash_refund_recording", "operation_lookup", "shadow_fifo", "procurements", "income_evidence", "cost_evidence"}},
-		{name: "full-access-key", policy: &adminaccess.Policy{FullAccess: true}, permissions: []string{"ledger:read", "ledger:batches", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow", "ledger:evidence"}, features: []string{"redeem_batches", "sales", "expenses", "expense_payments", "expense_reversals", "cash_refund_recording", "operation_lookup", "shadow_fifo", "procurements", "income_evidence", "cost_evidence"}},
+		{name: "admin-jwt", permissions: []string{"ledger:runtime", "ledger:read", "ledger:batches", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow", "ledger:evidence"}, features: []string{"runtime_control", "redeem_batches", "sales", "expenses", "expense_payments", "expense_reversals", "cash_refund_recording", "operation_lookup", "shadow_fifo", "procurements", "income_evidence", "cost_evidence"}},
+		{name: "full-access-key", policy: &adminaccess.Policy{FullAccess: true}, permissions: []string{"ledger:runtime", "ledger:read", "ledger:batches", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow", "ledger:evidence"}, features: []string{"runtime_control", "redeem_batches", "sales", "expenses", "expense_payments", "expense_reversals", "cash_refund_recording", "operation_lookup", "shadow_fifo", "procurements", "income_evidence", "cost_evidence"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db, mock, err := sqlmock.New()
@@ -219,7 +220,7 @@ func TestOperatingLedgerCapabilitiesReflectCallerGrants(t *testing.T) {
 			effective := body.Data.Capabilities
 			require.ElementsMatch(t, tc.permissions, effective.Permissions)
 			require.Equal(t, tc.readOnly, effective.ReadOnly)
-			for _, name := range []string{"redeem_batches", "sales", "expenses", "expense_payments", "expense_reversals", "cash_refund_recording", "operation_lookup", "shadow_fifo", "procurements", "income_evidence", "cost_evidence"} {
+			for _, name := range []string{"runtime_control", "redeem_batches", "sales", "expenses", "expense_payments", "expense_reversals", "cash_refund_recording", "operation_lookup", "shadow_fifo", "procurements", "income_evidence", "cost_evidence"} {
 				expected := false
 				for _, enabled := range tc.features {
 					expected = expected || enabled == name

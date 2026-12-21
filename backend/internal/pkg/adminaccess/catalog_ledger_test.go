@@ -28,7 +28,7 @@ func TestOperatingLedgerReadIsExplicitAndReadOnly(t *testing.T) {
 }
 
 func TestLedgerNewScopesDoNotInheritOtherWrites(t *testing.T) {
-	for scope, path := range map[string]string{"ledger:batches": "/redeem-batches", "ledger:sales": "/sales", "ledger:expense": "/expenses", "ledger:adjust": "/adjustments", "ledger:shadow": "/shadow/process", "ledger:evidence": "/procurements"} {
+	for scope, path := range map[string]string{"ledger:runtime": "/runtime", "ledger:batches": "/redeem-batches", "ledger:sales": "/sales", "ledger:expense": "/expenses", "ledger:adjust": "/adjustments", "ledger:shadow": "/shadow/process", "ledger:evidence": "/procurements"} {
 		p := Policy{GlobalPermissions: []string{scope}}
 		if err := ValidatePolicy(p); err != nil {
 			t.Fatal(err)
@@ -38,6 +38,14 @@ func TestLedgerNewScopesDoNotInheritOtherWrites(t *testing.T) {
 		}
 		if RouteAllowed(Policy{GlobalPermissions: []string{"ledger:read"}}, "POST", "/api/v1/admin/operating-ledger"+path) {
 			t.Fatal("read escalated", path)
+		}
+	}
+}
+
+func TestLedgerRuntimeDoesNotInheritEvidenceOrShadowWrite(t *testing.T) {
+	for _, scope := range []string{"ledger:read", "ledger:shadow", "ledger:evidence", "ledger:adjust", "ledger:sales"} {
+		if RouteAllowed(Policy{GlobalPermissions: []string{scope}}, "POST", "/api/v1/admin/operating-ledger/runtime") {
+			t.Fatal(scope)
 		}
 	}
 }

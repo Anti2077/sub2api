@@ -103,6 +103,7 @@ func normalize(op string, p Payload) (Payload, error) {
 	// Reject irrelevant fields instead of silently storing a command whose intent
 	// differs from its preview. Whitelists also prevent hidden future fields.
 	allowed := map[string]string{
+		"runtime":           "kind reason expected_versions",
 		"redeem-batches":    "count credit expected_total currency reason",
 		"sale-amendments":   "target_id final_total currency external_ref reason expected_versions",
 		"sales":             "code_ids sale_id final_total amount currency received_at channel external_ref reason expected_versions",
@@ -128,6 +129,10 @@ func normalize(op string, p Payload) (Payload, error) {
 	}
 	var e error
 	switch op {
+	case "runtime":
+		if p.Kind != "activate" && p.Kind != "pause" && p.Kind != "resume" {
+			return p, invalid("kind", "activate, pause or resume required")
+		}
 	case "redeem-batches":
 		if p.Count < 1 || p.Count > 100 {
 			return p, invalid("count", "1..100 required")
@@ -248,7 +253,7 @@ func normalize(op string, p Payload) (Payload, error) {
 			return p, e
 		}
 	}
-	if op != "redeem-batches" && op != "expense-reversals" && !(p.Kind == "unknown" && (op == "income-evidence" || op == "cost-evidence")) && p.Currency != "CNY" {
+	if op != "runtime" && op != "redeem-batches" && op != "expense-reversals" && !(p.Kind == "unknown" && (op == "income-evidence" || op == "cost-evidence")) && p.Currency != "CNY" {
 		return p, invalid("currency", "CNY required")
 	}
 	return p, nil
@@ -260,6 +265,8 @@ func payloadHash(p Payload) string {
 }
 func keysFor(op string, p Payload) []string {
 	switch op {
+	case "runtime":
+		return []string{"runtime:1"}
 	case "sales":
 		if p.SaleID != "" {
 			return []string{"sale:" + p.SaleID}
@@ -471,6 +478,8 @@ func cash(ctx context.Context, tx *sql.Tx, kind, id, direction, amt, currency, a
 }
 func (s *Store) apply(ctx context.Context, tx *sql.Tx, actor, op string, p Payload, r *Result) error {
 	switch op {
+	case "runtime":
+		return s.applyRuntime(ctx, tx, p, r)
 	case "sale-amendments":
 		return s.applySaleAmendment(ctx, tx, p, r)
 	case "procurements", "income-evidence", "cost-evidence":

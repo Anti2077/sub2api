@@ -19,8 +19,9 @@ type operatingLedgerReader interface {
 	Summary(context.Context, operatingledger.Period) (*operatingledger.Summary, error)
 }
 type OperatingLedgerHandler struct {
-	reader operatingLedgerReader
-	store  *operatingledger.Store
+	reader     operatingLedgerReader
+	store      *operatingledger.Store
+	stopWorker func()
 }
 
 func NewOperatingLedgerHandler(db *sql.DB) *OperatingLedgerHandler {
@@ -75,7 +76,7 @@ func operatingLedgerCapabilitiesForCaller(c *gin.Context, caps operatingledger.C
 		return principal == nil || adminaccess.RouteAllowed(principal.Policy, method, "/api/v1/admin/operating-ledger"+path)
 	}
 	routes := map[string]string{
-		"ledger:read": "/summary", "ledger:batches": "/redeem-batches",
+		"ledger:runtime": "/runtime", "ledger:read": "/summary", "ledger:batches": "/redeem-batches",
 		"ledger:sales": "/sales", "ledger:expense": "/expenses",
 		"ledger:adjust": "/adjustments", "ledger:shadow": "/shadow/process", "ledger:evidence": "/procurements",
 	}
@@ -92,7 +93,7 @@ func operatingLedgerCapabilitiesForCaller(c *gin.Context, caps operatingledger.C
 	caps.Permissions = grants
 	writeAllowed := false
 	for feature, path := range map[string]string{
-		"redeem_batches": "/redeem-batches", "sales": "/sales", "expenses": "/expenses",
+		"runtime_control": "/runtime", "redeem_batches": "/redeem-batches", "sales": "/sales", "expenses": "/expenses",
 		"expense_payments": "/expenses/:id/payments", "expense_reversals": "/expenses/:id/reversals",
 		"cost_evidence_transfers": "/cost-evidence", "sale_amendments": "/sale-amendments", "procurement_refunds": "/adjustments", "cash_refund_recording": "/adjustments", "shadow_fifo": "/shadow/process", "income_evidence": "/income-evidence", "cost_evidence": "/cost-evidence", "procurements": "/procurements",
 	} {
@@ -130,4 +131,19 @@ func (h *OperatingLedgerHandler) Summary(c *gin.Context) {
 		*operatingledger.Summary
 		RequestID string `json:"request_id"`
 	}{report, id})
+}
+
+// Production wiring owns the worker lifetime. The ordinary constructor remains
+// side-effect free for route fixtures and callers that only need HTTP handlers.
+func ProvideOperatingLedgerHandler(db *sql.DB) *OperatingLedgerHandler {
+	h := NewOperatingLedgerHandler(db)
+	if db != nil {
+		h.stopWorker = h.store.StartRuntimeWorker()
+	}
+	return h
+}
+func (h *OperatingLedgerHandler) Stop() {
+	if h != nil && h.stopWorker != nil {
+		h.stopWorker()
+	}
 }

@@ -19,6 +19,7 @@ type RecordedTotals struct {
 	Reason   string `json:"reason"`
 }
 type MonthlyReport struct {
+	Runtime                     *RuntimeStatus               `json:"runtime"`
 	ProviderReceiptObservations []ProviderReceiptObservation `json:"provider_receipt_observations"`
 	EvidencedConsumption        *EvidenceConsumption         `json:"evidenced_consumption"`
 	DatabaseSnapshot            string                       `json:"database_snapshot"`
@@ -90,6 +91,13 @@ func (s *Store) Report(ctx context.Context, p Period) (*MonthlyReport, error) {
 	}
 	if len(r.Wallets) > 1000 {
 		return nil, invalid("wallets", "report wallet limit exceeded; narrow reporting scope required")
+	}
+	r.Runtime, e = runtimeStatus(ctx, tx)
+	if e != nil {
+		return nil, e
+	}
+	if r.Runtime.ActivationID != nil {
+		r.Warnings = append(r.Warnings, "activation_snapshot_is_not_income_reconciliation")
 	}
 	r.ProviderReceiptObservations, e = paymentReceiptObservations(ctx, tx, p)
 	if e != nil {
