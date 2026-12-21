@@ -36,33 +36,37 @@ func NewStore(db *sql.DB) *Store { return &Store{db} }
 // Payload is a closed command schema. Empty fields are removed by normalization.
 // All monetary values, ids and versions are strings on the wire.
 type Payload struct {
-	OriginalAmount        string            `json:"original_amount,omitempty"`
-	OriginalCurrency      string            `json:"original_currency,omitempty"`
-	ExchangeRate          string            `json:"exchange_rate,omitempty"`
-	ExchangeRef           string            `json:"exchange_ref,omitempty"`
-	PreviousProcurementID string            `json:"previous_procurement_id,omitempty"`
-	Supplier              string            `json:"supplier,omitempty"`
-	ProcurementID         string            `json:"procurement_id,omitempty"`
-	Count                 int               `json:"count,omitempty"`
-	Credit                string            `json:"credit,omitempty"`
-	ExpectedTotal         *string           `json:"expected_total,omitempty"`
-	Currency              string            `json:"currency,omitempty"`
-	CodeIDs               []string          `json:"code_ids,omitempty"`
-	SaleID                string            `json:"sale_id,omitempty"`
-	FinalTotal            *string           `json:"final_total,omitempty"`
-	Amount                string            `json:"amount,omitempty"`
-	ReceivedAt            string            `json:"received_at,omitempty"`
-	IncurredAt            string            `json:"incurred_at,omitempty"`
-	PaidAt                string            `json:"paid_at,omitempty"`
-	EffectiveAt           string            `json:"effective_at,omitempty"`
-	Category              string            `json:"category,omitempty"`
-	Channel               string            `json:"channel,omitempty"`
-	ExternalRef           string            `json:"external_ref,omitempty"`
-	TargetID              string            `json:"target_id,omitempty"`
-	TargetType            string            `json:"target_type,omitempty"`
-	Kind                  string            `json:"kind,omitempty"`
-	Reason                string            `json:"reason"`
-	ExpectedVersions      map[string]string `json:"expected_versions,omitempty"`
+	FeeCNY                 string            `json:"fee_cny,omitempty"`
+	OpeningAvailableCredit string            `json:"opening_available_credit,omitempty"`
+	OpeningFrozenCredit    string            `json:"opening_frozen_credit,omitempty"`
+	OpeningDeferredCNY     string            `json:"opening_deferred_cny,omitempty"`
+	OriginalAmount         string            `json:"original_amount,omitempty"`
+	OriginalCurrency       string            `json:"original_currency,omitempty"`
+	ExchangeRate           string            `json:"exchange_rate,omitempty"`
+	ExchangeRef            string            `json:"exchange_ref,omitempty"`
+	PreviousProcurementID  string            `json:"previous_procurement_id,omitempty"`
+	Supplier               string            `json:"supplier,omitempty"`
+	ProcurementID          string            `json:"procurement_id,omitempty"`
+	Count                  int               `json:"count,omitempty"`
+	Credit                 string            `json:"credit,omitempty"`
+	ExpectedTotal          *string           `json:"expected_total,omitempty"`
+	Currency               string            `json:"currency,omitempty"`
+	CodeIDs                []string          `json:"code_ids,omitempty"`
+	SaleID                 string            `json:"sale_id,omitempty"`
+	FinalTotal             *string           `json:"final_total,omitempty"`
+	Amount                 string            `json:"amount,omitempty"`
+	ReceivedAt             string            `json:"received_at,omitempty"`
+	IncurredAt             string            `json:"incurred_at,omitempty"`
+	PaidAt                 string            `json:"paid_at,omitempty"`
+	EffectiveAt            string            `json:"effective_at,omitempty"`
+	Category               string            `json:"category,omitempty"`
+	Channel                string            `json:"channel,omitempty"`
+	ExternalRef            string            `json:"external_ref,omitempty"`
+	TargetID               string            `json:"target_id,omitempty"`
+	TargetType             string            `json:"target_type,omitempty"`
+	Kind                   string            `json:"kind,omitempty"`
+	Reason                 string            `json:"reason"`
+	ExpectedVersions       map[string]string `json:"expected_versions,omitempty"`
 }
 type Preview struct {
 	Token     string    `json:"preview_token"`
@@ -107,18 +111,22 @@ func normalize(op string, p Payload) (Payload, error) {
 	// Reject irrelevant fields instead of silently storing a command whose intent
 	// differs from its preview. Whitelists also prevent hidden future fields.
 	allowed := map[string]string{
-		"runtime":               "kind reason expected_versions",
-		"redeem-batches":        "count credit expected_total currency reason",
-		"sale-amendments":       "target_id final_total currency external_ref reason expected_versions",
-		"sales":                 "code_ids sale_id final_total amount currency received_at channel external_ref reason expected_versions",
-		"expenses":              "amount currency incurred_at paid_at category external_ref reason",
-		"expense-reversals":     "target_id effective_at reason expected_versions",
-		"expense-payments":      "target_id amount currency paid_at external_ref reason expected_versions",
-		"procurements":          "supplier amount currency paid_at external_ref reason original_amount original_currency exchange_rate exchange_ref",
-		"income-evidence":       "target_id sale_id kind amount currency external_ref reason expected_versions",
-		"cost-evidence":         "target_id procurement_id previous_procurement_id kind amount currency external_ref reason expected_versions",
-		"request-cost-evidence": "target_id procurement_id previous_procurement_id kind amount currency external_ref reason expected_versions",
-		"adjustments":           "target_id target_type kind amount currency effective_at external_ref reason expected_versions",
+		"runtime":                       "kind reason expected_versions",
+		"subscription-settlements":      "target_id original_amount original_currency amount currency fee_cny paid_at external_ref reason",
+		"subscription-refunds":          "target_id original_amount amount currency fee_cny effective_at external_ref reason expected_versions",
+		"subscription-refund-reversals": "target_id effective_at external_ref reason expected_versions",
+		"financial-cutover":             "kind opening_available_credit opening_frozen_credit opening_deferred_cny external_ref reason expected_versions",
+		"redeem-batches":                "count credit expected_total currency reason",
+		"sale-amendments":               "target_id final_total currency external_ref reason expected_versions",
+		"sales":                         "code_ids sale_id final_total amount currency received_at channel external_ref reason expected_versions",
+		"expenses":                      "amount currency incurred_at paid_at category external_ref reason",
+		"expense-reversals":             "target_id effective_at reason expected_versions",
+		"expense-payments":              "target_id amount currency paid_at external_ref reason expected_versions",
+		"procurements":                  "supplier amount currency paid_at external_ref reason original_amount original_currency exchange_rate exchange_ref",
+		"income-evidence":               "target_id sale_id kind amount currency external_ref reason expected_versions",
+		"cost-evidence":                 "target_id procurement_id previous_procurement_id kind amount currency external_ref reason expected_versions",
+		"request-cost-evidence":         "target_id procurement_id previous_procurement_id kind amount currency external_ref reason expected_versions",
+		"adjustments":                   "target_id target_type kind amount currency effective_at external_ref reason expected_versions",
 	}
 	keys, ok := allowed[op]
 	if !ok {
@@ -134,6 +142,8 @@ func normalize(op string, p Payload) (Payload, error) {
 	}
 	var e error
 	switch op {
+	case "subscription-settlements", "subscription-refunds", "subscription-refund-reversals", "financial-cutover":
+		return p, normalizeSubscriptionFinance(op, &p)
 	case "runtime":
 		if p.Kind != "activate" && p.Kind != "pause" && p.Kind != "resume" {
 			return p, invalid("kind", "activate, pause or resume required")
@@ -270,6 +280,12 @@ func payloadHash(p Payload) string {
 }
 func keysFor(op string, p Payload) []string {
 	switch op {
+	case "financial-cutover":
+		return []string{"financial-cutover:1"}
+	case "subscription-refunds":
+		return []string{"subscription-settlement:" + p.TargetID}
+	case "subscription-refund-reversals":
+		return []string{"subscription-refund:" + p.TargetID}
 	case "runtime":
 		return []string{"runtime:1"}
 	case "sales":
@@ -487,6 +503,8 @@ func cash(ctx context.Context, tx *sql.Tx, kind, id, direction, amt, currency, a
 }
 func (s *Store) apply(ctx context.Context, tx *sql.Tx, actor, op string, p Payload, r *Result) error {
 	switch op {
+	case "subscription-settlements", "subscription-refunds", "subscription-refund-reversals", "financial-cutover":
+		return s.applySubscriptionFinance(ctx, tx, op, p, r)
 	case "runtime":
 		return s.applyRuntime(ctx, tx, p, r)
 	case "sale-amendments":

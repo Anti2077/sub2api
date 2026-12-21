@@ -125,7 +125,7 @@ func (h *OperatingLedgerHandler) Operation(c *gin.Context) {
 // Result lookup rechecks the original write permission; read-only accounting
 // access never permits replay of another operation's result.
 func ledgerOperationPermission(c *gin.Context, op string) bool {
-	routes := map[string]string{"runtime": "/runtime", "sale-amendments": "/sale-amendments", "redeem-batches": "/redeem-batches", "sales": "/sales", "expenses": "/expenses", "expense-reversals": "/expenses/:id/reversals", "expense-payments": "/expenses/:id/payments", "adjustments": "/adjustments", "procurements": "/procurements", "income-evidence": "/income-evidence", "cost-evidence": "/cost-evidence", "request-cost-evidence": "/request-cost-evidence"}
+	routes := map[string]string{"subscription-settlements": "/subscription-settlements", "subscription-refunds": "/subscription-refunds", "subscription-refund-reversals": "/subscription-refund-reversals", "financial-cutover": "/financial-cutover", "runtime": "/runtime", "sale-amendments": "/sale-amendments", "redeem-batches": "/redeem-batches", "sales": "/sales", "expenses": "/expenses", "expense-reversals": "/expenses/:id/reversals", "expense-payments": "/expenses/:id/payments", "adjustments": "/adjustments", "procurements": "/procurements", "income-evidence": "/income-evidence", "cost-evidence": "/cost-evidence", "request-cost-evidence": "/request-cost-evidence"}
 	path, ok := routes[op]
 	if !ok {
 		response.BadRequest(c, "operation required")

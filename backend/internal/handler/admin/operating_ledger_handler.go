@@ -76,7 +76,7 @@ func operatingLedgerCapabilitiesForCaller(c *gin.Context, caps operatingledger.C
 		return principal == nil || adminaccess.RouteAllowed(principal.Policy, method, "/api/v1/admin/operating-ledger"+path)
 	}
 	routes := map[string]string{
-		"ledger:runtime": "/runtime", "ledger:read": "/summary", "ledger:batches": "/redeem-batches",
+		"ledger:finance": "/subscription-settlements", "ledger:runtime": "/runtime", "ledger:read": "/summary", "ledger:batches": "/redeem-batches",
 		"ledger:sales": "/sales", "ledger:expense": "/expenses",
 		"ledger:adjust": "/adjustments", "ledger:shadow": "/shadow/process", "ledger:evidence": "/procurements",
 	}
@@ -93,7 +93,7 @@ func operatingLedgerCapabilitiesForCaller(c *gin.Context, caps operatingledger.C
 	caps.Permissions = grants
 	writeAllowed := false
 	for feature, path := range map[string]string{
-		"runtime_control": "/runtime", "redeem_batches": "/redeem-batches", "sales": "/sales", "expenses": "/expenses",
+		"subscription_settlements": "/subscription-settlements", "subscription_refunds": "/subscription-refunds", "subscription_refund_reversals": "/subscription-refund-reversals", "financial_cutover": "/financial-cutover", "runtime_control": "/runtime", "redeem_batches": "/redeem-batches", "sales": "/sales", "expenses": "/expenses",
 		"expense_payments": "/expenses/:id/payments", "expense_reversals": "/expenses/:id/reversals",
 		"request_cost_evidence": "/request-cost-evidence", "cost_evidence_transfers": "/cost-evidence", "sale_amendments": "/sale-amendments", "procurement_refunds": "/adjustments", "cash_refund_recording": "/adjustments", "shadow_fifo": "/shadow/process", "income_evidence": "/income-evidence", "cost_evidence": "/cost-evidence", "procurements": "/procurements",
 	} {

@@ -17,16 +17,18 @@ import (
 // Even full coverage of captured requests cannot certify uncaptured business,
 // adopt an accounting policy, or initialize financial cutover.
 type FinancialReport struct {
-	PolicyVersion     string           `json:"policy_version"`
-	EntriesAvailable  bool             `json:"entries_available"`
-	Complete          bool             `json:"complete"`
-	Cutover           FinancialCutover `json:"cutover"`
-	BlockedReasons    []string         `json:"blocked_reasons"`
-	RecognizedRevenue FinancialMetric  `json:"recognized_revenue"`
-	ActualCost        FinancialMetric  `json:"actual_cost"`
-	GrossProfit       FinancialMetric  `json:"gross_profit"`
-	OperatingExpense  FinancialMetric  `json:"operating_expense"`
-	OperatingProfit   FinancialMetric  `json:"operating_profit"`
+	SubscriptionRevenue *FinancialMetric  `json:"subscription_revenue,omitempty"`
+	SubscriptionCash    *SubscriptionCash `json:"subscription_cash,omitempty"`
+	PolicyVersion       string            `json:"policy_version"`
+	EntriesAvailable    bool              `json:"entries_available"`
+	Complete            bool              `json:"complete"`
+	Cutover             FinancialCutover  `json:"cutover"`
+	BlockedReasons      []string          `json:"blocked_reasons"`
+	RecognizedRevenue   FinancialMetric   `json:"recognized_revenue"`
+	ActualCost          FinancialMetric   `json:"actual_cost"`
+	GrossProfit         FinancialMetric   `json:"gross_profit"`
+	OperatingExpense    FinancialMetric   `json:"operating_expense"`
+	OperatingProfit     FinancialMetric   `json:"operating_profit"`
 }
 
 var errFinancialDetailLimit = errors.New("financial detail limit exceeded")
@@ -190,6 +192,9 @@ func financialReport(ctx context.Context, tx *sql.Tx, p Period) (*FinancialRepor
 	if r.GrossProfit.KnownSubtotal.Amount != nil {
 		r.OperatingProfit.KnownSubtotal = subsetMoney(revenue.Sub(cost).Sub(expense), 1)
 		r.OperatingProfit.KnownSubtotal.Reason = "net_known_inputs_and_recorded_expenses_not_complete_profit"
+	}
+	if err = appendSubscriptionFinancial(ctx, tx, p, r, &entries, revenue, cost, expense, n, rn, cn, pn, en); err != nil {
+		return nil, nil, err
 	}
 	return r, entries, nil
 }
