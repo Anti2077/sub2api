@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import LedgerFinancial from './LedgerFinancial.vue'
 import LedgerHistory from './LedgerHistory.vue'
 import LedgerWrite from './LedgerWrite.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -86,6 +87,7 @@ watch([month, refresh, version], async ([selected], _, cleanup) => {
             <strong class="mt-2 block break-all text-xl">{{ result.totals || result.monetary ? money((result.totals ?? result.row)[key], copy.unknown, copy.pending, copy.na) : copy.unknown }}</strong>
           </article>
         </div>
+        <LedgerFinancial v-if="result.financial !== undefined" :key="result.reportVersion" :report="result.financial" :version="result.reportVersion" :allowed="result.detailsAllowed" />
         <section v-if="result.runtimeEnabled || result.snapshot || version" class="card space-y-3 p-5">
           <h2>{{ locale.startsWith('zh') ? '钱包事件处理 · 完整净利润待核' : 'Wallet processing · Net profit unverified' }}</h2>
           <div v-for="item in (version ? ['snapshot'] as const : ['live','snapshot'] as const)" :key="item" class="break-all">

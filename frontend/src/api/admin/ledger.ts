@@ -5,6 +5,7 @@ const schema = '0.2-read-1'
 const timezone = 'Asia/Shanghai'
 export const metrics = ['known_margin', 'recognized_revenue', 'actual_cost', 'operating_expense', 'cash_in', 'cash_out'] as const
 type Money = { amount: string | null; currency: string | null; status: string }
+export type Financial = {policy_version?:string; blocked_reasons?:string[]; entries_available?:boolean; cutover?:{status?:string;opening_reconciled?:boolean;effective_at?:string|null}} & Partial<Record<"recognized_revenue"|"actual_cost"|"gross_profit"|"operating_expense"|"operating_profit",{known_subtotal?:Money;coverage?:{status:string;numerator:string;denominator:string}}>>
 interface Summary extends Record<typeof metrics[number], Money> {
   schema_version: string
   period: { from: string; to: string; timezone: string }
@@ -60,6 +61,7 @@ export async function readMonth(month: string, signal: AbortSignal, version?: st
   const requests: { costs?: {known_requests:string;unknown_requests:string;known_cost:Money}; contexts?: {captured_contexts:string;missing_contexts:string;subscription_requests?:string;missing_subscription_source?:string;benefit_requests?:string;missing_reward_receipt?:string} } = {}
   let snapshot: Runtime | undefined
   let live: Runtime | undefined
+  let financial: Financial | null | undefined
   let reportVersion: string | undefined
   let totals: Record<string, Money> | undefined
   if (cap.schema_version === '0.2-write-1' && cap.features.recorded_monthly_subtotals === true) {
@@ -75,6 +77,7 @@ export async function readMonth(month: string, signal: AbortSignal, version?: st
     if (cap.features.request_context_snapshots) requests.contexts = report.request_contexts
     snapshot = report.runtime
     reportVersion = report.report_version
+    if (cap.features.financial_monthly === true) financial = report.financial ?? null
     totals = {}
     for (const key of metrics.slice(3)) {
       const item = report[key]
@@ -89,5 +92,5 @@ export async function readMonth(month: string, signal: AbortSignal, version?: st
       live = undefined
     }
   }
-  return { requests, contextsEnabled:cap.features.request_context_snapshots === true, costsEnabled:cap.features.request_cost_reporting === true, snapshot, live, runtimeEnabled:cap.features.runtime_status === true, row, observations, paymentSources, immutable: cap.features.immutable_report_versions === true, evidence, reportVersion, totals, cap: writable && cap.features.operation_lookup === true ? cap : undefined, monetary: cap.features.monetary_reporting === true }
+  return { financial, detailsAllowed: cap.features.financial_entries === true, requests, contextsEnabled:cap.features.request_context_snapshots === true, costsEnabled:cap.features.request_cost_reporting === true, snapshot, live, runtimeEnabled:cap.features.runtime_status === true, row, observations, paymentSources, immutable: cap.features.immutable_report_versions === true, evidence, reportVersion, totals, cap: writable && cap.features.operation_lookup === true ? cap : undefined, monetary: cap.features.monetary_reporting === true }
 }

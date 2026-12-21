@@ -564,3 +564,142 @@ it('looks up all-month wallet progress without treating zero as missing', async 
     expect(w.text()).toContain('可用额度差额待核')
   } finally { w.unmount(); get.mockRestore() }
 })
+
+it.each([
+ ['recorded', true, '2026-12-01T00:00:00Z → 2026-12-08T00:00:00Z'],
+ ['unknown_not_captured', false, '未采集，待核'],
+ ['unknown_invalid_term', true, '待核'],
+ ['no_extension', false, '未延长'],
+ ['legacy', false, '待核']
+] as const)('subscription receipt source %s', async (status, captured, expected) => {
+ const w = mount(History, { global, props: { paymentSources: true } })
+ const receipt = { order_id: '42', wallet_id: '8', currency: 'USD', paid_amount: '0.0000000000' }
+ const grant = { term_status: status, subscription_id: '9876543210987654321',
+   grant_starts_at: '2026-12-01T00:00:00Z', grant_expires_at: '2026-12-08T00:00:00Z',
+   receipt_snapshot: captured ? receipt : null, recognized_revenue: null }
+ const item = { ...receipt, paid_amount: '70', order_type: 'subscription', recognized_revenue: null,
+   ...(status === 'legacy' ? {} : { subscription_grant: grant }) }
+ vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { result: { items: [item,
+   { order_type: 'balance', subscription_grant: null }] } } })
+ await w.get('select').setValue('9')
+ await w.get('form').trigger('submit')
+ await flushPromises()
+ const [first, second] = w.findAll('dl')
+ expect(first.text()).toContain('实授期间' + expected)
+ expect(first.text()).toContain('原币收款快照' + (captured ? 'USD 0.0000000000' : '待核'))
+ expect(first.text()).toContain('已确认收入待核')
+ expect(first.text().includes('9876543210987654321')).toBe(status === 'recorded')
+ if (status !== 'recorded') expect(first.text()).not.toContain('2026-12')
+ expect(second.text()).not.toMatch(/实授期间|subscription_grant/)
+ w.unmount()
+})
+
+it.each(['unknown_legacy_audit','unknown_unsupported_term','recorded'])('reject reversed term and mismatched snapshot %s', async term_status => {
+ const w = mount(History, { global, props: { paymentSources: true } })
+ const item = { order_type:'subscription', order_id:'42', wallet_id:'8', recognized_revenue:null, cash_refund:null,
+   subscription_grant:{ term_status, grant_starts_at:'2026-12-08T00:00:00Z', grant_expires_at:'2026-12-01T00:00:00Z',
+    receipt_snapshot:{ order_id:'42', wallet_id:'9', currency:'USD', paid_amount:'210.0000000000' } } }
+ vi.spyOn(apiClient,'get').mockResolvedValue({data:{result:{items:[item]}}})
+ await w.get('select').setValue('9')
+ await w.get('form').trigger('submit')
+ await flushPromises()
+ const row = w.get('dl').text()
+ expect(row).toContain('实授期间待核')
+ expect(row).toContain('原币收款快照待核')
+ expect(row).toContain('现金退款待核')
+ expect(row).not.toMatch(/2026-12|210\.000/)
+ w.unmount()
+})
+
+import FinancialPanel from '../LedgerFinancial.vue'
+import fixture from './financial.fixture.json'
+import { readMonth as loadFinancialMonth } from '@/api/admin/ledger'
+const { report, page } = fixture
+const version = page.report_version
+const financialPanel = () => mount(FinancialPanel, { global, props: { version, report, allowed: true } })
+
+it('replays the PG snapshot, preserves signed contributions and binds cursor to metric and version', async () => {
+ const w = financialPanel()
+ expect(w.text()).toContain('¥-0.0100000000')
+ expect(w.text()).toContain('¥0.0000000000')
+ expect(w.text()).toContain('双侧已知 / 捕获请求 1 / 3')
+ expect(w.text()).toContain('支付、退款和汇率未核对')
+ const get = vi.spyOn(apiClient,'get').mockResolvedValueOnce({data:{result:{...page,next_cursor:'more'}}})
+   .mockResolvedValueOnce({data:{result:{...page,items:[]}}})
+ await w.findAll('article button')[4].trigger('click')
+ await flushPromises()
+ expect(w.get('li').text()).toContain('收入')
+ expect(w.text()).toContain('¥-0.0200000000')
+ expect(w.findAll('li strong').filter(n=>n.text()==='待核')).toHaveLength(2)
+ await w.findAll('button')[5].trigger('click')
+ await flushPromises()
+ expect(get.mock.calls.at(-1)?.[0]).toBe('/admin/operating-ledger/financial-entries')
+ expect(Object.fromEntries(get.mock.calls.at(-1)?.[1]?.params)).toEqual({version,metric:'operating_profit',cursor:'more'})
+ expect(w.text()).toContain('此版本无明细行')
+ w.unmount()
+ vi.restoreAllMocks()
+})
+
+it.each([true,false])('gates monthly fields and detail access %s', async allowed=>{
+ const range=period('2026-12')
+ vi.spyOn(apiClient,'get')
+ .mockResolvedValueOnce({data:{capabilities:{permissions:['ledger:read'],schema_version:'0.2-write-1',features:{
+   summary:true,recorded_monthly_subtotals:true,financial_monthly:allowed,financial_entries:false}}}})
+ .mockResolvedValueOnce({data:{schema_version,period:range,observed_request_count:"3",as_of:range.from,completeness:{requests:{}}}})
+ .mockResolvedValueOnce({data:{result:{period:range,report_version:version,financial:report}}})
+ const data=await loadFinancialMonth('2026-12',new AbortController().signal)
+ expect(data.financial).toEqual(allowed?report:undefined)
+ expect(data.detailsAllowed).toBe(false)
+ const w=financialPanel()
+ await w.setProps({allowed:false})
+ expect(w.find('button').exists()).toBe(false)
+ w.unmount()
+ vi.restoreAllMocks()
+})
+
+it('keeps full captured coverage partial, clears missing fields, limited and legacy reports',async()=>{
+ const w=financialPanel()
+ await w.setProps({report:{...report,operating_profit:{...report.operating_profit,coverage:{...report.operating_profit.coverage,numerator:'3'}}}})
+ expect(w.text()).toContain('3 / 3')
+ expect(w.text()).toContain('全站收入和利润待核')
+ await w.setProps({report:{}})
+ expect(w.text()).not.toContain('¥')
+ await w.setProps({report:{...report,entries_available:false}})
+ expect(w.text()).toContain('缩小期间')
+ expect(w.find('button').exists()).toBe(false)
+ expect(w.text()).not.toContain('¥')
+ await w.setProps({report:null})
+ expect(w.text()).toContain('此版本未提供试算')
+ w.unmount()
+})
+
+it.each([['LEDGER_REPORT_FEATURE_UNAVAILABLE','旧版快照'],['LEDGER_FINANCIAL_DETAILS_UNAVAILABLE','缩小期间'],['403','无明细权限'],['stale','读取失败']])('rejects unavailable or inconsistent details %s',async(reason,message)=>{
+ const w=financialPanel()
+ const get=vi.spyOn(apiClient,'get')
+ if(reason==='stale') get.mockResolvedValueOnce({data:{result:{...page,report_version:id}}})
+ else get.mockRejectedValueOnce({status:reason==='403'?403:409,reason})
+ await w.findAll('article button')[4].trigger('click')
+ await flushPromises()
+ expect(w.get('[role=alert]').text()).toContain(message)
+ expect(w.find('li strong').exists()).toBe(false)
+ w.unmount()
+ vi.restoreAllMocks()
+})
+
+it('discards late responses after switching versions and revoking access',async()=>{
+ const w=financialPanel()
+ let finish!: () => void
+ const get=vi.spyOn(apiClient,'get').mockImplementationOnce(()=>new Promise(resolve=>{
+   finish=()=>resolve({data:{result:page}} as never)
+ }))
+ await w.findAll('article button')[4].trigger('click')
+ expect(w.get('[role=status]').text()).toContain('读取中')
+ await w.setProps({version:id,allowed:false,report:null})
+ expect(get.mock.calls[0][1]?.signal?.aborted).toBe(true)
+ finish()
+ await flushPromises()
+ expect(w.text()).not.toContain(version)
+ expect(w.find('li strong').exists()).toBe(false)
+ w.unmount()
+ vi.restoreAllMocks()
+})

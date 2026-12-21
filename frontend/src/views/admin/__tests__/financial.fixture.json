@@ -1,0 +1,239 @@
+{
+  "report": {
+    "actual_cost": {
+      "amount": null,
+      "basis": "whole_request_or_complete_wallet_cost_once",
+      "captured_scope_complete": false,
+      "coverage": {
+        "denominator": "3",
+        "numerator": "1",
+        "ratio": "0.3333333333",
+        "reason": "captured_inputs_only_not_business_completeness",
+        "status": "known",
+        "unit": "captured_requests"
+      },
+      "currency": null,
+      "known_subtotal": {
+        "amount": "0.0200000000",
+        "currency": "CNY",
+        "reason": "known_inputs_only_not_complete_business_accounts",
+        "status": "known"
+      },
+      "reason": "financial_cutover_and_policy_not_adopted",
+      "status": "unknown"
+    },
+    "blocked_reasons": [
+      "financial_cutover_not_initialized",
+      "shadow_policy_not_adopted",
+      "historical_and_uncaptured_activity_not_reconciled",
+      "subscription_period_revenue_not_reconciled",
+      "benefit_revenue_not_reconciled",
+      "payment_refund_fx_not_reconciled",
+      "recorded_expenses_not_complete_accounts"
+    ],
+    "complete": false,
+    "cutover": {
+      "effective_at": null,
+      "opening_reconciled": false,
+      "status": "not_initialized"
+    },
+    "entries_available": true,
+    "gross_profit": {
+      "amount": null,
+      "basis": "known_revenue_minus_all_known_request_cost_inputs",
+      "captured_scope_complete": false,
+      "coverage": {
+        "denominator": "3",
+        "numerator": "1",
+        "ratio": "0.3333333333",
+        "reason": "captured_inputs_only_not_business_completeness",
+        "status": "known",
+        "unit": "captured_requests"
+      },
+      "currency": null,
+      "known_subtotal": {
+        "amount": "-0.0100000000",
+        "currency": "CNY",
+        "reason": "net_known_inputs_not_complete_profit",
+        "status": "known"
+      },
+      "reason": "financial_cutover_and_policy_not_adopted",
+      "status": "unknown"
+    },
+    "operating_expense": {
+      "amount": null,
+      "basis": "incurred_expense_less_explicit_reversals",
+      "captured_scope_complete": true,
+      "coverage": {
+        "denominator": "1",
+        "numerator": "1",
+        "ratio": "1.0000000000",
+        "reason": "captured_inputs_only_not_business_completeness",
+        "status": "known",
+        "unit": "recorded_expense_entries"
+      },
+      "currency": null,
+      "known_subtotal": {
+        "amount": "0.0000000000",
+        "currency": "CNY",
+        "reason": "known_inputs_only_not_complete_business_accounts",
+        "status": "known"
+      },
+      "reason": "financial_cutover_and_policy_not_adopted",
+      "status": "unknown"
+    },
+    "operating_profit": {
+      "amount": null,
+      "basis": "net_known_inputs_less_recorded_expenses_only",
+      "captured_scope_complete": false,
+      "coverage": {
+        "denominator": "3",
+        "numerator": "1",
+        "ratio": "0.3333333333",
+        "reason": "captured_inputs_only_not_business_completeness",
+        "status": "known",
+        "unit": "captured_requests"
+      },
+      "currency": null,
+      "known_subtotal": {
+        "amount": "-0.0100000000",
+        "currency": "CNY",
+        "reason": "net_known_inputs_and_recorded_expenses_not_complete_profit",
+        "status": "known"
+      },
+      "reason": "financial_cutover_and_policy_not_adopted",
+      "status": "unknown"
+    },
+    "policy_version": "shadow_fifo_v1_request_net_v1",
+    "recognized_revenue": {
+      "amount": null,
+      "basis": "pure_wallet_income_evidence",
+      "captured_scope_complete": true,
+      "coverage": {
+        "denominator": "3",
+        "numerator": "3",
+        "ratio": "1.0000000000",
+        "reason": "captured_inputs_only_not_business_completeness",
+        "status": "known",
+        "unit": "captured_requests"
+      },
+      "currency": null,
+      "known_subtotal": {
+        "amount": "0.0100000000",
+        "currency": "CNY",
+        "reason": "known_inputs_only_not_complete_business_accounts",
+        "status": "known"
+      },
+      "reason": "financial_cutover_and_policy_not_adopted",
+      "status": "unknown"
+    }
+  },
+  "page": {
+    "as_of": "2026-12-21T11:48:48.874038Z",
+    "database_snapshot": "20663:20663:",
+    "items": [
+      {
+        "amount": "0.0033333333",
+        "currency": "CNY",
+        "entry_id": "request:35:revenue",
+        "metric": "recognized_revenue",
+        "period_end": "2026-12-21T19:48:48.873389+08:00",
+        "period_start": "2026-12-21T19:48:48.800144+08:00",
+        "reason": "complete_pure_wallet_income_evidence",
+        "recognized_at": "2026-12-21T11:48:48.830143Z",
+        "reversal_of": null,
+        "source_id": "35",
+        "source_type": "wallet_request",
+        "status": "known"
+      },
+      {
+        "amount": "-0.0200000000",
+        "currency": "CNY",
+        "entry_id": "request:35:cost",
+        "metric": "actual_cost",
+        "period_end": "2026-12-21T19:48:48.873389+08:00",
+        "period_start": "2026-12-21T19:48:48.800144+08:00",
+        "reason": "complete_wallet_supplier_evidence",
+        "recognized_at": "2026-12-21T11:48:48.830143Z",
+        "reversal_of": null,
+        "source_id": "35",
+        "source_type": "request_supplier_cost",
+        "status": "known"
+      },
+      {
+        "amount": "0.0033333334",
+        "currency": "CNY",
+        "entry_id": "request:36:revenue",
+        "metric": "recognized_revenue",
+        "period_end": "2026-12-21T19:48:48.873389+08:00",
+        "period_start": "2026-12-21T19:48:48.800144+08:00",
+        "reason": "complete_pure_wallet_income_evidence",
+        "recognized_at": "2026-12-21T11:48:48.83371Z",
+        "reversal_of": null,
+        "source_id": "36",
+        "source_type": "wallet_request",
+        "status": "known"
+      },
+      {
+        "amount": null,
+        "currency": null,
+        "entry_id": "request:36:cost",
+        "metric": "actual_cost",
+        "period_end": "2026-12-21T19:48:48.873389+08:00",
+        "period_start": "2026-12-21T19:48:48.800144+08:00",
+        "reason": "unknown",
+        "recognized_at": "2026-12-21T11:48:48.83371Z",
+        "reversal_of": null,
+        "source_id": "36",
+        "source_type": "request_supplier_cost",
+        "status": "unknown"
+      },
+      {
+        "amount": "0.0033333333",
+        "currency": "CNY",
+        "entry_id": "request:37:revenue",
+        "metric": "recognized_revenue",
+        "period_end": "2026-12-21T19:48:48.873389+08:00",
+        "period_start": "2026-12-21T19:48:48.800144+08:00",
+        "reason": "complete_pure_wallet_income_evidence",
+        "recognized_at": "2026-12-21T11:48:48.840087Z",
+        "reversal_of": null,
+        "source_id": "37",
+        "source_type": "wallet_request",
+        "status": "known"
+      },
+      {
+        "amount": null,
+        "currency": null,
+        "entry_id": "request:37:cost",
+        "metric": "actual_cost",
+        "period_end": "2026-12-21T19:48:48.873389+08:00",
+        "period_start": "2026-12-21T19:48:48.800144+08:00",
+        "reason": "unknown",
+        "recognized_at": "2026-12-21T11:48:48.840087Z",
+        "reversal_of": null,
+        "source_id": "37",
+        "source_type": "request_supplier_cost",
+        "status": "unknown"
+      },
+      {
+        "amount": "0.0000000000",
+        "currency": "CNY",
+        "entry_id": "expense:13b68949-116a-45cd-9763-f6895d27586d",
+        "metric": "operating_expense",
+        "period_end": "2026-12-21T19:48:48.873389+08:00",
+        "period_start": "2026-12-21T19:48:48.800144+08:00",
+        "reason": "recorded_incurred_expense_or_reversal",
+        "recognized_at": "2026-12-21T11:48:48.801348Z",
+        "reversal_of": null,
+        "source_id": "13b68949-116a-45cd-9763-f6895d27586d",
+        "source_type": "operating_expense",
+        "status": "known"
+      }
+    ],
+    "metric": "operating_profit",
+    "next_cursor": null,
+    "policy_version": "shadow_fifo_v1_request_net_v1",
+    "report_version": "cf3f165d-b6ff-4f71-b5ee-2dfc1430a4dd"
+  }
+}

@@ -14,9 +14,37 @@ const sources=computed(()=>[
  ...(props.paymentSources ? [['payment-receipts','支付到账观察','order'],['payment-states','支付状态变更','order']] : []),
  ...(props.walletReview ? [['pending','钱包核对（全部钱包）','wallet']] : [])
 ])
-const labels:Record<string,string>={wallet_id:'钱包 ID',event_seq:'最新事件序号',processed_seq:'已处理序号',unattributed_event_count:'来源待核事件数',available_difference:'可用额度差额',frozen_difference:'冻结额度差额',overdraft:'透支额度',billing_fact_id:'请求事实 ID',cost_version:'成本版本',supplier_cost:'供应商成本',original_currency:'原币币种',original_amount:'原币金额',exchange_ref:'结算凭证编号',exchange_rate:'结算汇率',source:'来源快照',income_origin:'收入来源',income_status:'收入状态',unknown_reason:'待核原因',order_id:'订单编号',paid_amount:'实付',observed_at:'观察时间',previous_status:'上次状态',amount:'金额',version:'版本',id:'编号',revision:'修订',net_received:'净实收',overpayment:'超收',amendment_id:'更正编号',items:'有效明细',refunded_cash:'已退款',net_paid:'净实付',allocated_cost:'已分配成本',unallocated_prepaid:'未分配预付',revenue:'收入',cost:'成本',paired_contribution:'配对贡献',supplier:'供应商',status:'状态',final_total:'最终对价',received_total:'已收',allocation_id:'消费片段',allocation_version:'消费版本',lot_id:'来源批次',credit:'额度',reason:'原因',kind:'类型',occurred_at:'发生时间',external_ref:'凭证编号',currency:'币种',target_id:'目标编号',sale_id:'销售编号',procurement_id:'采购编号'}
+const labels:Record<string,string>={recognized_revenue:'已确认收入',cash_refund:'现金退款',wallet_id:'钱包 ID',event_seq:'最新事件序号',processed_seq:'已处理序号',unattributed_event_count:'来源待核事件数',available_difference:'可用额度差额',frozen_difference:'冻结额度差额',overdraft:'透支额度',billing_fact_id:'请求事实 ID',cost_version:'成本版本',supplier_cost:'供应商成本',original_currency:'原币币种',original_amount:'原币金额',exchange_ref:'结算凭证编号',exchange_rate:'结算汇率',source:'来源快照',income_origin:'收入来源',income_status:'收入状态',unknown_reason:'待核原因',order_id:'订单编号',paid_amount:'实付',observed_at:'观察时间',previous_status:'上次状态',amount:'金额',version:'版本',id:'编号',revision:'修订',net_received:'净实收',overpayment:'超收',amendment_id:'更正编号',items:'有效明细',refunded_cash:'已退款',net_paid:'净实付',allocated_cost:'已分配成本',unallocated_prepaid:'未分配预付',revenue:'收入',cost:'成本',paired_contribution:'配对贡献',supplier:'供应商',status:'状态',final_total:'最终对价',received_total:'已收',allocation_id:'消费片段',allocation_version:'消费版本',lot_id:'来源批次',credit:'额度',reason:'原因',kind:'类型',occurred_at:'发生时间',external_ref:'凭证编号',currency:'币种',target_id:'目标编号',sale_id:'销售编号',procurement_id:'采购编号'}
 const index=ref(0),filter=ref(''),cursor=ref(''),busy=ref(false),failed=ref(false)
 const rows=ref<Record<string,unknown>[]>()
+type Entry = Record<string, unknown>
+function record(value: unknown): Entry {
+ return value && typeof value === 'object' && !Array.isArray(value) ? value as Entry : {}
+}
+function displayEntry(row: Entry): Entry {
+ if (sources.value[index.value][0] !== 'payment-receipts') return row
+ const { subscription_grant, ...entry } = row
+ if (row.order_type !== 'subscription') return entry
+ const grant = record(subscription_grant)
+ const start = grant.grant_starts_at
+ const end = grant.grant_expires_at
+ const recorded = grant.term_status === 'recorded' && typeof start === 'string' &&
+   typeof end === 'string' && Date.parse(start) < Date.parse(end)
+ const snapshot = record(grant.receipt_snapshot)
+ const captured = snapshot.order_id === row.order_id && snapshot.wallet_id === row.wallet_id &&
+   typeof snapshot.currency === 'string' && snapshot.currency.trim() &&
+   typeof snapshot.paid_amount === 'string' && snapshot.paid_amount.trim()
+ const unknown = zh.value ? '待核' : 'Unknown'
+ return {
+  ...entry,
+  [zh.value ? '实授期间' : 'Granted term']: recorded ? start + ' → ' + end :
+    grant.term_status === 'no_extension' ? (zh.value ? '未延长' : 'No extension') :
+    grant.term_status === 'unknown_not_captured' ? (zh.value ? '未采集，待核' : 'Not captured, unknown') : unknown,
+  ...(recorded ? { [zh.value ? '订阅编号' : 'Subscription ID']: grant.subscription_id } : {}),
+  [zh.value ? '原币收款快照' : 'Receipt snapshot']: captured ? snapshot.currency + ' ' + snapshot.paid_amount : unknown,
+  [zh.value ? '确认口径' : 'Recognition']: zh.value ? '权益和收款记录不能用于直接确认收入' : 'Grant and receipt records alone do not establish revenue'
+ }
+}
 let active:AbortController|undefined
 function reset(){
  active?.abort()
@@ -63,7 +91,7 @@ async function query(next=false){
  <p v-else-if="rows?.length===0">{{zh?'没有匹配记录':'No matching entries'}}</p>
  <div class="max-h-96 overflow-auto">
  <dl v-for="(row,n) in rows" :key="n" class="grid gap-3 border-b py-3 sm:grid-cols-3">
- <div v-for="(value,k) in row" :key="k" class="min-w-0 break-all">
+ <div v-for="(value,k) in displayEntry(row)" :key="k" class="min-w-0 break-all">
  <dt class="text-xs">{{zh?labels[k]||k:k}}</dt>
  <dd>{{value==null?(zh?'待核 / 未提供':'Unknown / unavailable'):typeof value==='object'?JSON.stringify(value):value}}</dd>
  </div></dl></div>
