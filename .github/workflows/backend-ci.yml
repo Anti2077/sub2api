@@ -76,6 +76,20 @@ jobs:
         run: node --test --test-concurrency=1 deploy/tests/container-supervisor.test.cjs deploy/tests/identity-engine-version.test.cjs
       - name: Frontend typecheck and critical vitest
         run: make test-frontend
+      - name: Frontend production build and contrast check
+        working-directory: frontend
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          pnpm run build
+          pnpm run contrast:check
+      - name: Upload frontend production bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist-${{ github.sha }}
+          path: backend/internal/web/dist
+          if-no-files-found: error
+          retention-days: 7
 
   golangci-lint:
     runs-on: ubuntu-latest
