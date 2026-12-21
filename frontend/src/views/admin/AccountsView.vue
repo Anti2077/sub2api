@@ -145,8 +145,7 @@
         </div>
       </template>
       <template #filters>
-        <div class="grid w-full min-w-0 gap-3 lg:grid-cols-[15rem_minmax(0,1fr)]" data-testid="account-toolbar">
-          <AccountFolderSidebar ref="folderSidebar" :model-value="params.folder" @select="selectFolder" @tagged="handleAccountTagsChanged" @changed="handleAccountTagsChanged" />
+        <div class="grid w-full min-w-0 gap-3" data-testid="account-toolbar">
           <div class="flex min-w-0 items-start" data-testid="account-toolbar-controls">
           <AccountTableFilters
             v-model:searchQuery="params.search"
@@ -157,6 +156,7 @@
             @update:searchQuery="debouncedReload"
           />
           </div>
+          <AccountFolderSidebar ref="folderSidebar" :model-value="params.folder" @select="selectFolder" @tagged="handleAccountTagsChanged" @changed="handleAccountTagsChanged" />
         </div>
       </template>
       <template #notice>

@@ -77,7 +77,7 @@ it('previews exclusion rules and clears stale results when conditions change', a
   api.preview.mockResolvedValueOnce({ total: 1, samples: [{ id: 7, name: 'Sample relay', matching_folder_ids: [2] }] })
   const button = () => wrapper.findAll('button').find(b => b.text() === 'admin.accounts.folders.preview')!
   await button().trigger('click'); await flushPromises()
-  expect(api.preview).toHaveBeenCalledWith({ name: 'relay' })
+  expect(api.preview).toHaveBeenCalledWith({ name: 'relay' }, { id: undefined, parent_id: null })
   expect(form.text()).toContain('Sample relay'); expect(form.text()).toContain('OpenAI')
   let resolvePreview!: (value: unknown) => void
   api.preview.mockImplementationOnce(() => new Promise(resolve => { resolvePreview = resolve }))
@@ -85,4 +85,49 @@ it('previews exclusion rules and clears stale results when conditions change', a
   await form.findAll('input').find(input => input.attributes('maxlength') === '200')!.setValue('changed')
   resolvePreview({ total: 1, samples: [{ id: 9, name: 'Stale result', matching_folder_ids: [] }] }); await flushPromises()
   expect(form.text()).not.toContain('Stale result');expect(form.text()).not.toContain('Sample relay')
+})
+
+it('keeps the fourth-level selection and path when folding its ancestor', async () => {
+  api.overview.mockResolvedValueOnce({ folders: [...folders,
+    { ...folders[1], id: 3, parent_id: 2, name: 'Models' },
+    { ...folders[1], id: 4, parent_id: 3, name: 'Example' }
+  ], total: 4, unfiled: 1 })
+  const wrapper = create()
+  await flushPromises()
+  await wrapper.findAll('section button').find(b => b.text().includes('Example'))!.trigger('click')
+  await wrapper.setProps({ modelValue: '4' })
+  await wrapper.get('button[aria-label="OpenAI"]').trigger('click')
+  expect(wrapper.get('section').text()).not.toContain('Example')
+  expect(wrapper.get('nav').text()).toContain('Example')
+  expect(wrapper.emitted('select')).toEqual([['4']])
+})
+
+it('previews a nested inherited scope and drops inheritance when moved to root', async () => {
+  const wrapper = create(); await flushPromises()
+  await wrapper.get('button[aria-label="admin.accounts.folders.create"]').trigger('click')
+  const form = wrapper.get('form')
+  await form.get('input').setValue('Nested')
+  await form.get('select').setValue('2')
+  await form.get('[data-testid=inherit]').setValue(true)
+  api.preview.mockResolvedValueOnce({ total: 2, samples: [] })
+  await form.findAll('button').find(b => b.text() === 'admin.accounts.folders.preview')!.trigger('click')
+  await flushPromises()
+  expect(api.preview).toHaveBeenCalledWith({ inherit_parent: true }, { id: undefined, parent_id: 2 })
+  expect(form.find('[aria-live]').exists()).toBe(true)
+  await form.get('select').setValue(form.get('option').element.value)
+  expect(form.find('[aria-live]').exists()).toBe(false)
+  expect(form.find('[data-testid=inherit]').exists()).toBe(false)
+  await form.get('[data-testid=container]').setValue(true)
+  await form.trigger('submit')
+  expect(api.save).toHaveBeenCalledWith({ id: undefined, name: 'Nested', parent_id: null, rules: {} })
+})
+
+it('excludes self and descendants and previews the edited subtree by ID', async () => {
+  const wrapper = create(); await flushPromises()
+  await wrapper.get('button[aria-label="admin.accounts.folders.manage: Main"]').trigger('click')
+  const form = wrapper.get('form')
+  expect(form.get('select').findAll('option')).toHaveLength(1)
+  api.preview.mockResolvedValueOnce({ total: 3, samples: [] })
+  await form.findAll('button').find(b => b.text() === 'admin.accounts.folders.preview')!.trigger('click')
+  expect(api.preview).toHaveBeenCalledWith({}, { id: 1, parent_id: null })
 })
