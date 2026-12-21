@@ -107,17 +107,18 @@ func normalize(op string, p Payload) (Payload, error) {
 	// Reject irrelevant fields instead of silently storing a command whose intent
 	// differs from its preview. Whitelists also prevent hidden future fields.
 	allowed := map[string]string{
-		"runtime":           "kind reason expected_versions",
-		"redeem-batches":    "count credit expected_total currency reason",
-		"sale-amendments":   "target_id final_total currency external_ref reason expected_versions",
-		"sales":             "code_ids sale_id final_total amount currency received_at channel external_ref reason expected_versions",
-		"expenses":          "amount currency incurred_at paid_at category external_ref reason",
-		"expense-reversals": "target_id effective_at reason expected_versions",
-		"expense-payments":  "target_id amount currency paid_at external_ref reason expected_versions",
-		"procurements":      "supplier amount currency paid_at external_ref reason original_amount original_currency exchange_rate exchange_ref",
-		"income-evidence":   "target_id sale_id kind amount currency external_ref reason expected_versions",
-		"cost-evidence":     "target_id procurement_id previous_procurement_id kind amount currency external_ref reason expected_versions",
-		"adjustments":       "target_id target_type kind amount currency effective_at external_ref reason expected_versions",
+		"runtime":               "kind reason expected_versions",
+		"redeem-batches":        "count credit expected_total currency reason",
+		"sale-amendments":       "target_id final_total currency external_ref reason expected_versions",
+		"sales":                 "code_ids sale_id final_total amount currency received_at channel external_ref reason expected_versions",
+		"expenses":              "amount currency incurred_at paid_at category external_ref reason",
+		"expense-reversals":     "target_id effective_at reason expected_versions",
+		"expense-payments":      "target_id amount currency paid_at external_ref reason expected_versions",
+		"procurements":          "supplier amount currency paid_at external_ref reason original_amount original_currency exchange_rate exchange_ref",
+		"income-evidence":       "target_id sale_id kind amount currency external_ref reason expected_versions",
+		"cost-evidence":         "target_id procurement_id previous_procurement_id kind amount currency external_ref reason expected_versions",
+		"request-cost-evidence": "target_id procurement_id previous_procurement_id kind amount currency external_ref reason expected_versions",
+		"adjustments":           "target_id target_type kind amount currency effective_at external_ref reason expected_versions",
 	}
 	keys, ok := allowed[op]
 	if !ok {
@@ -238,7 +239,7 @@ func normalize(op string, p Payload) (Payload, error) {
 		if e = stamp(p.PaidAt); e != nil {
 			return p, e
 		}
-	case "procurements", "income-evidence", "cost-evidence":
+	case "procurements", "income-evidence", "cost-evidence", "request-cost-evidence":
 		if e = normalizeEvidence(op, &p); e != nil {
 			return p, e
 		}
@@ -257,7 +258,7 @@ func normalize(op string, p Payload) (Payload, error) {
 			return p, e
 		}
 	}
-	if op != "runtime" && op != "redeem-batches" && op != "expense-reversals" && !(p.Kind == "unknown" && (op == "income-evidence" || op == "cost-evidence")) && p.Currency != "CNY" {
+	if op != "runtime" && op != "redeem-batches" && op != "expense-reversals" && !(p.Kind == "unknown" && (op == "income-evidence" || op == "cost-evidence" || op == "request-cost-evidence")) && p.Currency != "CNY" {
 		return p, invalid("currency", "CNY required")
 	}
 	return p, nil
@@ -290,8 +291,12 @@ func keysFor(op string, p Payload) []string {
 			r = append(r, "sale:"+p.SaleID)
 		}
 		return r
-	case "cost-evidence":
-		r := []string{"allocation:" + p.TargetID, "procurement:" + p.ProcurementID}
+	case "cost-evidence", "request-cost-evidence":
+		target := "allocation:"
+		if op == "request-cost-evidence" {
+			target = "billing-fact:"
+		}
+		r := []string{target + p.TargetID, "procurement:" + p.ProcurementID}
 		if p.PreviousProcurementID != "" {
 			r = append(r, "procurement:"+p.PreviousProcurementID)
 		}
@@ -486,7 +491,10 @@ func (s *Store) apply(ctx context.Context, tx *sql.Tx, actor, op string, p Paylo
 		return s.applyRuntime(ctx, tx, p, r)
 	case "sale-amendments":
 		return s.applySaleAmendment(ctx, tx, p, r)
-	case "procurements", "income-evidence", "cost-evidence":
+	case "procurements", "income-evidence", "cost-evidence", "request-cost-evidence":
+		if op == "request-cost-evidence" {
+			return s.applyRequestCost(ctx, tx, p, r)
+		}
 		return s.applyEvidence(ctx, tx, op, p, r)
 	case "redeem-batches":
 		_, e := tx.ExecContext(ctx, `INSERT INTO operating_ledger_batches(id,actor,credit,quantity,expected_total,currency,reason) VALUES($1,$2,$3,$4,$5,NULLIF($6,''),$7)`, r.ID, actor, p.Credit, p.Count, p.ExpectedTotal, p.Currency, p.Reason)
@@ -683,7 +691,7 @@ func (s *Store) apply(ctx context.Context, tx *sql.Tx, actor, op string, p Paylo
 		}
 		if p.TargetType == "procurement" {
 			var assigned decimal.Decimal
-			if e = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM operating_ledger_latest_cost WHERE procurement_id=$1`, p.TargetID).Scan(&assigned); e != nil {
+			if e = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount),0) FROM operating_ledger_cost_commitments WHERE procurement_id=$1`, p.TargetID).Scan(&assigned); e != nil {
 				return e
 			}
 			if v.Sub(n).LessThan(assigned) {

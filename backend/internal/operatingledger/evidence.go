@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
@@ -35,7 +36,7 @@ func normalizeEvidence(op string, p *Payload) error {
 	if !validID(p.TargetID) {
 		return invalid("target_id", "positive id required")
 	}
-	if op == "cost-evidence" {
+	if op == "cost-evidence" || op == "request-cost-evidence" {
 		if _, e := uuid.Parse(p.ProcurementID); e != nil {
 			return invalid("procurement_id", "UUID required")
 		}
@@ -68,7 +69,7 @@ func normalizeEvidence(op string, p *Payload) error {
 		return nil
 	}
 	places := 2
-	if op == "cost-evidence" {
+	if op == "cost-evidence" || op == "request-cost-evidence" {
 		places = 10
 	}
 	var e error
@@ -183,6 +184,18 @@ func (s *Store) applyEvidence(ctx context.Context, tx *sql.Tx, op string, p Payl
 		if !fact.Valid || (kind != "consume" && kind != "unfunded_consume") {
 			return business("target_id", "captured request consumption required")
 		}
+		if e = lockRequestCost(ctx, tx, fmt.Sprint(fact.Int64)); e != nil {
+			return e
+		}
+		if p.Kind == "known" {
+			var whole bool
+			if e = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM operating_ledger_latest_request_cost WHERE billing_fact_id=$1 AND amount IS NOT NULL)`, fact.Int64).Scan(&whole); e != nil {
+				return e
+			}
+			if whole {
+				return business("target_id", "withdraw the whole-request supplier cost before evidencing wallet allocations")
+			}
+		}
 		var priorPurchase string
 		e = tx.QueryRowContext(ctx, `SELECT procurement_id::text FROM operating_ledger_latest_cost WHERE allocation_id=$1`, p.TargetID).Scan(&priorPurchase)
 		if e != nil && !errors.Is(e, sql.ErrNoRows) {
@@ -196,7 +209,7 @@ func (s *Store) applyEvidence(ctx context.Context, tx *sql.Tx, op string, p Payl
 			return business("previous_procurement_id", "original procurement changed or no transfer required")
 		}
 		var paid, assigned decimal.Decimal
-		e = tx.QueryRowContext(ctx, `SELECT p.amount-p.refunded_total,COALESCE((SELECT SUM(amount) FROM operating_ledger_latest_cost WHERE procurement_id=p.id AND allocation_id<>$2),0) FROM operating_ledger_procurement_balance p WHERE p.id=$1`, p.ProcurementID, p.TargetID).Scan(&paid, &assigned)
+		e = tx.QueryRowContext(ctx, `SELECT p.amount-p.refunded_total,COALESCE((SELECT SUM(amount) FROM operating_ledger_cost_commitments WHERE procurement_id=p.id AND NOT(domain='allocation' AND target_id=$2)),0) FROM operating_ledger_procurement_balance p WHERE p.id=$1`, p.ProcurementID, p.TargetID).Scan(&paid, &assigned)
 		if errors.Is(e, sql.ErrNoRows) {
 			return missing()
 		}

@@ -95,11 +95,12 @@ func operatingLedgerCapabilitiesForCaller(c *gin.Context, caps operatingledger.C
 	for feature, path := range map[string]string{
 		"runtime_control": "/runtime", "redeem_batches": "/redeem-batches", "sales": "/sales", "expenses": "/expenses",
 		"expense_payments": "/expenses/:id/payments", "expense_reversals": "/expenses/:id/reversals",
-		"cost_evidence_transfers": "/cost-evidence", "sale_amendments": "/sale-amendments", "procurement_refunds": "/adjustments", "cash_refund_recording": "/adjustments", "shadow_fifo": "/shadow/process", "income_evidence": "/income-evidence", "cost_evidence": "/cost-evidence", "procurements": "/procurements",
+		"request_cost_evidence": "/request-cost-evidence", "cost_evidence_transfers": "/cost-evidence", "sale_amendments": "/sale-amendments", "procurement_refunds": "/adjustments", "cash_refund_recording": "/adjustments", "shadow_fifo": "/shadow/process", "income_evidence": "/income-evidence", "cost_evidence": "/cost-evidence", "procurements": "/procurements",
 	} {
 		caps.Features[feature] = caps.Features[feature] && allowed(http.MethodPost, path)
 		writeAllowed = writeAllowed || caps.Features[feature]
 	}
+	caps.Features["request_cost_reporting"] = caps.Features["request_cost_reporting"] && allowed(http.MethodGet, "/request-facts")
 	caps.Features["request_context_snapshots"] = caps.Features["request_context_snapshots"] && allowed(http.MethodGet, "/request-facts")
 	caps.Features["payment_source_observations"] = caps.Features["payment_source_observations"] && allowed(http.MethodGet, "/payment-receipts")
 	caps.Features["operation_lookup"] = caps.Features["operation_lookup"] && allowed(http.MethodGet, "/operations/:key")
