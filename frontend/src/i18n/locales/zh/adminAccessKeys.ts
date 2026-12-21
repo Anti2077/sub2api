@@ -131,6 +131,7 @@ export default {
       "category": "账户"
     },
     "ledger:evidence": {"label": "追加收入与采购成本凭证（影子核算）", "category": "财务"},
+    "ledger:runtime": {"label": "启用、暂停或恢复经营核算处理与一致快照", "category": "财务"},
     "ledger:read": {"label": "读取经营核算能力与月报（不含写入）", "category": "财务"},
     "ledger:sales": {"label": "登记经营核算销售及实收", "category": "财务"},
     "ledger:expense": {"label": "登记经营费用付款与冲销", "category": "财务"},

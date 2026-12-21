@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiClient } from '@/api/client'
 const props = defineProps<{
+  runtime?: {status:string;version:string}
   cap?: { permissions: string[]; features: Record<string, boolean> }
 }>()
 const emit = defineEmits(['saved'])
@@ -71,6 +72,7 @@ const options = [
   ['cost_evidence_transfers','evidence','跨采购更正成本','Transfer cost evidence','target_id target_version previous_procurement_id previous_version procurement_id source_version amount external_ref'],
 ]
 const labels: Record<string, string> = {
+  original_amount:'原币金额',original_currency:'原币币种（如 USD）',exchange_rate:'实际结算汇率（人民币 / 原币）',exchange_ref:'结算凭证编号',
   previous_procurement_id:'原采购 ID', previous_version:'原采购版本', supplier:'供应商', external_ref:'外部凭证编号', procurement_id:'采购 ID', target_id:'目标 ID（收入填 lot，成本填 allocation）', target_version:'目标版本', source_version:'销售或采购版本',
   count: '数量 1–100',
   credit: '每码额度',
@@ -88,8 +90,23 @@ const labels: Record<string, string> = {
   effective_at: '生效时间',
   reason: '原因',
 }
+const transition = computed(() => {
+  switch (props.runtime?.status) {
+    case 'inactive': return ['activate','启用事件处理','Activate processing']
+    case 'active': return ['pause','暂停事件处理','Pause processing']
+    case 'paused': return ['resume','恢复事件处理','Resume processing']
+    default: return undefined
+  }
+})
+const extra = [
+  ['request_cost_evidence','evidence','整笔请求成本','Whole request cost','target_id target_version procurement_id source_version amount external_ref'],
+  ['request_cost_evidence','evidence','整笔请求成本转待核','Withdraw request cost','target_id target_version procurement_id source_version external_ref'],
+  ['request_cost_evidence','evidence','整笔请求跨采购更正','Transfer request cost','target_id target_version previous_procurement_id previous_version procurement_id source_version amount external_ref'],
+  ['procurements','evidence','原币采购预付','Foreign currency prepayment','supplier amount paid_at external_ref original_amount original_currency exchange_rate exchange_ref'],
+]
 const available = computed(() =>
-  options
+  [...options, ...(!transition.value || !props.runtime?.version ? [['','','','','']] :
+    [['runtime_control','runtime',transition.value[1],transition.value[2],'']]), ...extra]
     .map((o, i) => ({ o, i }))
     .filter(
       ({ o }) =>
@@ -103,7 +120,7 @@ const idx = ref(-1),
   uncertain = ref(false),
   msg = ref('')
 const fields = computed(() =>
-  idx.value < 0 ? [] : [...options[idx.value][4].split(' '), 'reason'],
+  idx.value < 0 ? [] : idx.value === 17 ? ['reason'] : [...(idx.value >= 18 ? extra[idx.value-18] : options[idx.value])[4].split(' '), 'reason'],
 )
 const preview = ref<{
   preview_token: string
@@ -133,7 +150,7 @@ async function run() {
             : d[k]
       }
       if (d.amount || d.expected_total) body.currency = 'CNY'
-      operation = i === 16 ? 'cost-evidence' : [6,7,15].includes(i) ? 'adjustments' : options[i][0].replace('_', '-')
+      operation = i === 21 ? 'procurements' : i >= 18 ? 'request-cost-evidence' : i === 17 ? 'runtime' : i === 16 ? 'cost-evidence' : [6,7,15].includes(i) ? 'adjustments' : options[i][0].replace('_', '-')
       path =
         i === 4 || i === 5
           ? 'expenses/' +
@@ -164,25 +181,28 @@ async function run() {
             target_id: id,
           })
       }
-      if (i === 14 || i === 15) {
+      if (i === 17) {
+        body.kind = transition.value?.[0]
+        body.expected_versions = {'runtime:1':props.runtime?.version}
+      } else if (i === 14 || i === 15) {
         body.expected_versions = {[(i === 14 ? 'sale:' : 'procurement:') + d.target_id]: d.target_version}
         delete body.target_version
         if (i === 14) body.currency = 'CNY'
         else Object.assign(body,{kind:'cash_refund',target_type:'procurement'})
-      } else if (i >= 9) {
-        const versions: Record<string,string> = {[(i >= 12 ? 'allocation:' : 'lot:') + d.target_id]: d.target_version}
+      } else if (i >= 9 && i !== 21) {
+        const versions: Record<string,string> = {[(i >= 18 ? 'billing-fact:' : i >= 12 ? 'allocation:' : 'lot:') + d.target_id]: d.target_version}
         if (i === 9) {
           body.sale_id = d.sale_id
           versions['sale:' + d.sale_id] = d.source_version
         }
         if (i === 10) Object.assign(body,{amount:'0.00',currency:'CNY'})
         if (i >= 12) versions['procurement:' + d.procurement_id] = d.source_version
-        if (i === 16) {
+        if (i === 16 || i === 20) {
           if (d.previous_procurement_id === d.procurement_id) throw {status:400}
           versions['procurement:'+d.previous_procurement_id] = d.previous_version
           delete body.previous_version
         }
-        body.kind = i === 16 ? 'known' : ['sale','gift','unknown','known','unknown'][i-9]
+        body.kind = i === 19 ? 'unknown' : [16,18,20].includes(i) ? 'known' : ['sale','gift','unknown','known','unknown'][i-9]
         body.expected_versions = versions
         delete body.target_version
         delete body.source_version
@@ -269,7 +289,7 @@ async function run() {
         <label v-for="k in fields" :key="k" class="min-w-0"
           >{{
             l(
-              k === 'target_id' && idx === 14 ? '销售 ID' : k === 'target_id' && idx === 15 ? '采购 ID' : idx === 14 && k === 'final_total' ? '更正后对价（必填）' : labels[k],
+              k === 'target_id' && idx >= 18 ? '请求事实 ID' : k === 'target_version' && idx >= 18 ? '成本版本' : k === 'target_id' && idx === 14 ? '销售 ID' : k === 'target_id' && idx === 15 ? '采购 ID' : idx === 14 && k === 'final_total' ? '更正后对价（必填）' : labels[k],
               k === 'codes'
                 ? 'Code ID:version, comma separated'
                 : k.replace(/_/g, ' '),
@@ -282,14 +302,16 @@ async function run() {
             :required="idx === 14 || !k.endsWith('_total')"
             :pattern="
               ['amount', 'expected_total', 'final_total'].includes(k)
-                ? [12,16].includes(idx) ? '[0-9]+([.][0-9]{1,10})?' : '[0-9]+([.][0-9]{1,2})?'
+                ? [12,16,18,20].includes(idx) ? '[0-9]+([.][0-9]{1,10})?' : '[0-9]+([.][0-9]{1,2})?'
                 : undefined
             "
           />
         </label>
       </fieldset>
       <template v-if="idx >= 0">
-        <p>
+        <p v-if="idx>=18 && idx<=20">{{ l('整笔成本与钱包分摊成本不能重复登记。转待核会撤销原成本依据，不会退款。','Do not duplicate wallet allocations. Withdrawal removes the cost assertion without refunding cash.') }}</p>
+        <p v-if="idx===17">{{ l('启用保存所有现有钱包快照，不改余额。暂停仍采集事件，恢复沿用原启用 ID。处理状态不代表正式财务切换。','Activation snapshots all wallets without changing balances. Collection continues while paused. Resume retains the activation ID. This does not switch financial reporting.') }} v{{ runtime?.version }}</p>
+        <p v-else>
           CNY · UTC+8 ·
           {{
             l(
