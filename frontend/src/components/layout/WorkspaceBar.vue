@@ -84,7 +84,7 @@ function ordered(paths: string[]) {
 }
 const home = computed(() => props.admin ? '/admin/dashboard' : '/dashboard')
 const adminDirect = ['/admin/dashboard', '/admin/accounts', '/admin/users', '/admin/groups']
-const finance = /^\/admin\/(orders|subscriptions|redeem|promo-codes|affiliates|incentives|reward-cards)(\/|$)/
+const finance = /^\/admin\/(orders|subscriptions|operating-ledger|redeem|promo-codes|affiliates|incentives|reward-cards)(\/|$)/
 const shortcuts = computed(() => ordered(props.admin ? adminDirect : direct))
 const groups = computed(() => {
   const term = query.value.trim().toLowerCase()

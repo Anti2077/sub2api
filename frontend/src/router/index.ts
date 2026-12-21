@@ -664,6 +664,12 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/operating-ledger',
+    name: 'AdminOperatingLedger',
+    component: () => import('@/views/admin/OperatingLedger.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Operating ledger', titleKey: 'nav.ledger' }
+  },
+  {
     path: '/admin/redeem',
     name: 'AdminRedeem',
     component: () => import('@/views/admin/RedeemView.vue'),
@@ -1096,6 +1102,7 @@ router.beforeEach(async (to, _from, next) => {
     const restrictedPaths = [
       '/admin/subscriptions',
       '/admin/redeem',
+      '/admin/operating-ledger',
       '/subscriptions',
       '/redeem'
     ]

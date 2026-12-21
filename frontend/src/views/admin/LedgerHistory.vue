@@ -1,0 +1,68 @@
+<script setup lang="ts">
+import {computed,ref,watch,onBeforeUnmount} from 'vue'
+import {useI18n} from 'vue-i18n'
+import {apiClient} from '@/api/client'
+const {locale}=useI18n()
+const zh=computed(()=>locale.value.startsWith('zh'))
+const props=defineProps<{paymentSources?:boolean}>()
+const sources=computed(()=>[
+ ['sales','销售与超收','sale'],['sale-amendments','对价更正','sale'],['consideration-journal','对价分录','sale'],
+ ['procurements','采购与预付余额','procurement'],['lots','钱包来源批次','wallet'],['consumption','逐笔消费','wallet'],
+ ['income-evidence','收入凭证','lot'],['cost-evidence','成本凭证','allocation'],['evidence-journal','凭证分录',''],
+ ...(props.paymentSources ? [['payment-receipts','支付到账观察','order'],['payment-states','支付状态变更','order']] : [])
+])
+const labels:Record<string,string>={source:'来源快照',income_origin:'收入来源',income_status:'收入状态',unknown_reason:'待核原因',order_id:'订单编号',paid_amount:'实付',observed_at:'观察时间',previous_status:'上次状态',amount:'金额',version:'版本',id:'编号',revision:'修订',net_received:'净实收',overpayment:'超收',amendment_id:'更正编号',items:'有效明细',refunded_cash:'已退款',net_paid:'净实付',allocated_cost:'已分配成本',unallocated_prepaid:'未分配预付',revenue:'收入',cost:'成本',paired_contribution:'配对贡献',supplier:'供应商',status:'状态',final_total:'最终对价',received_total:'已收',allocation_id:'消费片段',allocation_version:'消费版本',lot_id:'来源批次',credit:'额度',reason:'原因',kind:'类型',occurred_at:'发生时间',external_ref:'凭证编号',currency:'币种',target_id:'目标编号',sale_id:'销售编号',procurement_id:'采购编号'}
+const index=ref(0),filter=ref(''),cursor=ref(''),busy=ref(false),failed=ref(false)
+const rows=ref<Record<string,unknown>[]>()
+let active:AbortController|undefined
+function reset(){
+ active?.abort()
+ rows.value=undefined
+ cursor.value=''
+ busy.value=false
+ failed.value=false
+}
+watch(sources,()=>{index.value=0;reset()})
+watch(index,()=>{filter.value='';reset()})
+watch(filter,reset)
+onBeforeUnmount(reset)
+async function query(next=false){
+ if(busy.value)return
+ if(!next)reset()
+ const controller=active=new AbortController()
+ busy.value=true
+ failed.value=false
+ const [path,,type]=sources.value[index.value]
+ const params=new URLSearchParams()
+ if(filter.value){params.set('target_id',filter.value);if(type)params.set('target_type',type)}
+ if(next)params.set('cursor',cursor.value)
+ try{
+  const {data}=await apiClient.get('/admin/operating-ledger/'+path,{params,signal:controller.signal})
+  if(controller.signal.aborted)return
+  if(!Array.isArray(data.result?.items))throw new Error()
+  rows.value=data.result.items
+  cursor.value=data.result.next_cursor||''
+ }catch{if(!controller.signal.aborted)failed.value=true}
+ finally{if(!controller.signal.aborted)busy.value=false}
+}
+</script>
+<template>
+<details class="card p-4">
+ <summary class="cursor-pointer">{{ zh?'查询最新明细与分录（不限月份）':'Current entries and journals · All months' }}</summary>
+ <form class="my-3 flex flex-wrap gap-2" @submit.prevent="query()">
+ <select v-model="index" class="input" :aria-label="zh?'明细类型':'Entry type'"><option v-for="(s,i) in sources" :key="s[0]" :value="i">{{zh?s[1]:s[0]}}</option></select>
+ <label>{{sources[index][2]||'evidence'}} ID<input v-model.trim="filter" class="input" :placeholder="zh?'留空查全部':'All'"/></label>
+ <button class="btn btn-primary" :disabled="busy">{{zh?'查询':'Search'}}</button>
+ </form>
+ <p v-if="busy" role="status">{{zh?'读取中…':'Loading…'}}</p>
+ <p v-else-if="failed" role="alert">{{zh?'查询失败，请核对编号或缩小查询范围后重试':'Check the ID or narrow the search and retry'}}</p>
+ <p v-else-if="rows?.length===0">{{zh?'没有匹配记录':'No matching entries'}}</p>
+ <div class="max-h-96 overflow-auto">
+ <dl v-for="(row,n) in rows" :key="n" class="grid gap-3 border-b py-3 sm:grid-cols-3">
+ <div v-for="(value,k) in row" :key="k" class="min-w-0 break-all">
+ <dt class="text-xs">{{zh?labels[k]||k:k}}</dt>
+ <dd>{{value==null?(zh?'待核 / 未提供':'Unknown / unavailable'):typeof value==='object'?JSON.stringify(value):value}}</dd>
+ </div></dl></div>
+ <button v-if="cursor" :disabled="busy" class="btn" @click="query(true)">{{zh?'下一页':'Next'}}</button>
+</details>
+</template>
