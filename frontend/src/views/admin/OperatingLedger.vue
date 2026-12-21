@@ -138,7 +138,7 @@ watch([month, refresh, version], async ([selected], _, cleanup) => {
         </div>
         <p v-if="result.requests.costs">{{ locale.startsWith('zh')?'整笔成本 · 已知 / 待核请求':'Request costs · known / unknown' }} {{ result.requests.costs.known_requests ?? copy.unknown }} / {{ result.requests.costs.unknown_requests ?? copy.unknown }} · {{ locale.startsWith('zh')?'仅已知部分':'Known portion only' }} {{ money(result.requests.costs.known_cost,copy.unknown,copy.pending,copy.na) }}</p>
       </section>
-      <LedgerHistory :wallet-review="!!result?.totals" :contexts="result?.contextsEnabled" :costs="result?.costsEnabled" :payment-sources="result?.paymentSources" v-if="result?.immutable && !version" />
+      <LedgerHistory :finance="result?.financeLists" :wallet-review="!!result?.totals" :contexts="result?.contextsEnabled" :costs="result?.costsEnabled" :payment-sources="result?.paymentSources" v-if="result?.immutable && !version" />
       <LedgerWrite :runtime="result?.live" :cap="version ? undefined : result?.cap"  @saved="refresh++" />
     </section>
   </AppLayout>

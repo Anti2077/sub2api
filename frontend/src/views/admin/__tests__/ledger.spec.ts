@@ -703,3 +703,169 @@ it('discards late responses after switching versions and revoking access',async(
  w.unmount()
  vi.restoreAllMocks()
 })
+
+import subReport from './sub48.json'
+const financeCap = {permissions:['ledger:read','ledger:finance'],features:{
+ subscription_settlements:true,subscription_refunds:true,subscription_refund_reversals:true,financial_cutover:true,operation_lookup:true}}
+const cashRow = {currency:'CNY',amount:'-0.25',status:'known'}
+it('renders subscription snapshot and keeps mixed units independent from site completeness',async()=>{
+ const w=financialPanel()
+ await w.setProps({report:subReport})
+ expect(w.text()).toContain('期初边界已核对')
+ expect(w.text()).toContain('结算总额 · ¥0.0000000000')
+ expect(w.text()).toContain('捕获订阅收款')
+ expect(w.text()).toContain('含期初边界前历史')
+ const metric=(unit:string)=>({coverage:{unit,status:'known',numerator:'4',denominator:'4'},known_subtotal:cashRow})
+ await w.setProps({report:{...subReport,blocked_reasons:['next_policy'],subscription_cash:{fx_loss:cashRow,fees:null},
+  operating_profit:metric('captured_requests_and_subscription_receipts'),operating_expense:metric('recorded_expense_and_settlement_entries'),
+  gross_profit:metric('future_unit'),subscription_revenue:metric('captured_subscription_receipts')}})
+ expect(w.text()).toContain('汇兑损失 · ¥-0.25')
+ expect(w.text()).toContain('手续费 · 待核')
+ expect(w.text()).toContain('已登记费用与结算明细')
+ expect(w.text()).toContain('捕获请求与订阅收款 4 / 4')
+ expect(w.text()).not.toContain('双侧已知')
+ expect(w.text()).toContain('全站完整性待核')
+ expect(w.text()).toContain('future_unit')
+ expect(w.text()).toContain('next_policy')
+ expect(w.findAll('article button')).toHaveLength(5)
+ await w.setProps({report})
+ expect(w.text()).toContain('未切换')
+ expect(w.text()).toContain('汇兑损失 · 待核')
+ w.unmount()
+})
+const financeRows=[
+ ['subscription-settlements',['42','USD','10.1234567890','70.00','0','2026-12-01T12:00']],
+ ['subscription-refunds',['42',id,'1.1234567890','7.00','0.03','2026-12-02T12:00']],
+ ['subscription-refund-reversals',[version,id,'2026-12-03T12:00']],
+ ['financial-cutover',['2.00000000','0','10.00']]
+] as const
+async function fillFinance(i:number){
+ const w=mount(Write,{global,props:{cap:financeCap}})
+ await w.get('select').setValue(String(i+22))
+ await flushPromises()
+ for(const [j,v] of [...financeRows[i][1],'proof','test'].entries()) await w.findAll('input')[j].setValue(v)
+ return w
+}
+financeRows.forEach(([path],i)=>it('previews, commits and recovers '+path,async()=>{
+ vi.restoreAllMocks()
+ const get=vi.spyOn(apiClient,'get').mockImplementation(async url=>({data:{result:
+  url.includes('operations/') ? {status:'not_found'} : {items:i===3?[]:[{id,order_id:'42',settlement_id:version,reversal_of:null,version:'9007199254740993'}]}}}))
+ const post=vi.spyOn(apiClient,'post').mockResolvedValueOnce({data:{result:{preview_token:'receipt',payload:{external_ref:'proof'},expires_at:'2026-12-21T00:00:00Z'}}})
+  .mockRejectedValueOnce({status:408}).mockResolvedValueOnce({data:{result:{status:'succeeded'}}})
+ const w=await fillFinance(i)
+ expect(w.text()).toContain('不发起银行退款')
+ const submit=async()=>{await w.get('form').trigger('submit');await flushPromises()}
+ await submit()
+ expect(post.mock.calls[0][0]).toBe('/admin/operating-ledger/'+path+'/preview')
+ const body=post.mock.calls[0][1]
+ expect(body).toEqual([
+  {target_id:'42',original_currency:'USD',original_amount:'10.1234567890',amount:'70.00',currency:'CNY',fee_cny:'0',paid_at:'2026-12-01T12:00:00+08:00'},
+  {target_id:id,original_amount:'1.1234567890',amount:'7.00',currency:'CNY',fee_cny:'0.03',effective_at:'2026-12-02T12:00:00+08:00',expected_versions:{['subscription-settlement:'+id]:'9007199254740993'}},
+  {target_id:id,effective_at:'2026-12-03T12:00:00+08:00',expected_versions:{['subscription-refund:'+id]:'9007199254740993'}},
+  {kind:'initialize',opening_available_credit:'2.00000000',opening_frozen_credit:'0',opening_deferred_cny:'10.00',expected_versions:{'financial-cutover:1':'1'}}
+ ].map(x=>({...x,external_ref:'proof',reason:'test'}))[i])
+ expect(w.get('pre').text()).toContain('proof')
+ await submit()
+ expect(w.text()).toContain('结果待查')
+ await submit()
+ const commit=post.mock.calls[1][1] as Record<string,string>
+ expect(commit).toEqual({preview_token:'receipt',idempotency_key:expect.any(String)})
+ expect(post.mock.calls[2][1]).toEqual(commit)
+ expect(get.mock.calls.at(-1)?.[0]).toContain('operations/'+commit.idempotency_key)
+ expect(get.mock.calls.at(-1)?.[1]?.params.get('operation')).toBe(path)
+ expect(w.emitted('saved')).toHaveLength(1)
+ w.unmount()
+ vi.restoreAllMocks()
+}))
+it('blocks repeated initialization before preview',async()=>{
+ vi.restoreAllMocks()
+ vi.spyOn(apiClient,'get').mockResolvedValue({data:{result:{items:[{id:'1'}]}}})
+ const post=vi.spyOn(apiClient,'post')
+ const w=mount(Write,{global,props:{cap:financeCap}})
+ await w.get('select').setValue('25')
+ await flushPromises()
+ expect(w.text()).toContain('财务期初已初始化')
+ expect(w.find('option[value="25"]').exists()).toBe(false)
+ await w.get('form').trigger('submit')
+ expect(post).not.toHaveBeenCalled()
+ w.unmount()
+ vi.restoreAllMocks()
+})
+it.each([409,422])('retains evidence after finance rejection %s',async status=>{
+ vi.restoreAllMocks()
+ vi.spyOn(apiClient,'post').mockRejectedValue({status})
+ const w=await fillFinance(0)
+ await w.get('form').trigger('submit')
+ await flushPromises()
+ expect(w.text()).toContain(status===409?'记录冲突':'登记未通过')
+ expect(w.get('input').element.value).toBe('42')
+ expect(w.find('pre').exists()).toBe(false)
+ w.unmount()
+ vi.restoreAllMocks()
+})
+it('allows read only history with refund and reversal magnitudes',async()=>{
+ vi.restoreAllMocks()
+ const w=mount(Write,{global,props:{cap:{...financeCap,permissions:['ledger:read']}}})
+ expect(w.find('select').exists()).toBe(false)
+ const h=mount(History,{global,props:{finance:true}})
+ const get=vi.spyOn(apiClient,'get').mockResolvedValue({data:{result:{items:[{cash_cny:'7.00',reversal_of:null},{cash_cny:'7.00',reversal_of:id}]}}})
+ for(const [i,path] of ['subscription-settlements','subscription-refunds','financial-cutover'].entries()){
+  await h.get('select').setValue(String(i+9))
+  await h.get('form').trigger('submit')
+  await flushPromises()
+  expect(get.mock.calls[i][0]).toContain('/'+path)
+  if(i===1){
+   expect(h.findAll('dl')[0].text()).toContain('幅值）退款')
+   expect(h.findAll('dl')[1].text()).toContain('冲销整笔退款及手续费')
+   expect(h.text()).not.toContain('-7.00')
+  }
+ }
+ h.unmount()
+ w.unmount()
+ vi.restoreAllMocks()
+})
+
+it('uses only five supported metrics with one snapshot and signed subscription entries',async()=>{
+ vi.restoreAllMocks()
+ const w=mount(FinancialPanel,{global,props:{report:subReport,allowed:true,version}})
+ const get=vi.spyOn(apiClient,'get')
+ for(const [i,metric] of ['recognized_revenue','actual_cost','gross_profit','operating_expense','operating_profit'].entries()){
+  get.mockResolvedValueOnce({data:{result:{report_version:version,metric,policy_version:subReport.policy_version,
+   items:[{...cashRow,source_type:'subscription_settlement',source_id:id,entry_id:id,metric:'recognized_revenue'}]}}})
+  await w.findAll('article button')[i].trigger('click')
+  await flushPromises()
+  expect(Object.fromEntries(get.mock.calls[i][1]?.params)).toEqual({metric,version})
+  expect(w.get('li').text()).toContain('订阅结算')
+  expect(w.get('li strong').text()).toBe('¥-0.25')
+ }
+ expect(get).toHaveBeenCalledTimes(5)
+ w.unmount()
+ vi.restoreAllMocks()
+})
+it('checks opening again if another operator initialized during editing',async()=>{
+ vi.restoreAllMocks()
+ vi.spyOn(apiClient,'get').mockResolvedValueOnce({data:{result:{items:[]}}}).mockResolvedValueOnce({data:{result:{items:[{id:'1'}]}}})
+ const post=vi.spyOn(apiClient,'post')
+ const w=await fillFinance(3)
+ await w.get('form').trigger('submit')
+ await flushPromises()
+ expect(w.text()).toContain('财务期初已初始化')
+ expect(post).not.toHaveBeenCalled()
+ w.unmount()
+ vi.restoreAllMocks()
+})
+it('blocks reversing another reversal and respects individual feature denial',async()=>{
+ vi.restoreAllMocks()
+ vi.spyOn(apiClient,'get').mockResolvedValueOnce({data:{result:{items:[{id,settlement_id:version,version:'2',reversal_of:version}]}}})
+ const post=vi.spyOn(apiClient,'post')
+ const w=await fillFinance(2)
+ await w.get('form').trigger('submit')
+ await flushPromises()
+ expect(w.text()).toContain('登记未通过')
+ expect(post).not.toHaveBeenCalled()
+ await w.setProps({cap:{...financeCap,features:{...financeCap.features,subscription_refund_reversals:false}}})
+ expect(w.find('option[value="24"]').exists()).toBe(false)
+ expect(w.find('option[value="23"]').exists()).toBe(true)
+ w.unmount()
+ vi.restoreAllMocks()
+})

@@ -1,0 +1,176 @@
+{
+  "actual_cost": {
+    "amount": null,
+    "basis": "whole_request_or_complete_wallet_cost_once",
+    "captured_scope_complete": false,
+    "coverage": {
+      "denominator": "0",
+      "numerator": "0",
+      "ratio": null,
+      "reason": "no_captured_inputs",
+      "status": "not_applicable",
+      "unit": "captured_requests"
+    },
+    "currency": null,
+    "known_subtotal": {
+      "amount": null,
+      "currency": null,
+      "reason": "known_inputs_only_not_complete_business_accounts",
+      "status": "unknown"
+    },
+    "reason": "business_coverage_incomplete_not_complete_accounts",
+    "status": "unknown"
+  },
+  "blocked_reasons": [
+    "historical_and_uncaptured_activity_not_reconciled",
+    "wallet_refund_and_benefit_policies_not_reconciled",
+    "recorded_expenses_not_complete_accounts",
+    "report_includes_pre_cutover_history"
+  ],
+  "complete": false,
+  "cutover": {
+    "effective_at": "2026-12-21T14:13:07.792025Z",
+    "opening_reconciled": true,
+    "status": "active"
+  },
+  "entries_available": true,
+  "gross_profit": {
+    "amount": null,
+    "basis": "known_revenue_minus_all_known_request_cost_inputs",
+    "captured_scope_complete": false,
+    "coverage": {
+      "denominator": "0",
+      "numerator": "0",
+      "ratio": null,
+      "reason": "no_captured_inputs",
+      "status": "not_applicable",
+      "unit": "captured_requests"
+    },
+    "currency": null,
+    "known_subtotal": {
+      "amount": null,
+      "currency": null,
+      "reason": "income_and_cost_inputs_required",
+      "status": "unknown"
+    },
+    "reason": "business_coverage_incomplete_not_complete_accounts",
+    "status": "unknown"
+  },
+  "operating_expense": {
+    "amount": null,
+    "basis": "incurred_expense_less_explicit_reversals",
+    "captured_scope_complete": false,
+    "coverage": {
+      "denominator": "0",
+      "numerator": "0",
+      "ratio": null,
+      "reason": "no_captured_inputs",
+      "status": "not_applicable",
+      "unit": "recorded_expense_entries"
+    },
+    "currency": null,
+    "known_subtotal": {
+      "amount": null,
+      "currency": null,
+      "reason": "known_inputs_only_not_complete_business_accounts",
+      "status": "unknown"
+    },
+    "reason": "business_coverage_incomplete_not_complete_accounts",
+    "status": "unknown"
+  },
+  "operating_profit": {
+    "amount": null,
+    "basis": "net_known_inputs_less_recorded_expenses_only",
+    "captured_scope_complete": false,
+    "coverage": {
+      "denominator": "0",
+      "numerator": "0",
+      "ratio": null,
+      "reason": "no_captured_inputs",
+      "status": "not_applicable",
+      "unit": "captured_requests"
+    },
+    "currency": null,
+    "known_subtotal": {
+      "amount": null,
+      "currency": null,
+      "reason": "income_and_cost_inputs_required",
+      "status": "unknown"
+    },
+    "reason": "business_coverage_incomplete_not_complete_accounts",
+    "status": "unknown"
+  },
+  "policy_version": "shadow_fifo_v1_request_net_v1+subscription_elapsed_deferred_first_v1",
+  "recognized_revenue": {
+    "amount": null,
+    "basis": "pure_wallet_income_evidence",
+    "captured_scope_complete": false,
+    "coverage": {
+      "denominator": "0",
+      "numerator": "0",
+      "ratio": null,
+      "reason": "no_captured_inputs",
+      "status": "not_applicable",
+      "unit": "captured_requests"
+    },
+    "currency": null,
+    "known_subtotal": {
+      "amount": null,
+      "currency": null,
+      "reason": "known_inputs_only_not_complete_business_accounts",
+      "status": "unknown"
+    },
+    "reason": "business_coverage_incomplete_not_complete_accounts",
+    "status": "unknown"
+  },
+  "subscription_cash": {
+    "complete": false,
+    "fees": {
+      "amount": "0.0000000000",
+      "currency": "CNY",
+      "reason": "captured_subscription_settlements_only_not_total_cash",
+      "status": "known"
+    },
+    "fx_loss": {
+      "amount": "0.0000000000",
+      "currency": "CNY",
+      "reason": "captured_subscription_settlements_only_not_total_cash",
+      "status": "known"
+    },
+    "gross_in": {
+      "amount": "0.0000000000",
+      "currency": "CNY",
+      "reason": "captured_subscription_settlements_only_not_total_cash",
+      "status": "known"
+    },
+    "reason": "captured_subscription_settlements_only_not_total_cash",
+    "refund_out": {
+      "amount": "0.0000000000",
+      "currency": "CNY",
+      "reason": "captured_subscription_settlements_only_not_total_cash",
+      "status": "known"
+    }
+  },
+  "subscription_revenue": {
+    "amount": null,
+    "basis": "actual_immutable_grant_elapsed_time_deferred_refund_first",
+    "captured_scope_complete": false,
+    "coverage": {
+      "denominator": "0",
+      "numerator": "0",
+      "ratio": null,
+      "reason": "no_captured_inputs",
+      "status": "not_applicable",
+      "unit": "captured_subscription_receipts"
+    },
+    "currency": null,
+    "known_subtotal": {
+      "amount": null,
+      "currency": null,
+      "reason": "known_inputs_only_not_complete_business_accounts",
+      "status": "unknown"
+    },
+    "reason": "business_coverage_incomplete_not_complete_accounts",
+    "status": "unknown"
+  }
+}

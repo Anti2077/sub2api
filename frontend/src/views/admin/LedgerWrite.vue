@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiClient } from '@/api/client'
 const props = defineProps<{
@@ -103,14 +103,19 @@ const extra = [
   ['request_cost_evidence','evidence','整笔请求成本转待核','Withdraw request cost','target_id target_version procurement_id source_version external_ref'],
   ['request_cost_evidence','evidence','整笔请求跨采购更正','Transfer request cost','target_id target_version previous_procurement_id previous_version procurement_id source_version amount external_ref'],
   ['procurements','evidence','原币采购预付','Foreign currency prepayment','supplier amount paid_at external_ref original_amount original_currency exchange_rate exchange_ref'],
+  ['subscription_settlements','finance','登记订阅结算','Record settlement','target_id original_currency original_amount amount fee_cny paid_at external_ref'],
+  ['subscription_refunds','finance','登记订阅退款','Record subscription refund','order_id target_id original_amount amount fee_cny effective_at external_ref'],
+  ['subscription_refund_reversals','finance','冲销整笔订阅退款','Reverse full subscription refund','settlement_id target_id effective_at external_ref'],
+  ['financial_cutover','finance','核对并初始化财务期初','Initialize opening boundary','opening_available_credit opening_frozen_credit opening_deferred_cny external_ref'],
 ]
+const initialized = ref(false)
 const available = computed(() =>
   [...options, ...(!transition.value || !props.runtime?.version ? [['','','','','']] :
     [['runtime_control','runtime',transition.value[1],transition.value[2],'']]), ...extra]
     .map((o, i) => ({ o, i }))
     .filter(
-      ({ o }) =>
-        props.cap?.features[o[0]] === true &&
+      ({ o, i }) => (i !== 25 || !initialized.value) &&
+        props.cap?.features[o[0]] === true && (i < 22 || (props.cap.permissions.includes('ledger:read') && props.cap.features.operation_lookup === true)) &&
         props.cap.permissions.includes('ledger:' + o[1]),
     ),
 )
@@ -130,6 +135,65 @@ const preview = ref<{
 let key = '',
   path = '',
   operation = ''
+const financeFields: Record<string,string[]> = {
+ order_id:['所属订单编号（用于查结算版本）','Order ID for settlement lookup'],
+ settlement_id:['所属结算 UUID（用于查退款版本）','Settlement UUID for refund lookup'],
+ original_currency:['收款原币币种','Receipt currency'],
+ fee_cny:['手续费（元）','Fee CNY'],
+ opening_available_credit:['期初可用额度','Opening available credit'],
+ opening_frozen_credit:['期初冻结额度','Opening frozen credit'],
+ opening_deferred_cny:['期初订阅递延（元）','Opening deferred CNY'],
+ external_ref:['独立凭证编号','Evidence reference'],
+ reason:['原因','Reason'], paid_at:['实际结算时间','Settlement time'], effective_at:['生效时间','Effective time']
+}
+function financeLabel(k:string) {
+ if(k==='target_id') return [l('订阅订单编号','Order ID'),l('结算 UUID','Settlement UUID'),l('原退款 UUID','Original refund UUID')][idx.value-22]
+ if(k==='amount') return idx.value===22 ? l('实际结算总额（元）','Gross CNY') : l('实际扣回（元，正向填写）','Actual debit CNY, magnitude')
+ if(k==='original_amount') return idx.value===22 ? l('原币实收','Original receipt') : l('本次原币退款（正数）','Refund in original currency, positive')
+ return financeFields[k]?.[locale.value.startsWith('zh') ? 0 : 1] || k
+}
+let lookup: AbortController | undefined
+onBeforeUnmount(()=>lookup?.abort())
+async function checkOpening() {
+ const {data}=await apiClient.get(base+'financial-cutover',{params:new URLSearchParams(),signal:lookup?.signal})
+ if(!Array.isArray(data?.result?.items)) throw new Error()
+ if(data.result.items.length || data.result.next_cursor) {
+   initialized.value=true
+   idx.value=-1
+   msg.value=l('财务期初已初始化，请在最新明细核对。','Opening already initialized. Check current entries.')
+   return false
+ }
+ return true
+}
+watch(idx,async i=>{
+ if(i!==25 || busy.value) return
+ busy.value=true
+ lookup=new AbortController()
+ try { await checkOpening() }
+ catch { msg.value=l('期初状态读取失败，预览前将重新核对。','Opening check failed. Preview will recheck.') }
+ finally { busy.value=false }
+})
+async function financeVersion(i:number,d:Record<string,string>) {
+ const refund=i===23
+ const params=new URLSearchParams({target_type:refund?'order':'settlement',target_id:refund?d.order_id:d.settlement_id})
+ const seen=new Set<string>()
+ lookup=new AbortController()
+ for (;;) {
+  const {data}=await apiClient.get(base+(refund?'subscription-settlements':'subscription-refunds'),{params,signal:lookup.signal})
+  const page=data?.result
+  if(!Array.isArray(page?.items)) throw new Error()
+  const row=page.items.find((x:{id:string})=>x.id===d.target_id)
+  if(row) {
+   if(typeof row.version!=='string' || !/^\d+$/.test(row.version) ||
+      (refund ? row.order_id!==d.order_id : row.settlement_id!==d.settlement_id || row.reversal_of!==null)) break
+   return {[(refund?'subscription-settlement:':'subscription-refund:')+d.target_id]:row.version}
+  }
+  if(!page.next_cursor || seen.has(page.next_cursor)) break
+  seen.add(page.next_cursor)
+  params.set('cursor',page.next_cursor)
+ }
+ throw {status:422}
+}
 async function run() {
   if (busy.value || !available.value.some((a) => a.i === idx.value)) return
   busy.value = true
@@ -150,7 +214,7 @@ async function run() {
             : d[k]
       }
       if (d.amount || d.expected_total) body.currency = 'CNY'
-      operation = i === 21 ? 'procurements' : i >= 18 ? 'request-cost-evidence' : i === 17 ? 'runtime' : i === 16 ? 'cost-evidence' : [6,7,15].includes(i) ? 'adjustments' : options[i][0].replace('_', '-')
+      operation = i >= 22 ? extra[i-18][0].replace(/_/g,'-') : i === 21 ? 'procurements' : i >= 18 ? 'request-cost-evidence' : i === 17 ? 'runtime' : i === 16 ? 'cost-evidence' : [6,7,15].includes(i) ? 'adjustments' : options[i][0].replace('_', '-')
       path =
         i === 4 || i === 5
           ? 'expenses/' +
@@ -181,7 +245,19 @@ async function run() {
             target_id: id,
           })
       }
-      if (i === 17) {
+      if (i >= 22) {
+        if (i===25) {
+          lookup=new AbortController()
+          if(!await checkOpening()) return
+          body.kind='initialize'
+          body.expected_versions={'financial-cutover:1':'1'}
+        } else if(i===23 || i===24) {
+          delete body.order_id
+          delete body.settlement_id
+          body.expected_versions=await financeVersion(i,d)
+        }
+        if(!available.value.some(a=>a.i===i) || lookup?.signal.aborted) return
+      } else if (i === 17) {
         body.kind = transition.value?.[0]
         body.expected_versions = {'runtime:1':props.runtime?.version}
       } else if (i === 14 || i === 15) {
@@ -208,7 +284,7 @@ async function run() {
         delete body.source_version
       }
       const { data } = await apiClient.post(base + path + '/preview', body)
-      if (!data.result?.preview_token) throw new Error()
+      if (!data.result?.preview_token || (i>=22 && !data.result.payload)) throw new Error()
       const bytes = crypto.getRandomValues(new Uint8Array(16))
       key = Array.from(bytes, (n) => n.toString(16).padStart(2, '0')).join('')
       preview.value = data.result
@@ -232,6 +308,7 @@ async function run() {
         })
       ).data.result
     if (result?.status !== 'succeeded') throw new Error()
+    if (idx.value===25) initialized.value=true
     msg.value = l('已登记', 'Saved') + ' ' + JSON.stringify(result)
     uncertain.value = false
     preview.value = undefined
@@ -247,6 +324,7 @@ async function run() {
       uncertain.value = false
     }
     msg.value =
+      status === 422 && idx.value>=22 ? l('登记未通过，请核对目标、金额、时间及期初凭证。','Check target, amounts, time and opening evidence.') :
       status === 403
         ? l('无操作权限', 'Permission denied')
         : status === 409
@@ -288,7 +366,7 @@ async function run() {
         </select>
         <label v-for="k in fields" :key="k" class="min-w-0"
           >{{
-            l(
+            idx>=22 ? financeLabel(k) : l(
               k === 'target_id' && idx >= 18 ? '请求事实 ID' : k === 'target_version' && idx >= 18 ? '成本版本' : k === 'target_id' && idx === 14 ? '销售 ID' : k === 'target_id' && idx === 15 ? '采购 ID' : idx === 14 && k === 'final_total' ? '更正后对价（必填）' : labels[k],
               k === 'codes'
                 ? 'Code ID:version, comma separated'
@@ -310,7 +388,14 @@ async function run() {
       </fieldset>
       <template v-if="idx >= 0">
         <p v-if="idx>=18 && idx<=20">{{ l('整笔成本与钱包分摊成本不能重复登记。转待核会撤销原成本依据，不会退款。','Do not duplicate wallet allocations. Withdrawal removes the cost assertion without refunding cash.') }}</p>
-        <p v-if="idx===17">{{ l('启用保存所有现有钱包快照，不改余额。暂停仍采集事件，恢复沿用原启用 ID。处理状态不代表正式财务切换。','Activation snapshots all wallets without changing balances. Collection continues while paused. Resume retains the activation ID. This does not switch financial reporting.') }} v{{ runtime?.version }}</p>
+        <div v-if="idx>=22" class="space-y-1 text-sm">
+          <p>{{ l('仅核算登记，不发起银行退款，不改余额或权益。时间为北京时间。','Accounting only. No bank refund, balance or entitlement changes. Beijing time.') }}</p>
+          <strong v-if="idx===22">{{ l('每单仅可登记一次，无法修改或撤回。请核对独立凭证，禁止用现价或采购汇率推算。','Once per order, irreversible. Verify actual evidence. Never infer from current prices or procurement FX.') }}</strong>
+          <p v-if="idx===23">{{ l('支持部分退款，先冲递延再冲已赚收入。手续费另列。','Partial refunds reduce deferred then earned revenue. Fees are separate.') }}</p>
+          <strong v-if="idx===24">{{ l('取消整笔原退款及手续费，不能单独更正费用。','Cancels the whole refund and fee. No fee-only correction.') }}</strong>
+          <strong v-if="idx===25">{{ l('仅核对期初边界，提交时生效，不能重复初始化。请独立核实三项金额。','Opening only. Effective once on commit. Independently verify all three amounts.') }}</strong>
+        </div>
+        <p v-else-if="idx===17">{{ l('启用保存所有现有钱包快照，不改余额。暂停仍采集事件，恢复沿用原启用 ID。处理状态不代表正式财务切换。','Activation snapshots all wallets without changing balances. Collection continues while paused. Resume retains the activation ID. This does not switch financial reporting.') }} v{{ runtime?.version }}</p>
         <p v-else>
           CNY · UTC+8 ·
           {{
@@ -341,7 +426,7 @@ async function run() {
         >
           {{ l('修改', 'Edit') }}
         </button>
-        <button class="btn btn-primary" :disabled="busy || !cap">
+        <button class="btn btn-primary" :disabled="busy || !available.some(a=>a.i===idx)">
           {{
             busy
               ? '…'

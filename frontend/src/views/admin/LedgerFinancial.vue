@@ -14,6 +14,9 @@ const names = {
 }
 type Metric = keyof typeof names
 const reasons: Record<string, string[]> = {
+  subscription_grant_or_cny_settlement_missing: ['缺实授记录或人民币结算','Missing grant or CNY settlement'],
+  report_includes_pre_cutover_history: ['含期初边界前历史','Includes pre-cutover history'],
+  wallet_refund_and_benefit_policies_not_reconciled: ['钱包退款与权益政策未核对','Wallet refunds and benefits unreconciled'],
   financial_cutover_not_initialized: ['财务切换未初始化', 'Cutover not initialized'],
   shadow_policy_not_adopted: ['试算政策未正式采用', 'Trial policy not adopted'],
   historical_and_uncaptured_activity_not_reconciled: ['历史和漏采业务未核对', 'Historical and uncaptured activity unreconciled'],
@@ -27,12 +30,27 @@ const choose = (pair: string[]) => pair[zh.value ? 0 : 1]
 const unknown = computed(() => zh.value ? '待核' : 'Unknown')
 type Amount = Parameters<typeof money>[0]
 const format = (value?: Amount) => value ? money(value, unknown.value, unknown.value, unknown.value) : unknown.value
-function coverage(key: Metric) {
+const cash = { gross_in:['结算总额','Gross receipts'], refund_out:['退款流出','Refunds'], fees:['手续费','Fees'], fx_loss:['汇兑损失','FX loss'] }
+const units = new Map<string,string[]>([
+ ['captured_requests',['已知 / 捕获请求','Known / captured requests']],
+ ['captured_subscription_receipts',['已知 / 捕获订阅收款','Known / captured subscription receipts']],
+ ['captured_requests_and_subscription_receipts',['已知 / 捕获请求与订阅收款','Known / captured requests and subscription receipts']],
+ ['recorded_expense_entries',['已知 / 已登记费用行','Known / recorded expense rows']],
+ ['recorded_expense_and_settlement_entries',['已知 / 已登记费用与结算明细','Known / recorded expenses and settlements']]
+])
+type Scope = Metric | 'subscription_revenue'
+function unit(key: Scope) {
+ const code = props.report?.[key]?.coverage?.unit
+ if (code === 'captured_requests' && key.endsWith('profit')) return choose(['双侧已知 / 捕获请求','Paired / captured requests'])
+ const label = units.get(code || '')
+ return label ? choose(label) : unknown.value + ' ' + (code || '')
+}
+function coverage(key: Scope) {
   const c = props.report?.[key]?.coverage
   return c?.status === 'known' && /^\d+$/.test(c.numerator) && /^\d+$/.test(c.denominator)
     ? c.numerator + ' / ' + c.denominator : unknown.value
 }
-type Entry = Amount & { entry_id: string; metric: Metric; source_id: string; recognized_at: string; reversal_of?: string }
+type Entry = Amount & { entry_id: string; metric: Metric; source_id: string; source_type?: string; recognized_at: string; reversal_of?: string }
 const selected = ref<Metric>()
 const items = ref<Entry[]>([])
 const cursor = ref('')
@@ -90,12 +108,20 @@ async function load(metric: Metric, next = false) {
         <article v-for="(label,key) in names" :key="key" class="min-w-0 rounded-lg border p-3">
           {{ choose(label) }} · {{ zh ? '已知小计' : 'Known subtotal' }}
           <strong class="block break-all text-xl">{{ report.entries_available === false ? unknown : format(report[key]?.known_subtotal) }}</strong>
-          <p class="text-sm">{{ key === 'operating_expense' ? choose(['登记费用行','Recorded expense rows']) :
-            key.endsWith('profit') ? choose(['双侧已知 / 捕获请求','Paired / captured requests']) : choose(['已知 / 捕获请求','Known / captured requests']) }}
-            {{ report.entries_available === false ? unknown : coverage(key) }}</p>
+          <p class="text-sm">{{ unit(key) }} {{ report.entries_available === false ? unknown : coverage(key) }}</p>
           <button v-if="allowed && version && report.entries_available === true && report[key]" class="btn mt-2" :disabled="busy"
             :aria-pressed="selected === key" @click="load(key)">{{ choose(label) }}{{ zh ? '明细' : ' details' }}</button>
         </article>
+      </div>
+      <div class="space-y-2 rounded-lg border p-3">
+        <h3>{{ choose(['订阅收入已知小计（已包含在收入中）','Subscription subtotal (included in revenue)']) }}
+          <strong>{{ format(report.subscription_revenue?.known_subtotal) }}</strong></h3>
+        <p>{{ unit('subscription_revenue') }} {{ coverage('subscription_revenue') }}</p>
+        <p>{{ choose(['仅已登记订阅，勿重复计入现金。负汇兑损失为收益。','Recorded subscriptions only. Do not add to cash again. Negative FX loss is a gain.']) }}</p>
+        <div class="grid gap-2 sm:grid-cols-2">
+          <p v-for="(label,k) in cash" :key="k">{{ choose(label) }} · {{ format(report.subscription_cash?.[k]) }}</p>
+        </div>
+        <p v-if="report.cutover?.status==='active' && report.cutover.opening_reconciled===true">{{ choose(['期初边界已核对，全站完整性待核','Opening boundary reconciled. Overall completeness unverified.']) }}</p>
       </div>
       <div v-if="selected" class="space-y-2">
         <h3>{{ choose(names[selected]) }} · {{ version }}</h3>
@@ -104,7 +130,7 @@ async function load(metric: Metric, next = false) {
         <p v-else-if="!busy && !items.length">{{ zh ? '此版本无明细行' : 'No rows in this version' }}</p>
         <ul class="max-h-80 overflow-auto">
           <li v-for="item in items" :key="item.entry_id" class="break-all border-b py-2">
-            {{ names[item.metric] ? choose(names[item.metric]) : item.metric }} · {{ item.source_id }} · {{ item.recognized_at }}
+            {{ names[item.metric] ? choose(names[item.metric]) : item.metric }} · {{ item.source_type === 'subscription_settlement' ? choose(['订阅结算','Subscription settlement']) : item.source_type }} {{ item.source_id }} · {{ item.recognized_at }}
             <strong>{{ format(item) }}</strong>
             <span v-if="item.reversal_of">{{ zh ? '冲销' : 'Reverses' }} {{ item.reversal_of }}</span>
           </li>
@@ -114,10 +140,10 @@ async function load(metric: Metric, next = false) {
       </div>
       <details>
         <summary class="cursor-pointer">{{ zh ? '试算政策与待核原因' : 'Policy and unresolved items' }}</summary>
-        <p class="break-all">{{ report.policy_version || unknown }} · {{ report.cutover?.status === 'not_initialized' ? choose(['未切换','Not activated']) : unknown }}
-          · {{ report.cutover?.opening_reconciled === false ? choose(['期初未核对','Opening unreconciled']) : unknown }}
+        <p class="break-all">{{ report.policy_version || unknown }} · {{ report.cutover?.status === 'active' ? choose(['期初已生效','Opening active']) : report.cutover?.status === 'not_initialized' ? choose(['未切换','Not activated']) : unknown }}
+          · {{ report.cutover?.status === 'active' && report.cutover.opening_reconciled === true ? choose(['期初边界已核对','Opening reconciled']) : report.cutover?.opening_reconciled === false ? choose(['期初未核对','Opening unreconciled']) : unknown }}
           · {{ zh ? '生效时间' : 'Effective' }} {{ report.cutover?.effective_at || unknown }}</p>
-        <ul><li v-for="reason in report.blocked_reasons" :key="reason">{{ reasons[reason] ? choose(reasons[reason]) : reason }}</li></ul>
+        <ul><li v-for="reason in report.blocked_reasons" :key="reason">{{ reasons[reason] ? choose(reasons[reason]) : unknown + ' · ' + reason }}</li></ul>
       </details>
     </template>
   </section>
