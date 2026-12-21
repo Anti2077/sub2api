@@ -168,10 +168,12 @@ func subscriptionGrantHTTPReadback(t *testing.T, order int64) {
 		switch role {
 		case "reader":
 			require.Equal(t, 200, res.StatusCode)
-			items := data["data"].(map[string]any)["items"].([]any)
+			result := object(t, object(t, data["data"])["result"])
+			items, ok := result["items"].([]any)
+			require.True(t, ok, "registered ledger list response must contain result.items")
 			require.Len(t, items, 1)
-			item := items[0].(map[string]any)
-			grant := item["subscription_grant"].(map[string]any)
+			item := object(t, items[0])
+			grant := object(t, item["subscription_grant"])
 			require.Equal(t, "recorded", grant["term_status"])
 			require.Nil(t, item["recognized_revenue"])
 			require.Nil(t, grant["recognized_revenue"])
