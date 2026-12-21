@@ -511,3 +511,35 @@ it.each([true,false])('gates cost and source coverage on read permissions %s',as
   expect(r.cap).toBeUndefined()
   vi.restoreAllMocks()
 })
+
+it.each([
+  ['0', 'unknown', null, '待核'],
+  ['1', 'known', '0.0000000000', '¥0.0000000000'],
+  ['1', 'known', null, '待核'],
+  ['1', 'known', '0.6000000000', '¥0.6000000000'],
+] as const)('renders supplier coverage %s %s %s without implying profit', async (known, status, amount, display) => {
+  const get = vi.spyOn(apiClient, 'get').mockImplementation(async (url, config) => {
+    const range = Object.fromEntries(config?.params ?? [])
+    if (url.endsWith('/capabilities')) return { data: { capabilities: {
+      schema_version: '0.2-write-1', read_only: true, permissions: ['ledger:read'],
+      features: { summary: true, recorded_monthly_subtotals: true, request_cost_reporting: true, request_context_snapshots: true },
+    } } } as never
+    if (url.endsWith('/summary')) return { data: { schema_version, period: range, observed_request_count: '2', as_of: range.from, completeness: { requests: {} } } } as never
+    return { data: { result: { period: range,
+      request_contexts: { captured_contexts: '1', missing_contexts: '1' },
+      request_costs: { known_requests: known, unknown_requests: known === '0' ? '2' : '1', known_cost: { status, amount, currency: amount === null ? null : 'CNY' } },
+    } } } as never
+  })
+  const app = mount(Ledger, { global })
+  try {
+    await flushPromises()
+    expect(app.text()).toContain('仅已知部分 ' + display)
+    expect(app.text()).toContain('请求来源 · 已记录 / 缺失 1 / 1')
+    expect(app.text()).toContain('收入、成本和毛利待核')
+    expect(app.findComponent(Write).find('form').exists()).toBe(false)
+    if (display === '待核') expect(app.text()).not.toContain('¥0')
+  } finally {
+    app.unmount()
+    get.mockRestore()
+  }
+})
