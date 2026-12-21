@@ -32,7 +32,7 @@ func registerOperatingLedgerRoutes(admin *gin.RouterGroup, h *handler.Handlers) 
 	ledger.GET("/sales", h.Admin.OperatingLedger.LedgerList("sales"))
 	ledger.GET("/expenses", h.Admin.OperatingLedger.LedgerList("expenses"))
 	ledger.GET("/redeem-batches", h.Admin.OperatingLedger.LedgerList("redeem-batches"))
-	for _, kind := range []string{"payment-receipts", "payment-states", "sale-amendments", "consideration-journal", "evidence-journal", "consumption", "procurements", "income-evidence", "cost-evidence"} {
+	for _, kind := range []string{"request-facts", "payment-receipts", "payment-states", "sale-amendments", "consideration-journal", "evidence-journal", "consumption", "procurements", "income-evidence", "cost-evidence"} {
 		ledger.GET("/"+kind, h.Admin.OperatingLedger.LedgerList(kind))
 	}
 	ledger.POST("/shadow/process", h.Admin.OperatingLedger.ShadowProcess)

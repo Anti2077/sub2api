@@ -19,6 +19,7 @@ type RecordedTotals struct {
 	Reason   string `json:"reason"`
 }
 type MonthlyReport struct {
+	RequestContexts             *RequestContextCoverage      `json:"request_contexts"`
 	Runtime                     *RuntimeStatus               `json:"runtime"`
 	ProviderReceiptObservations []ProviderReceiptObservation `json:"provider_receipt_observations"`
 	EvidencedConsumption        *EvidenceConsumption         `json:"evidenced_consumption"`
@@ -100,6 +101,10 @@ func (s *Store) Report(ctx context.Context, p Period) (*MonthlyReport, error) {
 		r.Warnings = append(r.Warnings, "activation_snapshot_is_not_income_reconciliation")
 	}
 	r.ProviderReceiptObservations, e = paymentReceiptObservations(ctx, tx, p)
+	if e != nil {
+		return nil, e
+	}
+	r.RequestContexts, e = requestContextCoverage(ctx, tx, p)
 	if e != nil {
 		return nil, e
 	}
@@ -200,6 +205,7 @@ func (s *Store) List(ctx context.Context, actor, kind, targetType, targetID, cur
 // All financial NUMERIC and identifiers are explicitly serialized as strings.
 // Queries never expose redeem code text, authentication or payment credentials.
 var listQueries = map[string]string{
+	"request-facts":         `SELECT jsonb_build_object('billing_fact_id',f.id::text,'wallet_id',f.user_id::text,'api_key_id',f.api_key_id::text,'request_id',f.request_id,'phase',f.phase,'event_id',f.event_id::text,'balance_credit',f.balance_charge::text,'benefit_credit',f.benefit_charge::text,'subscription_credit',f.subscription_charge::text,'occurred_at',COALESCE(e.occurred_at,f.observed_at),'account_id',c.account_id::text,'model',c.model,'original_balance_credit',c.original_balance_credit::text,'original_subscription_credit',c.original_subscription_credit::text,'settled_balance_credit',c.settled_balance_credit::text,'settled_subscription_credit',c.settled_subscription_credit::text,'context_status',CASE WHEN c.billing_fact_id IS NULL THEN 'unknown' ELSE 'captured' END,'subscription_id',c.subscription_id::text,'subscription_snapshot',c.subscription_snapshot,'reward_receipt_id',c.reward_receipt_id::text,'reward_snapshot',c.reward_snapshot,'recognized_revenue',NULL,'actual_cost',NULL,'reason','source_snapshot_is_not_income_or_supplier_cost') FROM operating_ledger_billing_facts f LEFT JOIN operating_ledger_events e ON e.event_id=f.event_id LEFT JOIN operating_ledger_request_contexts c ON c.billing_fact_id=f.id WHERE ($1='' OR $1='wallet') AND ($2='' OR f.user_id::text=$2) ORDER BY f.id LIMIT 10001`,
 	"payment-receipts":      `SELECT jsonb_build_object('order_id',r.order_id::text,'wallet_id',r.user_id::text,'order_type',r.order_type,'paid_amount',r.paid_amount::text,'currency',r.currency,'credited_amount',r.credited_amount::text,'paid_credit',(r.credited_amount-r.bonus_credit)::text,'bonus_credit',r.bonus_credit::text,'paid_at',r.paid_at,'observed_at',r.observed_at,'evidence_trust',r.evidence_trust,'current_status',o.status,'recognized_revenue',NULL,'cash_refund',NULL,'reason','native_receipt_observation_not_income_or_settlement') FROM operating_ledger_payment_receipts r LEFT JOIN payment_orders o ON o.id=r.order_id WHERE ($1='' OR $1='order') AND ($2='' OR r.order_id::text=$2) ORDER BY r.order_id LIMIT 10001`,
 	"payment-states":        `SELECT jsonb_build_object('id',id::text,'order_id',order_id::text,'wallet_id',user_id::text,'previous_status',previous_status,'status',status,'observed_at',observed_at) FROM operating_ledger_payment_states WHERE ($1='' OR $1='order') AND ($2='' OR order_id::text=$2) ORDER BY id LIMIT 10001`,
 	"sale-amendments":       `SELECT jsonb_build_object('id',id::text,'sale_id',sale_id::text,'revision',revision::text,'final_total',final_total::text,'previous_total',previous_total::text,'currency',currency,'evidence_ref',evidence_ref,'reason',reason,'created_at',created_at) FROM operating_ledger_sale_amendments WHERE ($1='' OR $1='sale') AND ($2='' OR sale_id::text=$2) ORDER BY sale_id,revision LIMIT 10001`,

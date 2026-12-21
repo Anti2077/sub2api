@@ -58,17 +58,44 @@ func recordOperatingLedgerBilling(ctx context.Context, tx *sql.Tx, original, set
 			}
 			remaining = remaining.Sub(charge)
 		}
-		benefit := usageBillingAmount(original[i].BalanceCost).Sub(usageBillingAmount(c.BalanceCost))
+		benefit := operatingLedgerBenefitCredit(original[i], c)
 		var ev any
 		if event.Valid && c.BalanceCost > 0 {
 			ev = event.Int64
 		}
-		_, e := tx.ExecContext(ctx, `INSERT INTO operating_ledger_billing_facts(user_id,api_key_id,request_id,phase,event_id,item_order,balance_charge,benefit_charge,subscription_charge) VALUES($1,$2,$3,'settle',$4,$5,$6,$7,$8)`, c.UserID, c.APIKeyID, c.RequestID, ev, i, charge, benefit, usageBillingAmount(c.SubscriptionCost))
+		var fact int64
+		e := tx.QueryRowContext(ctx, `INSERT INTO operating_ledger_billing_facts(user_id,api_key_id,request_id,phase,event_id,item_order,balance_charge,benefit_charge,subscription_charge) VALUES($1,$2,$3,'settle',$4,$5,$6,$7,$8) RETURNING id`, c.UserID, c.APIKeyID, c.RequestID, ev, i, charge, benefit, usageBillingAmount(c.SubscriptionCost)).Scan(&fact)
 		if e != nil {
+			return e
+		}
+		if e = recordOperatingLedgerContext(ctx, tx, fact, original[i], c); e != nil {
 			return e
 		}
 	}
 	return nil
+}
+
+func operatingLedgerBenefitCredit(original, settled *service.UsageBillingCommand) decimal.Decimal {
+	return usageBillingAmount(original.BalanceCost).Add(usageBillingAmount(original.SubscriptionCost)).
+		Sub(usageBillingAmount(settled.BalanceCost)).Sub(usageBillingAmount(settled.SubscriptionCost))
+}
+
+func recordOperatingLedgerContext(ctx context.Context, tx *sql.Tx, fact int64, original, settled *service.UsageBillingCommand) error {
+	// Receipt and subscription are read within the same settlement transaction.
+	// Missing identity remains NULL and cannot later be filled from mutable rows.
+	_, e := tx.ExecContext(ctx, `INSERT INTO operating_ledger_request_contexts(
+ billing_fact_id,account_id,model,original_balance_credit,original_subscription_credit,
+ settled_balance_credit,settled_subscription_credit,benefit_credit,subscription_id,
+ subscription_snapshot,reward_receipt_id,reward_snapshot)
+ SELECT $1,NULLIF($2::bigint,0),$3,$4,$5,$6,$7,$8,$9,
+ (SELECT jsonb_build_object('id',s.id::text,'wallet_id',s.user_id::text,'group_id',s.group_id::text,'starts_at',s.starts_at,'expires_at',s.expires_at,'status',s.status)
+  FROM user_subscriptions s WHERE s.id=$9 AND s.user_id=$10 AND s.deleted_at IS NULL),
+ r.id,CASE WHEN r.id IS NOT NULL THEN jsonb_build_object('id',r.id::text,'group_id',r.group_id::text,'model',r.model,'original_credit',r.original_cost::text,'benefit_credit',r.discount::text,'settled_credit',r.paid_cost::text) END
+ FROM (SELECT 1) seed LEFT JOIN reward_usage r ON r.api_key_id=$11 AND r.request_id=$12 AND r.user_id=$10`, fact, original.AccountID, original.Model,
+		usageBillingAmount(original.BalanceCost), usageBillingAmount(original.SubscriptionCost),
+		usageBillingAmount(settled.BalanceCost), usageBillingAmount(settled.SubscriptionCost),
+		operatingLedgerBenefitCredit(original, settled), original.SubscriptionID, original.UserID, original.APIKeyID, original.RequestID)
+	return e
 }
 
 func recordOperatingLedgerImage(ctx context.Context, tx *sql.Tx, c *service.BatchImageBalanceHoldCommand, phase string) error {

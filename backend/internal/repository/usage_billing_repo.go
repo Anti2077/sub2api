@@ -69,7 +69,7 @@ func (r *usageBillingRepository) Apply(ctx context.Context, cmd *service.UsageBi
 	if err != nil {
 		return nil, err
 	}
-	if err := setOperatingLedgerSource(ctx, tx, cmd.UserID, map[string]any{"kind": "usage", "api_key_id": strconv.FormatInt(cmd.APIKeyID, 10), "request_id": cmd.RequestID, "balance_charge": usageBillingAmount(settled.BalanceCost).String(), "benefit_charge": usageBillingAmount(cmd.BalanceCost).Sub(usageBillingAmount(settled.BalanceCost)).String(), "subscription_charge": usageBillingAmount(settled.SubscriptionCost).String()}); err != nil {
+	if err := setOperatingLedgerSource(ctx, tx, cmd.UserID, map[string]any{"kind": "usage", "api_key_id": strconv.FormatInt(cmd.APIKeyID, 10), "request_id": cmd.RequestID, "balance_charge": usageBillingAmount(settled.BalanceCost).String(), "benefit_charge": operatingLedgerBenefitCredit(cmd, settled).String(), "subscription_charge": usageBillingAmount(settled.SubscriptionCost).String()}); err != nil {
 		return nil, err
 	}
 	if err := r.applyUsageBillingEffects(ctx, tx, settled, result); err != nil {

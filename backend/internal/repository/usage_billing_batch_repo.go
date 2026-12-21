@@ -101,7 +101,7 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 	var ledgerItems []map[string]any
 	for i, cmd := range settled {
 		if applied[i] {
-			ledgerItems = append(ledgerItems, map[string]any{"request_id": cmd.RequestID, "api_key_id": strconv.FormatInt(cmd.APIKeyID, 10), "balance_charge": usageBillingAmount(cmd.BalanceCost).String(), "subscription_charge": usageBillingAmount(cmd.SubscriptionCost).String()})
+			ledgerItems = append(ledgerItems, map[string]any{"request_id": cmd.RequestID, "api_key_id": strconv.FormatInt(cmd.APIKeyID, 10), "balance_charge": usageBillingAmount(cmd.BalanceCost).String(), "benefit_charge": operatingLedgerBenefitCredit(cmds[i], cmd).String(), "subscription_charge": usageBillingAmount(cmd.SubscriptionCost).String()})
 		}
 	}
 	if len(ledgerItems) > 0 {
