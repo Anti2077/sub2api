@@ -120,8 +120,11 @@ const fs = require('node:fs');
   const init = processes.find(p => p.pid === 1);
   assert.ok(init.args[0].endsWith('/tini'));
   assert.ok(!init.args.includes('-g'), 'tini must forward only to Node');
-  const wrapper = processes.find(p => p.args.includes('/app/container-supervisor.cjs'));
-  assert.equal(wrapper.ppid, 1);
+  // tini's own argv also contains the wrapper path. Match the actual Node
+  // executable and direct parent, never a later argument of PID 1.
+  const wrappers = processes.filter(p => p.ppid === 1 && /(?:^|\/)node$/.test(p.args[0]) && p.args[1] === '/app/container-supervisor.cjs');
+  assert.equal(wrappers.length, 1, 'exactly one Node wrapper must be a direct child of tini');
+  const wrapper = wrappers[0];
   const master = processes.find(p => p.ppid === wrapper.pid && p.args[0] === '/app/sub2api');
   const goWorker = processes.find(p => p.ppid === master?.pid && p.args[0] === '/app/sub2api');
   const identity = processes.find(p => p.ppid === wrapper.pid && p.args.includes('/app/identity-engine/server.cjs'));
