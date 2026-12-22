@@ -349,7 +349,7 @@ func appendSubscriptionFinancial(ctx context.Context, tx *sql.Tx, p Period, r *F
 	// Opening reconciliation creates a defensible boundary, never a false claim
 	// that every cost, expense or historical transaction has been captured.
 	for _, metric := range []*FinancialMetric{&r.RecognizedRevenue, &r.ActualCost, &r.GrossProfit, &r.OperatingExpense, &r.OperatingProfit, r.SubscriptionRevenue} {
-		metric.Money.Reason = "business_coverage_incomplete_not_complete_accounts"
+		metric.Reason = "business_coverage_incomplete_not_complete_accounts"
 	}
 	return nil
 }

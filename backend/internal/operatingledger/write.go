@@ -268,7 +268,8 @@ func normalize(op string, p Payload) (Payload, error) {
 			return p, e
 		}
 	}
-	if op != "runtime" && op != "redeem-batches" && op != "expense-reversals" && !(p.Kind == "unknown" && (op == "income-evidence" || op == "cost-evidence" || op == "request-cost-evidence")) && p.Currency != "CNY" {
+	unknownEvidence := p.Kind == "unknown" && (op == "income-evidence" || op == "cost-evidence" || op == "request-cost-evidence")
+	if op != "runtime" && op != "redeem-batches" && op != "expense-reversals" && !unknownEvidence && p.Currency != "CNY" {
 		return p, invalid("currency", "CNY required")
 	}
 	return p, nil
