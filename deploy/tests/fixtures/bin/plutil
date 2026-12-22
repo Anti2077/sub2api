@@ -1,0 +1,26 @@
+#!/bin/sh
+# Parse the mocked container inspect JSON without requiring a macOS runner.
+set -eu
+if [ "$(uname -s)" = Darwin ]; then
+  exec /usr/bin/plutil "$@"
+fi
+if [ "$#" -ne 6 ] || [ "$1" != -extract ] || { [ "$3" != raw ] && [ "$3" != json ]; } || [ "$4" != -o ] || [ "$5" != - ] || [ "$6" != - ]; then
+  echo 'unsupported test plutil invocation' >&2
+  exit 2
+fi
+exec python3 -c '
+import json, sys
+try:
+    value = json.load(sys.stdin)
+    for part in sys.argv[1].split("."):
+        value = value[int(part)] if isinstance(value, list) else value[part]
+    if sys.argv[2] == "json":
+        print(json.dumps(value, separators=(",", ":")))
+    else:
+        if not isinstance(value, str):
+            raise ValueError("expected raw string")
+        print(value)
+except (ValueError, KeyError, IndexError, TypeError) as error:
+    print("test plutil extraction failed: " + str(error), file=sys.stderr)
+    sys.exit(1)
+' "$2" "$3"

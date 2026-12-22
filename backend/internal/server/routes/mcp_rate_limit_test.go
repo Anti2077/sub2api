@@ -2,6 +2,7 @@ package routes
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,8 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
+	adminhandler "github.com/Wei-Shaw/sub2api/internal/handler/admin"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/alicebob/miniredis/v2"
@@ -16,6 +19,12 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
+
+type mcpRateLimitDashboardRepo struct{ service.UsageLogRepository }
+
+func (*mcpRateLimitDashboardRepo) GetDashboardStats(context.Context) (*usagestats.DashboardStats, error) {
+	return &usagestats.DashboardStats{TotalUsers: 17}, nil
+}
 
 func newMCPRateLimitEndpoint(t *testing.T, role string, rpm int) (*gin.Engine, string, *miniredis.Miniredis) {
 	t.Helper()
@@ -36,6 +45,7 @@ func newMCPRateLimitEndpoint(t *testing.T, role string, rpm int) (*gin.Engine, s
 	}
 	token := issueMCPRouteOAuthToken(t, oauth, cfg.MCP.PublicURL, scope, true)
 	h := mcpRouteHandlers()
+	h.Admin.Dashboard = adminhandler.NewDashboardHandler(service.NewDashboardService(&mcpRateLimitDashboardRepo{}, nil, nil, cfg), nil)
 	h.MCPOAuth = handler.NewMCPOAuthHandler(oauth, nil, nil, settings, cfg)
 	h.APIKey = handler.NewAPIKeyHandler(service.NewAPIKeyService(&mcpRouteAPIKeyRepo{}, nil, nil, nil, nil, nil, nil))
 	router := gin.New()
@@ -65,8 +75,8 @@ func TestMCPToolCallsConsumeGlobalBudgetOnce(t *testing.T) {
 		status     int
 	}{
 		{service.RoleUser, "user_get_api_key", map[string]any{"id": 9}, http.StatusOK},
-		// The compliance response proves the request passed the admin limiter.
-		{service.RoleAdmin, "admin_get_dashboard", map[string]any{}, http.StatusLocked},
+		// Exercise a working admin handler without an acknowledgement prerequisite.
+		{service.RoleAdmin, "admin_get_dashboard", map[string]any{}, http.StatusOK},
 	} {
 		t.Run(tc.role, func(t *testing.T) {
 			endpoint, token, mr := newMCPRateLimitEndpoint(t, tc.role, 2)
@@ -76,6 +86,10 @@ func TestMCPToolCallsConsumeGlobalBudgetOnce(t *testing.T) {
 				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 				result := decodeMCPRouteToolResult(t, w.Body.Bytes())
 				require.Equal(t, tc.status, result.Result.Payload.HTTPStatus, w.Body.String())
+				require.False(t, result.Result.IsError, w.Body.String())
+				if tc.role == service.RoleAdmin {
+					require.Contains(t, string(result.Result.Payload.Result), `"total_users":17`)
+				}
 			}
 			count, err := mr.Get("rate_limit:panel:global:user:7")
 			require.NoError(t, err)

@@ -1,0 +1,16 @@
+#!/bin/sh
+# Preserve the Apple lifecycle test's real file-owner/mode checks on Linux CI.
+set -eu
+if [ "$(uname -s)" = Darwin ]; then
+  exec /usr/bin/stat "$@"
+fi
+if [ "$#" -ne 3 ] || [ "$1" != -f ]; then
+  echo 'unsupported test stat invocation' >&2
+  exit 2
+fi
+case "$2" in
+  %u) format=%u ;;
+  %Lp) format=%a ;;
+  *) echo 'unsupported test stat format' >&2; exit 2 ;;
+esac
+exec /usr/bin/stat -c "$format" -- "$3"

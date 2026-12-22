@@ -10,11 +10,14 @@ permissions:
 
 jobs:
   shell:
-    # These mocked deployment tests need BSD tools, but do not require ARM hardware.
-    # Use Intel runners to avoid the macOS ARM capacity queue.
-    runs-on: macos-15-intel
+    # Container/HTTP clients are fixtures; owner/mode checks still use real files.
+    # Test-only BSD command adapters avoid the unacquired macOS hosted-runner queue.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
       - name: Check deployment scripts
         run: |
           /bin/bash -n deploy/apple-container.sh
