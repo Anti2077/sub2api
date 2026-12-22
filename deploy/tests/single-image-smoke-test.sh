@@ -108,6 +108,28 @@ const fs = require('node:fs');
       }
     } catch (e) { if (e.code !== 'ENOENT' && e.code !== 'ESRCH') throw e; }
   }
+  const processes = fs.readdirSync('/proc').filter(p => /^\d+$/.test(p)).flatMap(p => {
+    try {
+      const status = fs.readFileSync(`/proc/${p}/status`, 'utf8');
+      const stat = fs.readFileSync(`/proc/${p}/stat`, 'utf8');
+      return [{pid: Number(p), ppid: Number(status.match(/PPid:\s+(\d+)/)[1]),
+        pgid: Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[2]),
+        args: fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').split('\0').filter(Boolean)}];
+    } catch (e) { if (['ENOENT', 'ESRCH'].includes(e.code)) return []; throw e; }
+  });
+  const init = processes.find(p => p.pid === 1);
+  assert.ok(init.args[0].endsWith('/tini'));
+  assert.ok(!init.args.includes('-g'), 'tini must forward only to Node');
+  const wrapper = processes.find(p => p.args.includes('/app/container-supervisor.cjs'));
+  assert.equal(wrapper.ppid, 1);
+  const master = processes.find(p => p.ppid === wrapper.pid && p.args[0] === '/app/sub2api');
+  const goWorker = processes.find(p => p.ppid === master?.pid && p.args[0] === '/app/sub2api');
+  const identity = processes.find(p => p.ppid === wrapper.pid && p.args.includes('/app/identity-engine/server.cjs'));
+  assert.ok(master && goWorker && identity, 'actual tini/Node/Go-master/Go-worker/identity stack must run');
+  assert.equal(master.pgid, master.pid);
+  assert.equal(goWorker.pgid, master.pgid);
+  assert.equal(identity.pgid, identity.pid);
+  console.log('actual container process tree and isolated child process groups verified');
   assert.ok(fs.existsSync('/app/identity-engine/vendor/lm-detector/LICENSE'));
   assert.ok(!fs.existsSync('/app/identity-engine/vendor/bazaarlink'), 'runtime must contain only the local detector');
   console.log(`single image: admin catalog has ${catalog.models.length} models; worker and backend run as UID 1000`);
@@ -118,10 +140,19 @@ docker stop -t 60 "$prefix-app" >/dev/null
 test "$(docker inspect --format '{{.State.ExitCode}}' "$prefix-app")" = 0
 # Node must observe an orderly child exit, never a hidden forced success.
 docker logs "$prefix-app" > /tmp/"$prefix".log 2>&1
-if grep -Eq 'stop timeout|shutdown failed|still running after SIGKILL' /tmp/"$prefix".log; then
+if grep -Eq 'stop timeout|shutdown failed|still running after SIGKILL|Shutdown safety timeout reached|Second stop signal received|Server forced to shutdown' /tmp/"$prefix".log; then
     cat /tmp/"$prefix".log
     rm -f /tmp/"$prefix".log
     exit 1
 fi
+node - /tmp/"$prefix".log <<'JS'
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const logs = fs.readFileSync(process.argv[2], 'utf8');
+assert.equal((logs.match(/\[container\] shutdown requested/g) || []).length, 1);
+const backendExit = logs.lastIndexOf('Server exited');
+const identityExit = logs.lastIndexOf('[identity] shutdown complete');
+assert.ok(backendExit >= 0 && identityExit > backendExit, 'backend must finish before actual identity shutdown');
+JS
 rm -f /tmp/"$prefix".log
 printf 'single image startup, admin catalog, container HTTP guards, CLI and graceful stop passed\n'
