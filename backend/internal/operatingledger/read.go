@@ -82,9 +82,15 @@ type Reader struct{ db *sql.DB }
 func NewReader(db *sql.DB) *Reader { return &Reader{db: db} }
 
 // A single SELECT gives count and database observation time from one snapshot.
+// Group the two columns directly so PostgreSQL can use ordinary grouping paths
+// instead of sorting composite records inside COUNT(DISTINCT). NULL request IDs
+// still form one group per API key, while empty IDs and different keys stay apart.
 // Do not replace this with SUM(actual_cost): it is not procurement evidence.
-const summarySQL = `SELECT COUNT(DISTINCT (api_key_id, request_id)), statement_timestamp()
-FROM usage_logs WHERE created_at >= $1 AND created_at < $2 AND created_at <= statement_timestamp()`
+const summarySQL = `SELECT COUNT(*), statement_timestamp() FROM (
+ SELECT api_key_id, request_id FROM usage_logs
+ WHERE created_at >= $1 AND created_at < $2 AND created_at <= statement_timestamp()
+ GROUP BY api_key_id, request_id
+) observed_requests`
 
 func (r *Reader) Summary(ctx context.Context, p Period) (*Summary, error) {
 	validated, err := ParsePeriod(p.From.Format(time.RFC3339Nano), p.To.Format(time.RFC3339Nano), p.Timezone)

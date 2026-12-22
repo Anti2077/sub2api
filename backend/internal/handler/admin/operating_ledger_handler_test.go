@@ -140,7 +140,7 @@ func TestOperatingLedgerSummarySQLToHTTP(t *testing.T) {
 	})
 	from := time.Date(2026, 11, 30, 16, 0, 0, 0, time.UTC)
 	to := time.Date(2026, 12, 31, 16, 0, 0, 0, time.UTC)
-	mock.ExpectQuery(regexp.QuoteMeta("SELECT COUNT(DISTINCT (api_key_id, request_id)), statement_timestamp() FROM usage_logs WHERE created_at >= $1 AND created_at < $2 AND created_at <= statement_timestamp()")).WithArgs(from, to).WillReturnRows(sqlmock.NewRows([]string{"count", "as_of"}).AddRow(42, time.Date(2026, 12, 20, 13, 0, 0, 0, time.UTC)))
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT COUNT(*), statement_timestamp() FROM ( SELECT api_key_id, request_id FROM usage_logs WHERE created_at >= $1 AND created_at < $2 AND created_at <= statement_timestamp() GROUP BY api_key_id, request_id ) observed_requests")).WithArgs(from, to).WillReturnRows(sqlmock.NewRows([]string{"count", "as_of"}).AddRow(42, time.Date(2026, 12, 20, 13, 0, 0, 0, time.UTC)))
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
