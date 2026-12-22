@@ -21,6 +21,32 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - name: Set image coordinates
+        id: image
+        shell: bash
+        run: |
+          case "${GITHUB_REF_NAME}" in
+            Anti2077/dev)
+              variant=dev
+              description="Development Sub2API build from Anti2077/dev"
+              ;;
+            Anti2077/custom)
+              variant=custom
+              description="Personal Sub2API build from Anti2077/custom"
+              ;;
+            *)
+              echo "Unsupported image branch: ${GITHUB_REF_NAME}" >&2
+              exit 1
+              ;;
+          esac
+
+          echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "variant=${variant}" >> "$GITHUB_OUTPUT"
+          echo "description=${description}" >> "$GITHUB_OUTPUT"
+          echo "version=${variant}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify container lifecycle fixtures
+        run: node --test deploy/tests/container-lifecycle.test.cjs
       - uses: docker/setup-buildx-action@v3
       - name: Build native smoke image
         uses: docker/build-push-action@v6
@@ -30,6 +56,13 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: sub2api-identity-smoke:local
+          build-args: |
+            VERSION=${{ steps.image.outputs.version }}
+            COMMIT=${{ github.sha }}
+            BUILD_TYPE=container
+            UPDATE_REPO=${{ github.repository }}
+            UPDATE_BRANCH=${{ github.ref_name }}
+            UPDATE_IMAGE=${{ steps.image.outputs.name }}:${{ steps.image.outputs.variant }}
           # Always apply available OS security updates in the runtime stage.
           no-cache-filters: runtime
           cache-from: type=gha,scope=identity-smoke

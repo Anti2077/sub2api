@@ -22,7 +22,8 @@ fi
 
 # CLI commands and legacy release images keep the direct binary entrypoint.
 if [ "$#" -eq 1 ] && [ "$1" = "/app/sub2api" ] && [ -f /app/container-supervisor.cjs ]; then
-    exec /sbin/tini -g -- node /app/container-supervisor.cjs
+    # Forward only to Node; it owns ordered shutdown of the two child groups.
+    exec /sbin/tini -- node /app/container-supervisor.cjs
 fi
 
 exec "$@"

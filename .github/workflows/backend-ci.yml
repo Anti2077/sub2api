@@ -84,7 +84,7 @@ jobs:
           pnpm --dir identity-engine build
           pnpm --dir identity-engine test
       - name: Container process lifecycle and version contract tests
-        run: node --test --test-concurrency=1 deploy/tests/container-supervisor.test.cjs deploy/tests/identity-engine-version.test.cjs
+        run: node --test --test-concurrency=1 deploy/tests/container-lifecycle.test.cjs deploy/tests/container-supervisor.test.cjs deploy/tests/identity-engine-version.test.cjs
       - name: Frontend typecheck and critical vitest
         run: make test-frontend
       - name: Frontend production build and contrast

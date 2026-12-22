@@ -8,7 +8,7 @@ cleanup() {
     docker network rm "$prefix" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT INT TERM
-docker network create "$prefix" >/dev/null
+docker network create --internal "$prefix" >/dev/null
 docker run -d --name "$prefix-db" --network "$prefix" --network-alias postgres \
     --tmpfs /var/lib/postgresql -e POSTGRES_PASSWORD=local-smoke-password \
     -e POSTGRES_USER=sub2api -e POSTGRES_DB=sub2api postgres:18-alpine >/dev/null
@@ -20,6 +20,7 @@ for attempt in $(seq 1 60); do
 done
 docker run -d --name "$prefix-app" --network "$prefix" \
     --tmpfs /app/data:uid=1000,gid=1000 \
+    --stop-timeout 60 \
     -e AUTO_SETUP=true -e DATABASE_HOST=postgres -e DATABASE_SSLMODE=disable \
     -e DATABASE_USER=sub2api -e DATABASE_PASSWORD=local-smoke-password \
     -e DATABASE_DBNAME=sub2api -e REDIS_HOST=redis \
@@ -61,6 +62,27 @@ const fs = require('node:fs');
     body: JSON.stringify({language: 'en', phrase: 'I have read, understood, and agree to the Sub2API Deployment and Operation Compliance Commitment'}),
   });
   if (compliance.status !== 200) throw new Error(`compliance acknowledgement returned ${compliance.status}: ${await compliance.text()}`);
+  // Exercise real authenticated HTTP guards in an egress-isolated smoke
+  // network. A release/source build must fail these assertions; never contact
+  // GitHub/update services and never accept a missing-backup error as a guard.
+  const crypto = require('node:crypto');
+  const binaryHash = () => crypto.createHash('sha256').update(fs.readFileSync('/app/sub2api')).digest('hex');
+  const beforeBinary = binaryHash();
+  const beforeFiles = fs.readdirSync('/app').sort();
+  for (const [operation, body] of [['update', {}], ['rollback', {}], ['rollback', {version: '0.0.0-smoke-denied'}]]) {
+    const guarded = await fetch(`http://127.0.0.1:8080/api/v1/admin/system/${operation}`, {
+      method: 'POST', signal: AbortSignal.timeout(5000),
+      headers: {'Content-Type': 'application/json', Authorization: `Bearer ${login.data.access_token}`},
+      body: JSON.stringify(body),
+    });
+    const result = await guarded.json();
+    assert.equal(guarded.status, 409, `${operation}: ${JSON.stringify(result)}`);
+    assert.match(JSON.stringify(result), /CONTAINER_UPDATE_REQUIRES_OPERATOR/, `${operation} must reach the container guard`);
+    assert.equal(binaryHash(), beforeBinary, 'HTTP operation must not replace the image binary');
+    assert.deepEqual(fs.readdirSync('/app').sort(), beforeFiles, 'HTTP operation must not create binary/update artifacts');
+  }
+  assert.equal((await fetch('http://127.0.0.1:8080/health')).status, 200);
+  console.log('container HTTP update/local rollback/versioned rollback guards: 409; binary unchanged');
   const response = await fetch('http://127.0.0.1:8080/api/v1/admin/model-identity/models', {
     headers: {Authorization: `Bearer ${login.data.access_token}`},
   });
@@ -89,6 +111,14 @@ const fs = require('node:fs');
 })().catch(e => { console.error(`single image API or runtime assertion failed: ${e.message}`); process.exitCode = 1; });
 JS
 docker exec "$prefix-app" /app/docker-entrypoint.sh --version >/dev/null
-docker stop -t 15 "$prefix-app" >/dev/null
+docker stop -t 60 "$prefix-app" >/dev/null
 test "$(docker inspect --format '{{.State.ExitCode}}' "$prefix-app")" = 0
-printf 'single image startup, admin catalog, CLI and graceful stop passed\n'
+# Node must observe an orderly child exit, never a hidden forced success.
+docker logs "$prefix-app" > /tmp/"$prefix".log 2>&1
+if grep -Eq 'stop timeout|shutdown failed|still running after SIGKILL' /tmp/"$prefix".log; then
+    cat /tmp/"$prefix".log
+    rm -f /tmp/"$prefix".log
+    exit 1
+fi
+rm -f /tmp/"$prefix".log
+printf 'single image startup, admin catalog, container HTTP guards, CLI and graceful stop passed\n'

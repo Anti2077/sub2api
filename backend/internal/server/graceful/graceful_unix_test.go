@@ -44,6 +44,7 @@ type helperModeConfig struct {
 	NotSub2APILegacy  bool   `json:"not_sub2api_legacy"`
 	CrashBeforeReady  bool   `json:"crash_before_ready"`
 	HangBeforeReady   bool   `json:"hang_before_ready"`
+	HangOnShutdown    bool   `json:"hang_on_shutdown"`
 	ReadyTimeoutMs    int    `json:"ready_timeout_ms"`
 	HardStopTimeoutMs int    `json:"hard_stop_timeout_ms"`
 	ShutdownDrainMs   int    `json:"shutdown_drain_ms"`
@@ -269,6 +270,11 @@ func runHelperProcess() {
 			os.Exit(1)
 		}
 	case sig := <-waitHelperSignal(rt):
+		if mode.HangOnShutdown {
+			for {
+				time.Sleep(time.Hour)
+			}
+		}
 		drain.Begin()
 		stopTimeout := 5 * time.Second
 		if mode.ShutdownTimeoutMs > 0 {
@@ -1118,4 +1124,37 @@ func TestGracefulSupervisor_BlueGreenDrainPreemptedByFirstSIGTERMHonorsShutdownT
 	case <-time.After(5 * time.Second):
 		t.Fatal("supervisor did not exit cleanly after preempted blue-green drain completed")
 	}
+}
+
+func TestGracefulSupervisor_HardStopFailsAndReapsWorker(t *testing.T) {
+	dir := t.TempDir()
+	binPath := filepath.Join(dir, "sub2api")
+	cfgPath := filepath.Join(dir, "mode.json")
+	addr := freeTCPAddr(t)
+	copyTestBinary(t, binPath)
+	writeHelperConfig(t, cfgPath, helperModeConfig{
+		Version: "hard-stop", Address: addr,
+		HardStopTimeoutMs: 200, HangOnShutdown: true,
+	})
+	supCmd, waitDone, logs := startHelperSupervisorFull(t, binPath, cfgPath)
+	var worker *versionPayload
+	require.Eventually(t, func() bool {
+		p, err := fetchVersion(addr)
+		if err != nil {
+			return false
+		}
+		worker = p
+		return true
+	}, 5*time.Second, 25*time.Millisecond)
+	waitSupervisorWorkerReady(t, logs, worker.PID)
+	require.NoError(t, supCmd.Process.Signal(syscall.SIGTERM))
+	select {
+	case err := <-waitDone:
+		var exitErr *exec.ExitError
+		require.ErrorAs(t, err, &exitErr)
+		require.Equal(t, 124, exitErr.ExitCode(), "forced shutdown must not report success")
+	case <-time.After(4 * time.Second):
+		t.Fatal("hard stop did not exit within its bounded reap window")
+	}
+	require.ErrorIs(t, syscall.Kill(worker.PID, 0), syscall.ESRCH, "worker must be reaped before master exits")
 }

@@ -31,3 +31,22 @@ const server = http.createServer(async (req, res) => {
 });
 server.requestTimeout = 20 * 60 * 1000;
 server.listen(Number(process.env.PORT || 8081), '127.0.0.1');
+
+// The container stops the backend before this dependency. Finish any remaining
+// HTTP work and exit normally so the wrapper can distinguish a clean stop from
+// a crash or its bounded SIGKILL fallback.
+let stopping = false;
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => {
+    if (stopping) return;
+    stopping = true;
+    server.close(error => {
+      if (error) {
+        console.error('[identity] shutdown failed');
+        process.exitCode = 1;
+      } else {
+        console.log('[identity] shutdown complete');
+      }
+    });
+  });
+}

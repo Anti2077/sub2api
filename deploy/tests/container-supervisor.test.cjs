@@ -119,6 +119,6 @@ test('forces an unresponsive backend to exit after the shutdown grace period', a
   const run = launch(t, { backend: backendScript.replace("clearInterval(timer)", "void timer") });
   await run.waitFor('backend-ready');
   run.child.kill('SIGTERM');
-  assert.equal((await run.closed)[0], 0);
+  assert.equal((await run.closed)[0], 124);
   assert.match(run.output(), /backend-stopped/);
 });

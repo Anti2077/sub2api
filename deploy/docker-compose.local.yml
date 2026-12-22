@@ -24,6 +24,9 @@ services:
   # Sub2API Application
   # ===========================================================================
   sub2api:
+    # Must exceed backend + identity stop budgets plus forced cleanup/margin.
+    stop_signal: SIGTERM
+    stop_grace_period: ${CONTAINER_STOP_GRACE_PERIOD:-60s}
     image: weishaw/sub2api:latest
     container_name: sub2api
     restart: unless-stopped
@@ -42,6 +45,8 @@ services:
       # Copy config.example.yaml to config.yaml, modify it, then uncomment:
       # - ./config.yaml:/app/data/config.yaml
     environment:
+      - CONTAINER_BACKEND_STOP_TIMEOUT_MS=${CONTAINER_BACKEND_STOP_TIMEOUT_MS:-45000}
+      - CONTAINER_IDENTITY_STOP_TIMEOUT_MS=${CONTAINER_IDENTITY_STOP_TIMEOUT_MS:-5000}
       # =======================================================================
       # Auto Setup (REQUIRED for Docker deployment)
       # =======================================================================

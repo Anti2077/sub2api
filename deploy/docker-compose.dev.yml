@@ -10,6 +10,9 @@
 
 services:
   sub2api:
+    # Must exceed backend + identity stop budgets plus forced cleanup/margin.
+    stop_signal: SIGTERM
+    stop_grace_period: ${CONTAINER_STOP_GRACE_PERIOD:-60s}
     build:
       context: ..
       dockerfile: Dockerfile
@@ -24,6 +27,8 @@ services:
     volumes:
       - ./data:/app/data:Z
     environment:
+      - CONTAINER_BACKEND_STOP_TIMEOUT_MS=${CONTAINER_BACKEND_STOP_TIMEOUT_MS:-45000}
+      - CONTAINER_IDENTITY_STOP_TIMEOUT_MS=${CONTAINER_IDENTITY_STOP_TIMEOUT_MS:-5000}
       - AUTO_SETUP=true
       - SERVER_HOST=0.0.0.0
       - SERVER_PORT=8080

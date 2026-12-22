@@ -638,16 +638,34 @@ func RunSupervisor(cfg SupervisorConfig) int {
 
 		case <-hardStopCh:
 			log.Println("[Supervisor] Shutdown safety timeout reached; terminating remaining workers")
+			remaining := make(map[int]*managedWorker, len(draining)+2)
 			if active != nil {
-				active.signal(syscall.SIGKILL)
+				remaining[active.pid] = active
 			}
 			if spawning != nil {
-				spawning.signal(syscall.SIGKILL)
+				remaining[spawning.pid] = spawning
 			}
-			for _, w := range draining {
+			for pid, w := range draining {
+				remaining[pid] = w
+			}
+			for _, w := range remaining {
 				w.signal(syscall.SIGKILL)
+				w.closeCtrl()
 			}
-			return 0
+			// exitCh is sent only after cmd.Wait has reaped the worker. Do not
+			// report success or abandon live children after issuing SIGKILL.
+			reapTimer := time.NewTimer(2 * time.Second)
+			defer reapTimer.Stop()
+			for len(remaining) > 0 {
+				select {
+				case ex := <-exitCh:
+					delete(remaining, ex.pid)
+				case <-reapTimer.C:
+					log.Printf("[Supervisor] Timed out reaping %d workers after SIGKILL", len(remaining))
+					return 124
+				}
+			}
+			return 124
 		}
 	}
 }
