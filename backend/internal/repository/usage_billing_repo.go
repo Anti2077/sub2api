@@ -3,7 +3,9 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
@@ -67,7 +69,14 @@ func (r *usageBillingRepository) Apply(ctx context.Context, cmd *service.UsageBi
 	if err != nil {
 		return nil, err
 	}
+	if err := setOperatingLedgerSource(ctx, tx, cmd.UserID, map[string]any{"kind": "usage", "api_key_id": strconv.FormatInt(cmd.APIKeyID, 10), "request_id": cmd.RequestID, "balance_charge": usageBillingAmount(settled.BalanceCost).String(), "benefit_charge": operatingLedgerBenefitCredit(cmd, settled).String(), "subscription_charge": usageBillingAmount(settled.SubscriptionCost).String()}); err != nil {
+		return nil, err
+	}
 	if err := r.applyUsageBillingEffects(ctx, tx, settled, result); err != nil {
+		return nil, err
+	}
+
+	if err := recordOperatingLedgerBilling(ctx, tx, []*service.UsageBillingCommand{cmd}, []*service.UsageBillingCommand{settled}, []bool{true}); err != nil {
 		return nil, err
 	}
 
@@ -126,20 +135,21 @@ func (r *usageBillingRepository) claimUsageBillingRequest(ctx context.Context, t
 }
 
 func (r *usageBillingRepository) ReserveBatchImageBalance(ctx context.Context, cmd *service.BatchImageBalanceHoldCommand) (*service.BatchImageBalanceHoldResult, error) {
-	return r.applyBatchImageBalanceHold(ctx, cmd, reserveUsageBillingBatchImageBalance)
+	return r.applyBatchImageBalanceHold(ctx, cmd, "image_hold", reserveUsageBillingBatchImageBalance)
 }
 
 func (r *usageBillingRepository) CaptureBatchImageBalance(ctx context.Context, cmd *service.BatchImageBalanceHoldCommand) (*service.BatchImageBalanceHoldResult, error) {
-	return r.applyBatchImageBalanceHold(ctx, cmd, captureUsageBillingBatchImageBalance)
+	return r.applyBatchImageBalanceHold(ctx, cmd, "image_capture", captureUsageBillingBatchImageBalance)
 }
 
 func (r *usageBillingRepository) ReleaseBatchImageBalance(ctx context.Context, cmd *service.BatchImageBalanceHoldCommand) (*service.BatchImageBalanceHoldResult, error) {
-	return r.applyBatchImageBalanceHold(ctx, cmd, releaseUsageBillingBatchImageBalance)
+	return r.applyBatchImageBalanceHold(ctx, cmd, "image_release", releaseUsageBillingBatchImageBalance)
 }
 
 func (r *usageBillingRepository) applyBatchImageBalanceHold(
 	ctx context.Context,
 	cmd *service.BatchImageBalanceHoldCommand,
+	phase string,
 	apply func(context.Context, *sql.Tx, *service.BatchImageBalanceHoldCommand) (*service.BatchImageBalanceHoldResult, error),
 ) (_ *service.BatchImageBalanceHoldResult, err error) {
 	if cmd == nil {
@@ -171,6 +181,9 @@ func (r *usageBillingRepository) applyBatchImageBalanceHold(
 		return &service.BatchImageBalanceHoldResult{Applied: false}, nil
 	}
 
+	if err := setOperatingLedgerSource(ctx, tx, cmd.UserID, map[string]any{"kind": phase, "api_key_id": strconv.FormatInt(cmd.APIKeyID, 10), "request_id": cmd.RequestID, "batch_id": cmd.BatchID}); err != nil {
+		return nil, err
+	}
 	result, err := apply(ctx, tx, cmd)
 	if err != nil {
 		return nil, err
@@ -179,6 +192,9 @@ func (r *usageBillingRepository) applyBatchImageBalanceHold(
 		result = &service.BatchImageBalanceHoldResult{}
 	}
 	result.Applied = true
+	if err := recordOperatingLedgerImage(ctx, tx, cmd, phase); err != nil {
+		return nil, err
+	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -657,4 +673,16 @@ func execAccountQuotaIncrement(ctx context.Context, tx *sql.Tx, query string, ac
 		return nil, err
 	}
 	return state, nil
+}
+
+// Metadata is transaction local; the users trigger consumes it once and appends
+// exact persisted NUMERIC deltas. Capture errors roll back the billing claim.
+func setOperatingLedgerSource(ctx context.Context, tx *sql.Tx, userID int64, source map[string]any) error {
+	source["user_id"] = strconv.FormatInt(userID, 10)
+	data, err := json.Marshal(source)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `SELECT set_config('sub2api.ledger_source',$1,true)`, string(data))
+	return err
 }

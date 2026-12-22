@@ -369,6 +369,7 @@ export default {
     plugins: '插件管理',
     proxies: 'IP管理',
     redeemCodes: '兑换码',
+    ledger: '经营核算',
     ops: '运维监控',
     promoCodes: '优惠码',
     dailyLotterySettings: '抽奖设置',

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/lib/pq"
@@ -97,6 +98,17 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 	if err := applyUsageBillingBatchSubscriptions(ctx, tx, settled, applied); err != nil {
 		return nil, err
 	}
+	var ledgerItems []map[string]any
+	for i, cmd := range settled {
+		if applied[i] {
+			ledgerItems = append(ledgerItems, map[string]any{"request_id": cmd.RequestID, "api_key_id": strconv.FormatInt(cmd.APIKeyID, 10), "balance_charge": usageBillingAmount(cmd.BalanceCost).String(), "benefit_charge": operatingLedgerBenefitCredit(cmds[i], cmd).String(), "subscription_charge": usageBillingAmount(cmd.SubscriptionCost).String()})
+		}
+	}
+	if len(ledgerItems) > 0 {
+		if err := setOperatingLedgerSource(ctx, tx, userID, map[string]any{"kind": "usage_batch", "items": ledgerItems}); err != nil {
+			return nil, err
+		}
+	}
 	if err := applyUsageBillingBatchBalance(ctx, tx, userID, settled, applied, outcomes); err != nil {
 		return nil, err
 	}
@@ -107,6 +119,9 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 		return nil, err
 	}
 
+	if err := recordOperatingLedgerBilling(ctx, tx, cmds, settled, applied); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}

@@ -50,6 +50,9 @@ func RegisterAdminRoutes(
 			r.PUT("/shop/:id/status", h.Rewards.SetShopPublished)
 			r.GET("/farm/ledger", h.Rewards.AdminFarmLedger)
 		}
+		// 经营核算接口。
+		registerOperatingLedgerRoutes(admin, h)
+
 		// 仪表盘
 		registerDashboardRoutes(admin, h)
 

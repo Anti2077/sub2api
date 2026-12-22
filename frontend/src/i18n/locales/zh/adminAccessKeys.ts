@@ -130,6 +130,14 @@ export default {
       "label": "查看账户（脱敏）",
       "category": "账户"
     },
+    "ledger:evidence": {"label": "追加收入与采购成本凭证（影子核算）", "category": "财务"},
+    "ledger:runtime": {"label": "启用、暂停或恢复经营核算处理与一致快照", "category": "财务"},
+    "ledger:read": {"label": "读取经营核算能力与月报（不含写入）", "category": "财务"},
+    "ledger:sales": {"label": "登记经营核算销售及实收", "category": "财务"},
+    "ledger:expense": {"label": "登记经营费用付款与冲销", "category": "财务"},
+    "ledger:adjust": {"label": "追加经营核算现金退款记录", "category": "财务"},
+    "ledger:batches": {"label": "原子生成余额码及预计售价", "category": "财务"},
+    "ledger:shadow": {"label": "运行影子FIFO建议投影（不启用生产cutover）", "category": "财务"},
     "accounts_dcreate": {
       "label": "创建账户",
       "category": "账户"

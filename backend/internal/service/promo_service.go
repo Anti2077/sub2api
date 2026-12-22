@@ -10,6 +10,7 @@ import (
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ledgercapture"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 )
 
@@ -124,7 +125,9 @@ func (s *PromoService) ApplyPromoCode(ctx context.Context, userID int64, code st
 	}
 
 	// 增加用户余额
-	if err := s.userRepo.UpdateBalance(txCtx, userID, promoCode.BonusAmount); err != nil {
+	if err := ledgercapture.With(txCtx, ledgercapture.New("promo", userID, fmt.Sprint(promoCode.ID)), func() error {
+		return s.userRepo.UpdateBalance(txCtx, userID, promoCode.BonusAmount)
+	}); err != nil {
 		return fmt.Errorf("update user balance: %w", err)
 	}
 

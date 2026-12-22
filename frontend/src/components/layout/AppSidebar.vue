@@ -891,6 +891,7 @@ const adminNavItems = computed((): NavItem[] => {
       ],
     },
     { path: '/admin/redeem', label: t('nav.redeemCodes'), icon: TicketIcon, hideInSimpleMode: true },
+    { path: '/admin/operating-ledger', label: t('nav.ledger'), icon: TicketIcon, hideInSimpleMode: true },
     { path: '/admin/promo-codes', label: t('nav.promoCodes'), icon: GiftIcon, hideInSimpleMode: true },
     { path: '/admin/incentives', label: t('incentives.settings'), icon: TrophyIcon, hideInSimpleMode: true },
     {path:'/admin/reward-cards',label:t('rewards.admin'),icon:TicketIcon,hideInSimpleMode:true},

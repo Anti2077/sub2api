@@ -369,6 +369,7 @@ export default {
     plugins: 'Plugins',
     proxies: 'Proxies',
     redeemCodes: 'Redeem Codes',
+    ledger: 'Operating ledger',
     ops: 'Ops',
     promoCodes: 'Promo Codes',
     dailyLotterySettings: 'Draw Settings',

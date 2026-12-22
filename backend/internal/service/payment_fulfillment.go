@@ -18,6 +18,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/ent/paymentorder"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/ledgercapture"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/servertiming"
 )
 
@@ -432,7 +433,7 @@ func (s *PaymentService) doBalance(ctx context.Context, o *dbent.PaymentOrder, l
 	case redeemActionRedeem:
 		// Code exists but unused — skip creation, proceed to redeem
 	}
-	if _, err := s.redeemService.redeemForPaymentFulfillment(ctx, o.UserID, o.RechargeCode); err != nil {
+	if _, err := s.redeemService.redeemForPaymentFulfillment(ledgercapture.WithPaymentOrder(ctx, o.ID), o.UserID, o.RechargeCode); err != nil {
 		return fmt.Errorf("redeem balance: %w", err)
 	}
 	if err := s.applyAffiliateRebateForOrder(ctx, o); err != nil {
@@ -618,28 +619,50 @@ func (s *PaymentService) ensurePaymentSubscriptionAssigned(ctx context.Context, 
 	if !alreadyAssigned {
 		orderNote := paymentSubscriptionOrderNote(o.ID)
 		existing, lookupErr := s.subscriptionSvc.userSubRepo.GetByUserIDAndGroupID(txCtx, o.UserID, groupID)
+		if lookupErr == nil && existing != nil {
+			// Keep the before image and the renewal in the same row-locked transaction.
+			// Another paid order may already have extended the initially read row.
+			existing, lookupErr = s.subscriptionSvc.userSubRepo.GetByIDForUpdate(txCtx, existing.ID)
+			if lookupErr != nil {
+				return fmt.Errorf("lock subscription for grant evidence: %w", lookupErr)
+			}
+		}
+		var granted *UserSubscription
+		var renewed bool
 		switch {
 		case lookupErr == nil && existing != nil && hasPaymentSubscriptionOrderNote(existing.Notes, orderNote):
 			recoveredFromNote = true
 		case lookupErr != nil && !errors.Is(lookupErr, ErrSubscriptionNotFound):
 			return fmt.Errorf("check existing subscription assignment: %w", lookupErr)
 		default:
-			if _, _, err := s.subscriptionSvc.assignOrExtendSubscription(txCtx, &AssignSubscriptionInput{
+			var assignErr error
+			granted, renewed, assignErr = s.subscriptionSvc.assignOrExtendSubscription(txCtx, &AssignSubscriptionInput{
 				UserID:       o.UserID,
 				GroupID:      groupID,
 				ValidityDays: days,
 				AssignedBy:   0,
 				Notes:        orderNote,
-			}, true); err != nil {
-				return fmt.Errorf("assign subscription: %w", err)
+			}, true)
+			if assignErr != nil {
+				return fmt.Errorf("assign subscription: %w", assignErr)
 			}
 		}
 
-		detail, _ := json.Marshal(map[string]any{
+		grantTerm := snapshotPaymentSubscriptionGrantTerm(existing, granted, recoveredFromNote)
+		if existing == nil && renewed {
+			// Another order created the row between our lookup and assignment.
+			// Without its locked before image, do not attribute the whole term here.
+			grantTerm = paymentSubscriptionGrantTerm{Version: 1, Status: "unknown_concurrent_renewal"}
+		}
+		detail, marshalErr := json.Marshal(map[string]any{
 			"groupID":           groupID,
 			"validityDays":      days,
 			"recoveredFromNote": recoveredFromNote,
+			"grantTerm":         grantTerm,
 		})
+		if marshalErr != nil {
+			return fmt.Errorf("encode subscription grant evidence: %w", marshalErr)
+		}
 		if _, err := txClient.PaymentAuditLog.Create().
 			SetOrderID(strconv.FormatInt(o.ID, 10)).
 			SetAction("SUBSCRIPTION_ASSIGNED").
