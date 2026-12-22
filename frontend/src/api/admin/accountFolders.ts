@@ -1,6 +1,7 @@
 import { apiClient } from '../client'
 
 export interface AccountFolderRules {
+  inherit_parent?: boolean
   platforms?: string[]
   tags?: string[]
   exclude_tags?: string[]
@@ -29,8 +30,8 @@ export interface AccountFolderOverview {
   unfiled: number
 }
 export const accountFoldersAPI = {
-  async preview(rules: AccountFolderRules) {
-    return (await apiClient.post<AccountFolderPreview>('/admin/accounts/folders/preview', { rules })).data
+  async preview(rules: AccountFolderRules, context: { id?: number; parent_id: number | null }) {
+    return (await apiClient.post<AccountFolderPreview>('/admin/accounts/folders/preview', { ...context, rules })).data
   },
   async overview() {
     return (await apiClient.get<AccountFolderOverview>('/admin/accounts/folders')).data

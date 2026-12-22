@@ -268,7 +268,7 @@ func TestScopedAdminAccountListKeepsSmartFolderAndPermissionScope(t *testing.T) 
 						where = where[:i]
 					}
 				}
-				for _, clause := range []string{"account_matches_smart_folder", "account_folders", "account_groups", `"type"`} {
+				for _, clause := range []string{"account_matches_smart_folder_chain", "account_folder_scope_rules", "account_groups", `"type"`} {
 					if !strings.Contains(where, clause) {
 						return fmt.Errorf("missing folder or permission predicate %s: %s", clause, where)
 					}

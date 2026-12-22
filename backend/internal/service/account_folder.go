@@ -46,6 +46,9 @@ func (s *AccountFolderService) Save(ctx context.Context, id int64, name string, 
 	if err := rules.Validate(); err != nil {
 		return nil, err
 	}
+	if rules.InheritParent && parent == nil {
+		return nil, infraerrors.BadRequest("ACCOUNT_FOLDER_INHERIT_PARENT", "Inherited folders require a parent")
+	}
 	return s.repo.Save(ctx, id, name, parent, rules)
 }
 func (s *AccountFolderService) Delete(ctx context.Context, id int64) error {
@@ -82,6 +85,8 @@ func (s *AccountFolderService) UpdateTags(ctx context.Context, ids []int64, tags
 // Different fields are combined with AND; values within a field use OR.
 // TagMatch is the explicit exception: all or any of the selected labels.
 type AccountFolderRules struct {
+	// Missing/false preserves the independent matching of existing folders.
+	InheritParent bool     `json:"inherit_parent,omitempty"`
 	Platforms     []string `json:"platforms,omitempty"`
 	Tags          []string `json:"tags,omitempty"`
 	ExcludeTags   []string `json:"exclude_tags,omitempty"`
@@ -170,9 +175,7 @@ func (r *AccountFolderRules) Validate() error {
 	if r.TagState == "untagged" && len(tags) > 0 {
 		return invalid()
 	}
-	if len(r.Platforms)+len(r.Tags)+len(r.ExcludeTags)+len(r.RuntimeStates)+len(r.Types)+len(r.Statuses) == 0 && r.Name == "" && r.TagState == "" && r.Schedulable == nil && r.Expiry == "" {
-		return invalid()
-	}
+
 	return nil
 }
 
@@ -180,7 +183,7 @@ type accountFolderFilterKey struct{}
 
 // WithAccountFolderFilter carries an admin-only organizational scope through all
 // list paths, including pagination, scheduler-score pools and filtered bulk edits.
-// -1 means unmatched; a positive ID matches that folder OR its direct children.
+// -1 means unmatched; a positive ID matches the recursive subtree, deduplicated.
 func WithAccountFolderFilter(ctx context.Context, value string) (context.Context, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -212,18 +215,33 @@ type AccountFolderPreview struct {
 	Samples []AccountFolderPreviewSample `json:"samples"`
 }
 
-func (s *AccountFolderService) Preview(ctx context.Context, rules *AccountFolderRules) (*AccountFolderPreview, error) {
+type AccountFolderPreviewOptions struct {
+	ID       int64  `json:"id"`
+	ParentID *int64 `json:"parent_id"`
+}
+
+func (s *AccountFolderService) Preview(ctx context.Context, rules *AccountFolderRules, options ...AccountFolderPreviewOptions) (*AccountFolderPreview, error) {
 	if adminaccess.RestrictedFromContext(ctx) != nil {
 		return nil, infraerrors.Forbidden("FOLDER_PREVIEW_FORBIDDEN", "Folder preview requires full administrative access")
 	}
 	if err := rules.Validate(); err != nil {
 		return nil, err
 	}
+	var opt AccountFolderPreviewOptions
+	if len(options) > 0 {
+		opt = options[0]
+	}
+	if opt.ID < 0 || (opt.ParentID != nil && (*opt.ParentID <= 0 || *opt.ParentID == opt.ID)) {
+		return nil, infraerrors.BadRequest("INVALID_ACCOUNT_FOLDER", "Invalid folder parent or ID")
+	}
+	if rules.InheritParent && opt.ParentID == nil {
+		return nil, infraerrors.BadRequest("ACCOUNT_FOLDER_INHERIT_PARENT", "Inherited folders require a parent")
+	}
 	repo, ok := s.repo.(interface {
-		Preview(context.Context, *AccountFolderRules) (*AccountFolderPreview, error)
+		Preview(context.Context, *AccountFolderRules, ...AccountFolderPreviewOptions) (*AccountFolderPreview, error)
 	})
 	if !ok {
 		return nil, infraerrors.BadRequest("FOLDER_PREVIEW_UNAVAILABLE", "Folder preview unavailable")
 	}
-	return repo.Preview(ctx, rules)
+	return repo.Preview(ctx, rules, opt)
 }

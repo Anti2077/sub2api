@@ -1034,22 +1034,22 @@ func (r *accountRepository) accountListFilteredQuery(ctx context.Context, platfo
 	q := r.client.Account.Query()
 	if folderID, scoped := service.AccountFolderFilterFromContext(ctx); scoped {
 		q = q.Where(dbpredicate.Account(func(s *entsql.Selector) {
-			folders := entsql.Table("account_folders").As("smart_folder")
+			folders := entsql.Table("account_folder_scope_rules").As("smart_folder")
 			match := entsql.P(func(b *entsql.Builder) {
-				b.WriteString("account_matches_smart_folder(")
+				b.WriteString("account_matches_smart_folder_chain(")
 				for i, field := range []string{"platform", "type", "status", "name", "extra", "schedulable", "expires_at", "auto_pause_on_expired", "rate_limit_reset_at", "overload_until", "temp_unschedulable_until"} {
 					if i > 0 {
 						b.WriteString(",")
 					}
 					b.Ident(s.C(field))
 				}
-				b.WriteString(",").Ident(folders.C("rules")).WriteString(")")
+				b.WriteString(",").Ident(folders.C("rule_chain")).WriteString(")")
 			})
 			scope := entsql.Select(folders.C("id")).From(folders).Where(match)
 			if folderID == -1 {
 				s.Where(entsql.Not(entsql.Exists(scope)))
 			} else {
-				scope.Where(entsql.Or(entsql.EQ(folders.C("id"), folderID), entsql.EQ(folders.C("parent_id"), folderID)))
+				scope.Where(entsql.EQ(folders.C("root_id"), folderID))
 				s.Where(entsql.Exists(scope))
 			}
 		}))

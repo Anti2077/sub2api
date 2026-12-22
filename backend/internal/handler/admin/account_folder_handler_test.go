@@ -14,15 +14,23 @@ import (
 
 type smartFolderHandlerRepo struct {
 	service.AccountFolderRepository
-	rules     *service.AccountFolderRules
-	ids       []int64
-	tags      []string
-	operation string
+	rules          *service.AccountFolderRules
+	ids            []int64
+	tags           []string
+	operation      string
+	previewOptions service.AccountFolderPreviewOptions
 }
 
 func (r *smartFolderHandlerRepo) Save(_ context.Context, id int64, name string, parent *int64, rules *service.AccountFolderRules) (*service.AccountFolder, error) {
 	r.rules = rules
 	return &service.AccountFolder{ID: 1, Name: name, ParentID: parent, Rules: rules}, nil
+}
+func (r *smartFolderHandlerRepo) Preview(_ context.Context, rules *service.AccountFolderRules, options ...service.AccountFolderPreviewOptions) (*service.AccountFolderPreview, error) {
+	r.rules = rules
+	if len(options) > 0 {
+		r.previewOptions = options[0]
+	}
+	return &service.AccountFolderPreview{Samples: []service.AccountFolderPreviewSample{}}, nil
 }
 func (r *smartFolderHandlerRepo) Tags(context.Context) ([]service.AccountTag, error) {
 	return []service.AccountTag{{Name: "team A", AccountCount: 2}}, nil
@@ -37,6 +45,7 @@ func TestAccountSmartFolderHandlers(t *testing.T) {
 	h := &AccountHandler{accountFolders: service.NewAccountFolderService(repo)}
 	router := gin.New()
 	router.POST("/folders", h.SaveFolder)
+	router.POST("/preview", h.PreviewFolder)
 	router.GET("/tags", h.AccountTags)
 	router.POST("/tags", h.UpdateAccountTags)
 	router.POST("/folders/move", h.MoveToFolder)
@@ -47,13 +56,23 @@ func TestAccountSmartFolderHandlers(t *testing.T) {
 		router.ServeHTTP(w, req)
 		return w
 	}
-	for _, body := range []string{`{"name":"Empty"}`, `{"name":"Empty","rules":{}}`, `{"name":"Bad","rules":{"tags":"label"}}`, `{"name":"Bad","rules":{"tags":["x"],"tag_state":"untagged"}}`} {
+	for _, body := range []string{`{"name":"Root","rules":{"inherit_parent":true}}`, `{"name":"Empty"}`, `{"name":"Bad","rules":{"tags":"label"}}`, `{"name":"Bad","rules":{"tags":["x"],"tag_state":"untagged"}}`} {
 		require.Equal(t, http.StatusBadRequest, request(http.MethodPost, "/folders", body).Code)
 	}
+	require.Equal(t, http.StatusOK, request(http.MethodPost, "/folders", `{"name":"Container","rules":{}}`).Code)
 	w := request(http.MethodPost, "/folders", `{"name":"Disabled OpenAI","rules":{"platforms":["openai"],"schedulable":false}}`)
 	require.Equal(t, http.StatusOK, w.Code)
 	require.NotNil(t, repo.rules.Schedulable)
 	require.False(t, *repo.rules.Schedulable)
+	w = request(http.MethodPost, "/preview", `{"id":4,"parent_id":2,"rules":{"inherit_parent":true,"tags":[" GPT "]}}`)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.EqualValues(t, 4, repo.previewOptions.ID)
+	require.EqualValues(t, 2, *repo.previewOptions.ParentID)
+	require.True(t, repo.rules.InheritParent)
+	require.Equal(t, []string{"GPT"}, repo.rules.Tags)
+	for _, body := range []string{`{"rules":{"inherit_parent":true}}`, `{"id":4,"parent_id":4,"rules":{}}`, `{"id":-1,"rules":{}}`, `{"parent_id":0,"rules":{}}`} {
+		require.Equal(t, http.StatusBadRequest, request(http.MethodPost, "/preview", body).Code)
+	}
 	w = request(http.MethodPost, "/tags", `{"account_ids":[10,10,20],"tags":[" team A ","team A"],"operation":"remove"}`)
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Equal(t, []int64{10, 20}, repo.ids)
