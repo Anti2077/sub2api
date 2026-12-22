@@ -58,11 +58,6 @@ const fs = require('node:fs');
     body: JSON.stringify({email: 'admin@example.test', password: 'LocalSmokePassword123'}),
   }).then(r => r.json());
   assert.ok(login.data.access_token);
-  const compliance = await fetch('http://127.0.0.1:8080/api/v1/admin/compliance/accept', {
-    method: 'POST', headers: {'Content-Type': 'application/json', Authorization: `Bearer ${login.data.access_token}`},
-    body: JSON.stringify({language: 'en', phrase: 'I have read, understood, and agree to the Sub2API Deployment and Operation Compliance Commitment'}),
-  });
-  if (compliance.status !== 200) throw new Error(`compliance acknowledgement returned ${compliance.status}: ${await compliance.text()}`);
   // Exercise real authenticated HTTP guards in an egress-isolated smoke
   // network. A release/source build must fail these assertions; never contact
   // GitHub/update services and never accept a missing-backup error as a guard.

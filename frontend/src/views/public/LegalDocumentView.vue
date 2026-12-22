@@ -136,7 +136,7 @@ const currentDocument = computed<LoginAgreementDocument | null>(() => {
   if (isAdminComplianceDocument.value) {
     return {
       id: 'admin-compliance',
-      title: t('adminCompliance.title'),
+      title: t('legal.adminCompliance'),
       content_md: getLocale() === 'zh' ? zhAdminCompliance : enAdminCompliance
     }
   }

@@ -14,8 +14,6 @@ def api(method,path,data=None,token=None):
  return v['data']
 def admin(method,path,data=None):return api(method,path,data,state['admin_token'])
 login=api('POST','/auth/login',{'email':'admin@rewards.test','password':'RewardsLocalDemo123'});state['admin_token']=login['access_token'];save()
-compliance=admin('GET','/admin/compliance')
-if not compliance.get('acknowledged'):admin('POST','/admin/compliance/accept',{'phrase':compliance['ack_phrase_en'],'language':'en'})
 if 'group' not in state:
  state['group']=admin('POST','/admin/groups',{'name':'本机模拟 GPT 农场','platform':'openai','rate_multiplier':0.35,'subscription_type':'standard','model_pricing':[{'platform':'openai','models':['gpt-4o-mini','gpt-6-luna'],'billing_mode':'token','input_price':2,'output_price':10,'cache_read_price':1,'cache_write_price':3}]});save()
 gid=state['group']['id']

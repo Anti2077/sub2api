@@ -10,7 +10,6 @@ vi.mock('@/stores/app', () => ({
   useAppStore: () => ({ siteName: 'Sub2API', backendModeEnabled: false, cachedPublicSettings: null })
 }))
 vi.mock('@/stores/adminSettings', () => ({ useAdminSettingsStore: () => ({ customMenuItems: [] }) }))
-vi.mock('@/stores/adminCompliance', () => ({ useAdminComplianceStore: () => ({}) }))
 vi.mock('@/composables/useNavigationLoading', () => ({
   useNavigationLoadingState: () => ({ startNavigation: vi.fn(), endNavigation: vi.fn() })
 }))
