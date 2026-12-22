@@ -68,7 +68,15 @@ async function supervise({
         exitCode = 124;
         console.error(`[container] ${record.name} stop timeout; killing process group ${record.child.pid}`);
         try { process.kill(-record.child.pid, 'SIGKILL'); }
-        catch (error) { if (error.code !== 'ESRCH') throw error; }
+        catch (error) {
+          if (error.code !== 'ESRCH') {
+            console.error(`[container] ${record.name} SIGKILL failed (${error.code || error.message}); container runtime cleanup required`);
+            // Do not retain the ChildProcess handle indefinitely after a failed
+            // syscall. Exit nonzero so PID 1/runtime can finish containment.
+            record.child.unref();
+            return;
+          }
+        }
         // Bound forced cleanup too. Uninterruptible processes cannot be reaped
         // by this wrapper; report failure and let the container runtime finish.
         const forceDeadline = Date.now() + 1000;

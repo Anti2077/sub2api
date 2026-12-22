@@ -45,6 +45,7 @@ type helperModeConfig struct {
 	CrashBeforeReady  bool   `json:"crash_before_ready"`
 	HangBeforeReady   bool   `json:"hang_before_ready"`
 	HangOnShutdown    bool   `json:"hang_on_shutdown"`
+	ShutdownExitCode  int    `json:"shutdown_exit_code"`
 	ReadyTimeoutMs    int    `json:"ready_timeout_ms"`
 	HardStopTimeoutMs int    `json:"hard_stop_timeout_ms"`
 	ShutdownDrainMs   int    `json:"shutdown_drain_ms"`
@@ -270,7 +271,11 @@ func runHelperProcess() {
 			os.Exit(1)
 		}
 	case sig := <-waitHelperSignal(rt):
+		if mode.ShutdownExitCode != 0 {
+			os.Exit(mode.ShutdownExitCode)
+		}
 		if mode.HangOnShutdown {
+			_, _ = fmt.Fprintf(os.Stderr, "helper-shutdown-blocked:%d\n", os.Getpid())
 			for {
 				time.Sleep(time.Hour)
 			}
@@ -1157,4 +1162,79 @@ func TestGracefulSupervisor_HardStopFailsAndReapsWorker(t *testing.T) {
 		t.Fatal("hard stop did not exit within its bounded reap window")
 	}
 	require.ErrorIs(t, syscall.Kill(worker.PID, 0), syscall.ESRCH, "worker must be reaped before master exits")
+}
+
+func TestGracefulSupervisor_StopPreservesWorkerFailureAndReapsAll(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		multiple bool
+		exitCode int
+	}{
+		{name: "active killed", exitCode: 0},
+		{name: "active and retiring killed", multiple: true},
+		{name: "active exits seven", exitCode: 7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			binPath := filepath.Join(dir, "sub2api")
+			cfgPath := filepath.Join(dir, "mode.json")
+			addr := freeTCPAddr(t)
+			copyTestBinary(t, binPath)
+			mode := helperModeConfig{Version: "first", Address: addr, HardStopTimeoutMs: 3000,
+				HangOnShutdown: tc.exitCode == 0, ShutdownExitCode: tc.exitCode}
+			writeHelperConfig(t, cfgPath, mode)
+			supCmd, waitDone, logs := startHelperSupervisorFull(t, binPath, cfgPath)
+			getWorker := func(version string) *versionPayload {
+				var worker *versionPayload
+				require.Eventually(t, func() bool {
+					p, err := fetchVersion(addr)
+					if err != nil || p.Version != version {
+						return false
+					}
+					worker = p
+					return true
+				}, 5*time.Second, 25*time.Millisecond)
+				waitSupervisorWorkerReady(t, logs, worker.PID)
+				return worker
+			}
+			first := getWorker("first")
+			workers := []int{first.PID}
+			if tc.multiple {
+				mode.Version = "second"
+				writeHelperConfig(t, cfgPath, mode)
+				require.NoError(t, supCmd.Process.Signal(syscall.SIGUSR2))
+				workers = append(workers, getWorker("second").PID)
+			}
+			require.NoError(t, supCmd.Process.Signal(syscall.SIGTERM))
+			if tc.exitCode == 0 {
+				for i, pid := range workers {
+					require.Eventually(t, func() bool {
+						logs.mu.Lock()
+						defer logs.mu.Unlock()
+						return strings.Contains(logs.buf.String(), fmt.Sprintf("helper-shutdown-blocked:%d", pid))
+					}, time.Second, 10*time.Millisecond)
+					require.NoError(t, syscall.Kill(pid, syscall.SIGKILL))
+					if i+1 < len(workers) {
+						require.NoError(t, syscall.Kill(supCmd.Process.Pid, 0), "master must wait for the other worker")
+					}
+				}
+			}
+			select {
+			case err := <-waitDone:
+				var exitErr *exec.ExitError
+				require.ErrorAs(t, err, &exitErr)
+				if tc.exitCode != 0 {
+					require.Equal(t, tc.exitCode, exitErr.ExitCode())
+				} else {
+					require.NotEqual(t, 0, exitErr.ExitCode())
+					require.NotEqual(t, 124, exitErr.ExitCode(), "failure must be observed before the hard-stop deadline")
+				}
+			case <-time.After(4 * time.Second):
+				t.Fatal("master did not finish collecting worker exits")
+			}
+			for _, pid := range workers {
+				require.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH)
+			}
+		})
+	}
 }

@@ -45,12 +45,13 @@ async function port() {
  const s=net.createServer();s.listen(0,'127.0.0.1');await once(s,'listening');
  const p=s.address().port;await new Promise(resolve=>s.close(resolve));return p;
 }
-async function launch(t, overrides={}) {
+async function launch(t, overrides={}, prelude='') {
  const options={worker:[process.execPath,'-e',worker],backend:[process.execPath,'-e',backend],
    env:{...process.env,JWT_SECRET:'fixture-secret',MODEL_IDENTITY_ENGINE_URL:'',MODEL_IDENTITY_CALLBACK_URL:''},
    workerPort:await port(),expectedEngineCommit:commit,startupTimeout:3000,backendStopTimeout:2000,identityStopTimeout:500,...overrides};
- const child=spawn(process.execPath,['-e',`require(${JSON.stringify(supervisor)}).supervise(${JSON.stringify(options)}).then(code=>process.exitCode=code).catch(e=>{console.error(e);process.exitCode=1;})`]);
+ const child=spawn(process.execPath,['-e',`${prelude}require(${JSON.stringify(supervisor)}).supervise(${JSON.stringify(options)}).then(code=>process.exitCode=code).catch(e=>{console.error(e);process.exitCode=1;})`]);
  let output='';child.stdout.on('data',b=>output+=b);child.stderr.on('data',b=>output+=b);
+ const exited=once(child,'exit');
  const closed=once(child,'close');let done=false;closed.then(()=>{done=true;});
  t.after(async()=>{
    if(!done)child.kill('SIGTERM');
@@ -65,7 +66,7 @@ async function launch(t, overrides={}) {
    while(!output.includes(text)&&!done&&Date.now()<deadline)await delay(10);
    assert.ok(output.includes(text),`missing ${text}: ${output}`);
  }
- return {child,closed,waitFor,output:()=>output};
+ return {child,closed,exited,waitFor,output:()=>output};
 }
 function request(url) {
  return new Promise((resolve,reject)=>http.get(url,{agent:false},res=>{
@@ -160,3 +161,34 @@ for(const name of ['backend','worker']) {
    if(name==='backend')assert.match(run.output(),/worker-exit/);
  });
 }
+
+
+test('backend hard-stop code124 is preserved and identity still stops', {timeout:15000}, async t=>{
+ const run=await launch(t,{backend:[process.execPath,'-e',"process.on('SIGTERM',()=>{console.log('backend-hard-stop');process.exit(124);});console.log('backend-ready');setInterval(()=>{},1000);"]});
+ await run.waitFor('backend-ready');run.child.kill('SIGTERM');
+ assert.deepEqual(await run.closed,[124,null]);assert.match(run.output(),/worker-exit/);
+ assert.doesNotMatch(run.output(),/stop timeout/);
+});
+
+test('SIGKILL syscall failure is logged and bounded, leaving runtime cleanup explicit', {timeout:15000}, async t=>{
+ // Inject only the group-kill syscall error. The real child ignores TERM.
+ const prelude="const originalKill=process.kill;process.kill=function(pid,signal){if(pid<0&&signal==='SIGKILL'){const e=new Error('injected group kill denial');e.code='EPERM';throw e;}return originalKill.call(process,pid,signal);};";
+ const run=await launch(t,{backend:[process.execPath,'-e',"process.on('SIGTERM',()=>{});console.log('backend-ready '+process.pid);setInterval(()=>{},1000);"],backendStopTimeout:100},prelude);
+ let pid;
+ try {
+  await run.waitFor('backend-ready');pid=Number(run.output().match(/backend-ready (\d+)/)[1]);
+  run.child.kill('SIGTERM');
+  // A surviving descendant inherits stdout: close waits for its pipe EOF.
+  // Observe the wrapper PID's exit, then simulate runtime containment below.
+  const result=await Promise.race([run.exited,delay(2500).then(()=> 'wrapper-still-running')]);
+  t.diagnostic('injected EPERM result='+JSON.stringify(result));
+  assert.deepEqual(result,[124,null]);assert.match(run.output(),/SIGKILL failed.*EPERM/);
+  assert.match(run.output(),/worker-exit/);
+  assert.ok(running(pid),'fault injection leaves actual child for container runtime cleanup');
+ } finally {
+  // This host test is not PID1/cgroup: explicitly perform the runtime's role.
+  if(pid){try{process.kill(-pid,'SIGKILL');}catch(e){if(e.code!=='ESRCH')throw e;}}
+  if(run.child.exitCode===null&&!run.child.signalCode)run.child.kill('SIGKILL');
+  if(pid){const deadline=Date.now()+1000;while(running(pid)&&Date.now()<deadline)await delay(10);assert.ok(!running(pid),'simulated runtime must leave no running fixture');t.diagnostic('simulated runtime cleanup: no running backend '+pid);}
+ }
+});

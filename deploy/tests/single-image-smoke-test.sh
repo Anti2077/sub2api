@@ -21,7 +21,8 @@ done
 docker run -d --name "$prefix-app" --network "$prefix" \
     --tmpfs /app/data:uid=1000,gid=1000 \
     --stop-timeout 60 \
-    -e AUTO_SETUP=true -e DATABASE_HOST=postgres -e DATABASE_SSLMODE=disable \
+    -e AUTO_SETUP=true -e IDEMPOTENCY_OBSERVE_ONLY=false \
+    -e DATABASE_HOST=postgres -e DATABASE_SSLMODE=disable \
     -e DATABASE_USER=sub2api -e DATABASE_PASSWORD=local-smoke-password \
     -e DATABASE_DBNAME=sub2api -e REDIS_HOST=redis \
     -e ADMIN_EMAIL=admin@example.test -e ADMIN_PASSWORD=LocalSmokePassword123 \
@@ -72,12 +73,14 @@ const fs = require('node:fs');
   for (const [operation, body] of [['update', {}], ['rollback', {}], ['rollback', {version: '0.0.0-smoke-denied'}]]) {
     const guarded = await fetch(`http://127.0.0.1:8080/api/v1/admin/system/${operation}`, {
       method: 'POST', signal: AbortSignal.timeout(5000),
-      headers: {'Content-Type': 'application/json', Authorization: `Bearer ${login.data.access_token}`},
+      // Distinct keys exercise each guard rather than cached errors/backoff.
+      // Each response also proves the previous operation released the global lock.
+      headers: {'Content-Type': 'application/json', Authorization: `Bearer ${login.data.access_token}`, 'Idempotency-Key': crypto.randomUUID()},
       body: JSON.stringify(body),
     });
     const result = await guarded.json();
     assert.equal(guarded.status, 409, `${operation}: ${JSON.stringify(result)}`);
-    assert.match(JSON.stringify(result), /CONTAINER_UPDATE_REQUIRES_OPERATOR/, `${operation} must reach the container guard`);
+    assert.equal(result.reason, 'CONTAINER_UPDATE_REQUIRES_OPERATOR', `${operation} must reach the container guard`);
     assert.equal(binaryHash(), beforeBinary, 'HTTP operation must not replace the image binary');
     assert.deepEqual(fs.readdirSync('/app').sort(), beforeFiles, 'HTTP operation must not create binary/update artifacts');
   }

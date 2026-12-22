@@ -182,6 +182,7 @@ func RunSupervisor(cfg SupervisorConfig) int {
 
 		initialBootDone       = false
 		shuttingDown          = false
+		shutdownExitCode      = 0
 		forceShutdownSent     = false
 		pendingReload         = false
 		lastReloadTriggeredAt time.Time
@@ -449,7 +450,7 @@ func RunSupervisor(cfg SupervisorConfig) int {
 
 	for {
 		if shuttingDown && allWorkersExited() {
-			return 0
+			return shutdownExitCode
 		}
 
 		select {
@@ -462,7 +463,7 @@ func RunSupervisor(cfg SupervisorConfig) int {
 			case syscall.SIGINT, syscall.SIGTERM:
 				initiateFullStop()
 				if allWorkersExited() {
-					return 0
+					return shutdownExitCode
 				}
 			}
 
@@ -565,6 +566,14 @@ func RunSupervisor(cfg SupervisorConfig) int {
 			}
 
 		case ex := <-exitCh:
+			// A serving/retiring worker may crash while full-stop is draining it.
+			// Preserve that failure, but keep collecting the other workers before
+			// returning so the outer container can detect lost work without leaks.
+			_, wasDraining := draining[ex.pid]
+			wasActive := active != nil && active.pid == ex.pid
+			if shuttingDown && (wasActive || wasDraining) && ex.err != nil && shutdownExitCode == 0 {
+				shutdownExitCode = exitCodeFromError(ex.err)
+			}
 			if w, ok := draining[ex.pid]; ok {
 				w.closeCtrl()
 				delete(draining, ex.pid)
