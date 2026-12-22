@@ -1,6 +1,8 @@
 .PHONY: build build-backend build-frontend test test-backend test-frontend test-frontend-critical
 
 FRONTEND_CRITICAL_VITEST := \
+	src/components/layout/__tests__/AppSidebar.channels.spec.ts \
+	src/utils/__tests__/htmlParser.security.spec.ts \
 	src/components/admin/dashboard/__tests__/TodaySpendCard.spec.ts \
 	src/views/admin/__tests__/DashboardView.spec.ts \
 	src/views/admin/ops/utils/__tests__/routingMonitor.spec.ts \

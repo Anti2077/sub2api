@@ -5,6 +5,8 @@ import AppSidebar from '../AppSidebar.vue'
 
 const auth = reactive({ isAdmin: true, isSimpleMode: true })
 const app = reactive({
+  siteName: 'Anti2077 API',
+  siteLogo: '/logo.svg',
   sidebarScrollTop: 0,
   publicSettingsLoaded: true,
   cachedPublicSettings: {
@@ -33,7 +35,7 @@ vi.mock('@/components/common/VersionBadge.vue', () => ({ default: { template: '<
 enableAutoUnmount(afterEach)
 
 function renderLinks() {
-  const wrapper = mount(AppSidebar, { global: { stubs: { RouterLink: RouterLinkStub } } })
+  const wrapper = mount(AppSidebar, { props: { mobile: false }, global: { stubs: { RouterLink: RouterLinkStub } } })
   return () => wrapper.findAllComponents(RouterLinkStub).map((link) => link.props('to'))
 }
 
