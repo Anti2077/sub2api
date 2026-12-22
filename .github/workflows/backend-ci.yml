@@ -43,12 +43,23 @@ jobs:
       - name: Verify Go version
         run: |
           go version | grep -q 'go1.27.5'
+      - name: Verify dependency injection code
+        working-directory: backend
+        run: |
+          go install github.com/google/wire/cmd/wire@v0.7.0
+          "$(go env GOPATH)/bin/wire" ./cmd/server
+          git diff --exit-code -- cmd/server/wire_gen.go
       - name: Unit tests
         working-directory: backend
         run: make test-unit
       - name: Integration tests
         working-directory: backend
         run: make test-integration
+      - name: Build backend
+        working-directory: backend
+        env:
+          CGO_ENABLED: '0'
+        run: go build -trimpath -o "$RUNNER_TEMP/sub2api" ./cmd/server
 
   frontend:
     runs-on: ubuntu-latest
@@ -76,6 +87,13 @@ jobs:
         run: node --test --test-concurrency=1 deploy/tests/container-supervisor.test.cjs deploy/tests/identity-engine-version.test.cjs
       - name: Frontend typecheck and critical vitest
         run: make test-frontend
+      - name: Frontend production build and contrast
+        working-directory: frontend
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          pnpm run build
+          pnpm run contrast:check
 
   golangci-lint:
     runs-on: ubuntu-latest
