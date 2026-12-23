@@ -2176,8 +2176,9 @@ func (s *BillingService) computeTokenBreakdown(
 		if pricing.CacheCreationPricePerTokenPriority > 0 {
 			cacheCreationPrice = pricing.CacheCreationPricePerTokenPriority
 		}
-		if pricing.CacheCreation12hPricePerToken != nil {
-			// Free short writes and free ordinary input have no usable catalog ratio.
+		if pricing.CacheCreation12hPricePerToken != nil || pricing.SupportsCacheBreakdown {
+			// Scale independent TTL buckets by the effective write-price ratio;
+			// selecting an explicit Priority price must not leave TTL writes standard.
 			ratio := configuredServiceTierMultiplier(serviceTier, pricing)
 			if pricing.CacheCreationPricePerToken > 0 {
 				ratio = cacheCreationPrice / pricing.CacheCreationPricePerToken
@@ -2185,8 +2186,12 @@ func (s *BillingService) computeTokenBreakdown(
 				ratio = inputPrice / pricing.InputPricePerToken
 			}
 			cloned := *pricing
-			price := *pricing.CacheCreation12hPricePerToken * ratio
-			cloned.CacheCreation12hPricePerToken = &price
+			cloned.CacheCreation5mPrice *= ratio
+			cloned.CacheCreation1hPrice *= ratio
+			if pricing.CacheCreation12hPricePerToken != nil {
+				price := *pricing.CacheCreation12hPricePerToken * ratio
+				cloned.CacheCreation12hPricePerToken = &price
+			}
 			cacheCreationPricing = &cloned
 		}
 	} else {

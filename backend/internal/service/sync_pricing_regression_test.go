@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/stretchr/testify/require"
 	"testing"
@@ -62,5 +63,42 @@ func TestSyncProviderClaudeThinkingTierPricing(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestSyncOpusPriorityTTLWrites(t *testing.T) {
+	for _, model := range []string{"claude-opus-5-5", "claude-opus-5-6"} {
+		t.Run(model, func(t *testing.T) {
+			card := &LiteLLMModelPricing{InputCostPerToken: 6e-6, InputCostPerTokenPriority: 9e-6, CacheCreationInputTokenCost: 5e-6, CacheCreationInputTokenCostPriority: 7.5e-6, CacheCreationInputTokenCostAbove1hr: 8e-6}
+			svc := NewBillingService(&config.Config{}, &PricingService{pricingData: map[string]*LiteLLMModelPricing{model: card}})
+			for _, tokens := range []UsageTokens{{CacheCreationTokens: 1000, CacheCreation5mTokens: 400, CacheCreation1hTokens: 600}, {CacheCreationTokens: 1000}} {
+				standard := .005
+				if tokens.CacheCreation1hTokens > 0 {
+					standard = .0068
+				}
+				for _, tier := range []string{"fast", "priority"} {
+					cost, err := svc.CalculateCostUnified(CostInput{Ctx: context.Background(), Model: model, Tokens: tokens, RateMultiplier: 1.7, ServiceTier: tier})
+					require.NoError(t, err)
+					require.InDelta(t, standard*1.5, cost.CacheCreationCost, 1e-12)
+					require.InDelta(t, cost.TotalCost*1.7, cost.ActualCost, 1e-12)
+					p, err := svc.GetModelPricingWithChannel(model, &ChannelModelPricing{CacheWritePrice: pricingMultiplier(10e-6), CacheWrite1hPrice: pricingMultiplier(20e-6)})
+					require.NoError(t, err)
+					expected := .015
+					if tokens.CacheCreation1hTokens > 0 {
+						expected = .024
+					}
+					cost = svc.computeTokenBreakdown(p, tokens, 1.7, tier, false)
+					require.InDelta(t, expected, cost.CacheCreationCost, 1e-12)
+					for _, mult := range []float64{0, 3} {
+						p, err = svc.GetModelPricingWithChannel(model, &ChannelModelPricing{CacheWritePrice: pricingMultiplier(10e-6), CacheWrite1hPrice: pricingMultiplier(20e-6), FastMultiplier: pricingMultiplier(mult)})
+						require.NoError(t, err)
+						cost = svc.computeTokenBreakdown(p, tokens, 1.7, tier, false)
+						require.InDelta(t, expected/1.5*mult, cost.CacheCreationCost, 1e-12)
+					}
+				}
+			}
+			require.Equal(t, 5e-6, card.CacheCreationInputTokenCost)
+			require.Equal(t, 8e-6, card.CacheCreationInputTokenCostAbove1hr)
+		})
 	}
 }
