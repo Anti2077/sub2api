@@ -2458,7 +2458,9 @@ func (s *BillingService) applyModelSpecificPricingPolicyEx(model string, pricing
 	needsCacheCreationPolicy := usesCacheWritePremium && !pricing.CacheCreationPriceExplicit && (pricing.CacheCreationPricePerToken <= 0 ||
 		(pricing.InputPricePerTokenPriority > 0 && pricing.CacheCreationPricePerTokenPriority <= 0))
 	fastRatio := openAIModelFastPricingRatio(normalized)
-	needsOpusFastMultiplier := pricing.FastMultiplier == nil && (claude.IsOpus55(model) || claude.Claude56ModelID(model) == "claude-opus-5-6")
+	// Explicit catalog Priority prices take precedence over the model default.
+	// Channel FastMultiplier overrides are applied later and still win explicitly.
+	needsOpusFastMultiplier := pricing.FastMultiplier == nil && !usePriorityServiceTierPricing("priority", pricing) && (claude.IsOpus55(model) || claude.Claude56ModelID(model) == "claude-opus-5-6")
 	if !needsCacheCreationPolicy && fastRatio <= 0 && !needsOpusFastMultiplier {
 		return pricing
 	}

@@ -130,6 +130,7 @@ export default {
       "label": "Read accounts (redacted)",
       "category": "Accounts"
     },
+    "ledger:finance": {"label": "Record subscription CNY settlements, refunds, and financial opening reconciliation", "category": "Finance"},
     "ledger:evidence": {"label": "Append income and procurement cost evidence (shadow ledger)", "category": "Finance"},
     "ledger:runtime": {"label": "Activate, pause or resume ledger processing (separate permission, no balance changes)", "category": "Finance"},
     "ledger:read": {"label": "Read ledger capabilities and reports", "category": "Finance"},

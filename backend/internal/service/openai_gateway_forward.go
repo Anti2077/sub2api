@@ -1180,7 +1180,19 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 				requestView = newOpenAIRequestView(body)
 				reqBody = nil
 			}
+			// Bill and time the attempt using its final model/body after the ceiling.
+			reasoningEffort = extractOpenAIReasoningEffortFromView(requestView, upstreamModel, billingModel, originalModel)
+			reasoningEffort = ApplyThinkingEnabledFallback(reasoningEffort, body, upstreamModel)
+			reasoningEffortValue = ""
+			if reasoningEffort != nil {
+				reasoningEffortValue = *reasoningEffort
+			}
+			if reqStream && account.Platform == PlatformOpenAI {
+				firstOutputTimeout = s.openAIFirstOutputTimeout(reasoningEffortValue)
+			}
 		}
+		// Failed attempts must not contribute model/tier observations to the retry.
+		beginUpstreamResponseModelObservation(c)
 		// Build upstream request
 		upstreamCtx, releaseUpstreamCtx := detachUpstreamContext(ctx)
 		var headerGuard *openAIFirstOutputHeaderGuard

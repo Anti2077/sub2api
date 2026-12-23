@@ -80,6 +80,8 @@ func TestCompactFallbackGPT63PersistentCeiling(t *testing.T) {
 						require.True(t, HasCompactionTriggerInInput(retry))
 						if policy == "downgrade" {
 							require.Equal(t, "high", gjson.GetBytes(retry, checkPath).String())
+							require.NotNil(t, result.ReasoningEffort)
+							require.Equal(t, "high", *result.ReasoningEffort)
 							require.False(t, gjson.GetBytes(retry, "reasoning.experimental.persistent").Exists())
 						} else if form == "experimental" {
 							require.True(t, gjson.GetBytes(retry, "reasoning.experimental.persistent").Exists())

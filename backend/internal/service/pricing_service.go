@@ -1304,7 +1304,11 @@ func (s *PricingService) GetModelPricing(modelName string) *LiteLLMModelPricing 
 	}
 
 	// 4. 基于模型系列匹配（Claude）
-	if pricing := s.matchByModelFamily(lookupCandidates[0]); pricing != nil {
+	familyModel := lookupCandidates[0]
+	if isAntigravityThinkingTierAlias(lastSegment(modelLower)) {
+		familyModel = normalizeModelNameForPricing(lastSegment(modelLower))
+	}
+	if pricing := s.matchByModelFamily(familyModel); pricing != nil {
 		return pricing
 	}
 
@@ -1400,7 +1404,11 @@ func (s *PricingService) buildModelLookupCandidates(modelLower string) []string 
 	// so the normalized base remains the fallback after the exact aliases.
 	candidates := rawCandidates
 	if isAntigravityThinkingTierAlias(lastSegment(modelLower)) {
-		candidates = append(candidates, normalized)
+		// Keep literal/provider-specific tier entries first, then normalize
+		// every spelling, including the provider-free last segment.
+		for _, candidate := range rawCandidates {
+			candidates = append(candidates, normalizeModelNameForPricing(candidate))
+		}
 	} else {
 		// Prefer canonical model names for all other aliases (including models/xxx).
 		candidates = append([]string{normalized}, candidates...)

@@ -130,6 +130,7 @@ export default {
       "label": "查看账户（脱敏）",
       "category": "账户"
     },
+    "ledger:finance": {"label": "登记订阅人民币结算、退款和财务期初核对", "category": "财务"},
     "ledger:evidence": {"label": "追加收入与采购成本凭证（影子核算）", "category": "财务"},
     "ledger:runtime": {"label": "启用、暂停或恢复经营核算处理与一致快照", "category": "财务"},
     "ledger:read": {"label": "读取经营核算能力与月报（不含写入）", "category": "财务"},
