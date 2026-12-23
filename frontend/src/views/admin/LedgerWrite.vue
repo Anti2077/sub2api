@@ -2,11 +2,13 @@
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiClient } from '@/api/client'
+import { unitCents, unresolvedWrite, keyConflict } from '@/api/admin/ownerLedger'
 const props = defineProps<{
+  quick?: boolean
   runtime?: {status:string;version:string}
   cap?: { permissions: string[]; features: Record<string, boolean> }
 }>()
-const emit = defineEmits(['saved'])
+const emit = defineEmits<{ saved: []; lock: [state: boolean] }>()
 const { locale } = useI18n()
 const l = (zh: string, en: string) => (locale.value.startsWith('zh') ? zh : en)
 const base = '/admin/operating-ledger/'
@@ -119,8 +121,11 @@ const available = computed(() =>
         props.cap.permissions.includes('ledger:' + o[1]),
     ),
 )
-const idx = ref(-1),
-  f = ref<Record<string, string>>({}),
+const idx = ref(props.quick ? 3 : -1),
+  f = ref<Record<string, string>>(props.quick ? {
+    category: l('服务器','Server'),
+    incurred_at: new Date(Date.now() + 28800000).toISOString().slice(0,16)
+  } : {}),
   busy = ref(false),
   uncertain = ref(false),
   msg = ref('')
@@ -132,9 +137,11 @@ const preview = ref<{
   expires_at: string
   payload: unknown
 }>()
+const conflictingOperation = ref(false)
 let key = '',
   path = '',
   operation = ''
+watch([busy, uncertain, preview], () => emit('lock', busy.value || uncertain.value || !!preview.value))
 const financeFields: Record<string,string[]> = {
  order_id:['所属订单编号（用于查结算版本）','Order ID for settlement lookup'],
  settlement_id:['所属结算 UUID（用于查退款版本）','Settlement UUID for refund lookup'],
@@ -195,7 +202,11 @@ async function financeVersion(i:number,d:Record<string,string>) {
  throw {status:422}
 }
 async function run() {
-  if (busy.value || !available.value.some((a) => a.i === idx.value)) return
+  if (busy.value || conflictingOperation.value || !available.value.some((a) => a.i === idx.value)) return
+  if (props.quick && (!unitCents(f.value.amount) || !f.value.category?.trim() || !f.value.incurred_at)) {
+    msg.value = l('请填写支出名称、正数金额和时间。','Enter a name, positive amount and date.')
+    return
+  }
   busy.value = true
   msg.value = ''
   const committing = !!preview.value
@@ -214,6 +225,10 @@ async function run() {
             : d[k]
       }
       if (d.amount || d.expected_total) body.currency = 'CNY'
+      if (props.quick) {
+        body.reason = d.category
+        body.paid_at = body.incurred_at
+      }
       operation = i >= 22 ? extra[i-18][0].replace(/_/g,'-') : i === 21 ? 'procurements' : i >= 18 ? 'request-cost-evidence' : i === 17 ? 'runtime' : i === 16 ? 'cost-evidence' : [6,7,15].includes(i) ? 'adjustments' : options[i][0].replace('_', '-')
       path =
         i === 4 || i === 5
@@ -317,9 +332,16 @@ async function run() {
     emit('saved')
   } catch (e) {
     const status = (e as { status?: number }).status
-    if (committing && (!status || status >= 500 || status === 408))
+    if (committing && keyConflict(e)) {
+      conflictingOperation.value = true
+      uncertain.value = false
+      preview.value = undefined
+      msg.value = l('操作编号冲突，请先核对原流水，不要重复提交。','Operation conflict. Verify the original transaction.')
+      return
+    }
+    if (committing && unresolvedWrite(e))
       uncertain.value = true
-    else if (!uncertain.value || status === 409) {
+    else if (!uncertain.value) {
       preview.value = undefined
       uncertain.value = false
     }
@@ -329,8 +351,8 @@ async function run() {
         ? l('无操作权限', 'Permission denied')
         : status === 409
           ? l(
-              '预览过期或记录冲突，请核对版本与流水',
-              'Expired or conflicting entry. Verify versions and records',
+              uncertain.value ? '预览过期或记录冲突，先查原单，勿重复提交。' : '预览过期或记录冲突，请核对版本与流水',
+              'Expired or conflicting entry. Verify the original operation before retrying.',
             )
           : uncertain.value
             ? l('结果待查，请勿离页', 'Unknown outcome. Stay on this page')
@@ -348,6 +370,19 @@ async function run() {
         class="grid gap-3 sm:grid-cols-2 min-w-0"
         :disabled="busy || !!preview"
       >
+        <template v-if="quick">
+          <div class="flex flex-wrap gap-2 sm:col-span-2">
+            <button v-for="category in [l('服务器','Server'), l('域名','Domain'), l('其他','Other')]" :key="category"
+              class="btn btn-secondary aria-pressed:ring-2 aria-pressed:ring-blue-500" type="button"
+              :aria-pressed="f.category === category" @click="f.category = category">{{ category }}</button>
+          </div>
+          <label>{{ l('支出名称','Expense') }}<input v-model.trim="f.category" class="input" required maxlength="32" /></label>
+          <label>{{ l('已付金额（元）','Paid (CNY)') }}<input v-model.trim="f.amount" class="input" required inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" /></label>
+          <label class="sm:col-span-2">{{ l('发生并付款时间 · 北京时间','Incurred and paid · Beijing time') }}
+            <input v-model="f.incurred_at" class="input" required type="datetime-local" />
+          </label>
+        </template>
+        <template v-else>
         <select
           class="input"
           v-model="idx"
@@ -358,7 +393,7 @@ async function run() {
           "
         >
           <option :value="-1" disabled>
-            {{ l('选择登记事项', 'Choose entry') }}
+            {{ l('选择高级操作', 'Advanced action') }}
           </option>
           <option v-for="{ o, i } in available" :key="i" :value="i">
             {{ l(o[2], o[3]) }}
@@ -385,8 +420,14 @@ async function run() {
             "
           />
         </label>
+        </template>
       </fieldset>
       <template v-if="idx >= 0">
+        <p v-if="quick" class="text-sm">
+          {{ l('确认后同时计入费用和现金流出，不用再追加付款。','Includes payment. Do not record it twice.') }}
+          <strong v-if="preview" class="block">{{ f.category }} · ¥{{ f.amount }} · {{ f.incurred_at.replace('T',' ') }}</strong>
+        </p>
+        <template v-else>
         <p v-if="idx>=18 && idx<=20">{{ l('整笔成本与钱包分摊成本不能重复登记。转待核会撤销原成本依据，不会退款。','Do not duplicate wallet allocations. Withdrawal removes the cost assertion without refunding cash.') }}</p>
         <div v-if="idx>=22" class="space-y-1 text-sm">
           <p>{{ l('仅核算登记，不发起银行退款，不改余额或权益。时间为北京时间。','Accounting only. No bank refund, balance or entitlement changes. Beijing time.') }}</p>
@@ -417,23 +458,24 @@ async function run() {
           }} UTC+8
 {{ key }}</pre
         >
+        </template>
         <button
           type="button"
           class="btn"
-          v-if="preview && !uncertain"
+          v-if="preview && !uncertain && !conflictingOperation"
           :disabled="busy"
           @click="preview = undefined"
         >
           {{ l('修改', 'Edit') }}
         </button>
-        <button class="btn btn-primary" :disabled="busy || !available.some(a=>a.i===idx)">
+        <button class="btn btn-primary" :disabled="busy || conflictingOperation || !available.some(a=>a.i===idx)">
           {{
             busy
               ? '…'
               : uncertain
                 ? l('查单并原单重试', 'Check and retry')
                 : preview
-                  ? l('确认登记', 'Confirm')
+                  ? (quick ? l('确认支出','Confirm expense') : l('确认登记', 'Confirm'))
                   : l('预览', 'Preview')
           }}
         </button>

@@ -3,6 +3,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 
 import RedeemView from '../RedeemView.vue'
 import { adminAPI } from '@/api/admin'
+import { apiClient } from '@/api/client'
+
+vi.mock('@/api/client', () => ({ apiClient: { get: vi.fn(), post: vi.fn() } }))
 
 const { listRedeemCodes, batchUpdateRedeemCodes, getAllGroups, showSuccess, showError, showInfo } =
   vi.hoisted(() => ({
@@ -45,10 +48,12 @@ vi.mock('@/composables/useClipboard', () => ({
 }))
 
 vi.mock('vue-i18n', async () => {
+  const { ref } = await import('vue')
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
   return {
     ...actual,
     useI18n: () => ({
+      locale: ref('zh'),
       t: (key: string) => key
     })
   }
@@ -103,6 +108,7 @@ const SelectStub = {
 describe('admin RedeemView batch update', () => {
   beforeEach(() => {
     localStorage.clear()
+    sessionStorage.clear()
     document.body.innerHTML = ''
 
     listRedeemCodes.mockReset()
@@ -144,6 +150,69 @@ describe('admin RedeemView batch update', () => {
     })
     batchUpdateRedeemCodes.mockResolvedValue({ updated: 1, message: 'ok' })
     getAllGroups.mockResolvedValue([])
+  })
+
+  it('opens directly from the ledger and keeps the same paid batch on retry', async () => {
+    const get = vi.mocked(apiClient.get)
+    const post = vi.mocked(apiClient.post)
+    get.mockResolvedValueOnce({ data:{ capabilities: {
+      schema_version:'0.2-write-1', read_only:false, features:{priced_codes:true, operation_lookup:true}, permissions:['ledger:batches','ledger:sales','ledger:code_delivery']
+    } } })
+    localStorage.setItem('auth_user', JSON.stringify({id:11}))
+    window.location.hash = '#generate'
+    const wrapper = mount(RedeemView, { global: { stubs: {
+      AppLayout: { template: '<slot />' }, DataTable: DataTableStub, Select: SelectStub,
+      BaseDialog: true, Icon: true, Pagination: true, Teleport: true, ConfirmDialog:true
+    } } })
+    window.location.hash = ''
+    await flushPromises()
+    const form = () => wrapper.get('[data-test=generate-codes]')
+    expect(form().get('[type=submit]').attributes('disabled')).toBeDefined()
+    await form().get('[inputmode=decimal]').setValue('6.30')
+    await flushPromises()
+    expect(form().text()).toContain('¥6.30')
+    expect(form().get('[type=submit]').attributes('disabled')).toBeUndefined()
+    post.mockRejectedValueOnce({status:504}).mockResolvedValueOnce({data:{result:{
+      status:'succeeded', codes:[{type:'balance',code:'EXAMPLE',value:10}]
+    }}})
+    await form().trigger('submit')
+    await flushPromises()
+    expect(form().text()).toContain('原单重试')
+    await form().get('.btn-secondary').trigger('click')
+    await wrapper.findAll('button').find(button => button.text().includes('待确认批次'))!.trigger('click')
+    get.mockResolvedValueOnce({data:{result:{status:'not_found'}}})
+    await wrapper.get('[data-test=generate-codes]').trigger('submit')
+    await flushPromises()
+    expect(post.mock.calls[0][1]).toMatchObject({mode:'paid',unit_cny:'6.30',value:10,count:1})
+    expect(post.mock.calls[0]).toEqual(post.mock.calls[1])
+    expect(adminAPI.redeem.generate).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-test=generate-codes]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('restores a pending batch after reload without issuing or storing codes again', async () => {
+    const key = 'a'.repeat(32)
+    localStorage.setItem('auth_user',JSON.stringify({id:12}))
+    sessionStorage.setItem('ledger.pending.codes.12',JSON.stringify({key,mode:'paid',count:1,value:10,price:'2.50'}))
+    const get = vi.mocked(apiClient.get)
+    const post = vi.mocked(apiClient.post)
+    post.mockClear()
+    get.mockResolvedValueOnce({data:{capabilities:{schema_version:'0.2-write-1',read_only:false,
+      features:{operation_lookup:true,priced_codes:true},permissions:['ledger:sales','ledger:batches','ledger:code_delivery']}}})
+      .mockResolvedValueOnce({data:{result:{operation:'owner-codes',status:'succeeded',codes:[{code:'DEMO',type:'balance',value:10}]}}})
+    const wrapper = mount(RedeemView, { global: { stubs: {
+      AppLayout: { template: '<slot />' }, DataTable: DataTableStub, Select: SelectStub,
+      BaseDialog: true, Icon: true, Pagination: true, Teleport: true, ConfirmDialog:true
+    } } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('¥2.50')
+    await wrapper.get('[data-test=generate-codes]').trigger('submit')
+    await flushPromises()
+    expect(get.mock.calls.at(-1)?.[0]).toContain('operations/' + key)
+    expect(post).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem('ledger.pending.codes.12')).toBeNull()
+    expect(wrapper.find('[data-test=generate-codes]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('limits deletion to checked visible IDs and clears targets on a filter change', async () => {

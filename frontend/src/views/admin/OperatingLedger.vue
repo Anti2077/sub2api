@@ -4,6 +4,9 @@ import { useI18n } from 'vue-i18n'
 import LedgerFinancial from './LedgerFinancial.vue'
 import LedgerHistory from './LedgerHistory.vue'
 import LedgerWrite from './LedgerWrite.vue'
+import LedgerOverview from './LedgerOverview.vue'
+import LunaPool from './LunaPool.vue'
+import OwnerRules from './OwnerRules.vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import { evidenceKeys, metrics, money, readMonth } from '@/api/admin/ledger'
 
@@ -31,6 +34,25 @@ const version = ref('')
 const draft = ref('')
 watch(month,()=>{version.value='';draft.value=''})
 const refresh = ref(0)
+const panel = ref<'suppliers' | 'customers' | 'expense'>()
+const locked = ref(false)
+const notice = ref('')
+const zh = computed(() => locale.value.startsWith('zh'))
+const actions = computed(() => {
+  const cap = version.value ? undefined : result.value?.cap
+  return ([
+    ['suppliers','supplier_pricing','ledger:evidence','上游计价','Upstream pricing'],
+    ['customers','courtesy_accounts','ledger:evidence','人情账号','Courtesy accounts'],
+    ['expense','expenses','ledger:expense','记一笔支出','Add expense']
+  ] as const).filter(([,flag,permission]) => cap?.features[flag] === true && cap.permissions.includes(permission))
+})
+function saved() {
+  locked.value = false
+  panel.value = undefined
+  notice.value = zh.value ? '已保存' : 'Saved'
+  refresh.value++
+}
+watch([month,version], () => { panel.value = undefined; notice.value = '' })
 const result = ref<Awaited<ReturnType<typeof readMonth>>>()
 const error = ref<'denied' | 'failed' | 'invalid'>()
 const coverage = computed(() => result.value?.row.completeness.requests)
@@ -56,20 +78,42 @@ watch([month, refresh, version], async ([selected], _, cleanup) => {
       <header class="flex flex-wrap items-center gap-3">
         <h1 class="mr-auto text-xl font-semibold">{{ t('nav.ledger') }}</h1>
         <label class="text-sm">{{ copy.month }}
-          <input v-model="month" type="month" class="input max-w-full dark:[color-scheme:dark]" />
+          <input v-model="month" type="month" :disabled="locked" class="input max-w-full dark:[color-scheme:dark]" />
         </label>
-        <button class="btn btn-primary" :disabled="!error && !result" @click="refresh++">
+        <button class="btn btn-primary" :disabled="locked || (!error && !result)" @click="refresh++">
           {{ error ? copy.retry : copy.refresh }}
         </button>
       </header>
-      <form v-if="result?.immutable || version" class="flex flex-wrap gap-2" @submit.prevent="version=draft.trim();refresh++">
+      <p v-if="notice" role="status">{{ notice }}</p>
+      <LedgerOverview v-if="result && !version" :report="result">
+      <div class="flex flex-wrap gap-2">
+        <a v-if="result.cap?.permissions.includes('ledger:batches') && !locked" class="btn btn-primary" href="/admin/redeem#generate">
+          {{ zh ? '去发兑换码' : 'Redeem codes' }} ↗
+        </a>
+        <button v-for="action in actions" :key="action[0]" :disabled="locked"
+          class="btn btn-secondary aria-pressed:ring-2 aria-pressed:ring-blue-500" :aria-pressed="panel === action[0]"
+          @click="panel = panel === action[0] ? undefined : action[0]; notice = ''">{{ zh ? action[3] : action[4] }}</button>
+      </div>
+      <template v-if="actions.some(action => action[0] === panel)">
+        <LedgerWrite v-if="panel === 'expense'" quick :cap="result.cap" @saved="saved" @lock="locked = $event" />
+        <OwnerRules v-else-if="panel" :key="panel" :kind="panel" @saved="saved" @lock="locked = $event" />
+      </template>
+      <LunaPool v-if="result.cap?.permissions.includes('ledger:evidence')" :inert="locked || undefined" />
+      </LedgerOverview>
+      <details v-if="result?.immutable || version" :open="!!version" :inert="locked || undefined">
+        <summary class="cursor-pointer text-sm">{{ zh ? '历史月报版本' : 'Report snapshots' }}</summary>
+      <form class="mt-2 flex flex-wrap gap-2" @submit.prevent="version=draft.trim();refresh++">
         <label>{{ locale.startsWith('zh')?'历史月报版本':'Report version' }}<input v-model="draft" class="input" required placeholder="UUID" /></label>
         <button class="btn">{{ locale.startsWith('zh')?'读取快照':'Load snapshot' }}</button>
         <button v-if="version" type="button" class="btn" @click="version='';draft=''">{{ locale.startsWith('zh')?'返回最新':'Latest' }}</button>
       </form>
+      </details>
       <p v-if="error" role="alert">{{ copy[error] }}</p>
       <p v-else-if="!result" role="status">{{ copy.loading }}</p>
       <template v-else>
+        <details class="card space-y-4 p-4" :open="!!version">
+          <summary class="cursor-pointer font-medium">{{ zh ? '利润明细与数据覆盖' : 'Profit breakdown and coverage' }}</summary>
+          <LedgerFinancial v-if="result.financial !== undefined" :key="result.reportVersion" :report="result.financial" :version="result.reportVersion" :allowed="result.detailsAllowed" />
         <p v-if="version && result.totals" role="note">{{ locale.startsWith('zh') ? '历史快照仅含已登记小计，不能据此确认完整利润。' : 'Historical recorded subtotals only. Full profit remains unverified.' }}</p>
         <div v-if="!version" class="rounded-2xl bg-blue-50 p-5 text-blue-950 dark:bg-blue-950 dark:text-blue-100">
           <p class="text-sm">{{ result.totals ? (locale.startsWith('zh') ? '仅含已登记的现金与费用小计，收入、成本和毛利待核' : 'Recorded cash and expense subtotals only. Revenue, cost and margin unverified.') : copy.readonly }}</p>
@@ -87,7 +131,6 @@ watch([month, refresh, version], async ([selected], _, cleanup) => {
             <strong class="mt-2 block break-all text-xl">{{ result.totals || result.monetary ? money((result.totals ?? result.row)[key], copy.unknown, copy.pending, copy.na) : copy.unknown }}</strong>
           </article>
         </div>
-        <LedgerFinancial v-if="result.financial !== undefined" :key="result.reportVersion" :report="result.financial" :version="result.reportVersion" :allowed="result.detailsAllowed" />
         <section v-if="result.runtimeEnabled || result.snapshot || version" class="card space-y-3 p-5">
           <h2>{{ locale.startsWith('zh') ? '钱包事件处理 · 完整净利润待核' : 'Wallet processing · Net profit unverified' }}</h2>
           <div v-for="item in (version ? ['snapshot'] as const : ['live','snapshot'] as const)" :key="item" class="break-all">
@@ -120,7 +163,10 @@ watch([month, refresh, version], async ([selected], _, cleanup) => {
           <p class="break-all">{{ locale.startsWith('zh') ? '消费片段数' : 'Allocations' }} {{ result.evidence.allocation_count ?? copy.unknown }} · {{ result.reportVersion }}</p>
         </section>
         <footer class="break-words text-xs">{{ copy.stamp }} {{ new Date(result.row.as_of).toLocaleString(locale, { timeZone: 'Asia/Shanghai' }) }} UTC+8 · ID {{ result.row.request_id }}</footer>
+        </details>
       </template>
+      <details v-if="result && !panel" class="space-y-3">
+      <summary class="cursor-pointer text-sm">{{ zh ? '高级工具 · 对账与更正' : 'Advanced · Reconciliation and adjustments' }}</summary>
       <section v-if="result?.observations" class="card space-y-3 p-4">
         <h2 class="font-semibold">{{ locale.startsWith('zh') ? '支付到账观察（原币）' : 'Provider receipts by original currency' }}</h2>
         <p>{{ locale.startsWith('zh') ? '仅供核对，不与手工现金流入相加。人民币实付按含赠额的总到账额度分摊，活动赠额收入为零。币种缺失、非人民币、退款或重复来源的收入待核。' : 'For reconciliation only. Excluded from manual cash inflows. CNY paid is spread over all credited units including bonuses. Promotional grants earn zero. Missing or foreign currencies, refunds and duplicate sources remain unverified.' }}</p>
@@ -139,7 +185,8 @@ watch([month, refresh, version], async ([selected], _, cleanup) => {
         <p v-if="result.requests.costs">{{ locale.startsWith('zh')?'整笔成本 · 已知 / 待核请求':'Request costs · known / unknown' }} {{ result.requests.costs.known_requests ?? copy.unknown }} / {{ result.requests.costs.unknown_requests ?? copy.unknown }} · {{ locale.startsWith('zh')?'仅已知部分':'Known portion only' }} {{ money(result.requests.costs.known_cost,copy.unknown,copy.pending,copy.na) }}</p>
       </section>
       <LedgerHistory :finance="result?.financeLists" :wallet-review="!!result?.totals" :contexts="result?.contextsEnabled" :costs="result?.costsEnabled" :payment-sources="result?.paymentSources" v-if="result?.immutable && !version" />
-      <LedgerWrite :runtime="result?.live" :cap="version ? undefined : result?.cap"  @saved="refresh++" />
+      <LedgerWrite :runtime="result?.live" :cap="version ? undefined : result?.cap" @saved="saved" @lock="locked = $event" />
+      </details>
     </section>
   </AppLayout>
 </template>
