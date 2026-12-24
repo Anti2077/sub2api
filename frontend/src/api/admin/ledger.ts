@@ -1,7 +1,7 @@
 import { apiClient } from '../client'
 
 const base = '/admin/operating-ledger'
-const schema = '0.2-read-1'
+const schema = '0.2-read-2'
 const timezone = 'Asia/Shanghai'
 export const metrics = ['known_margin', 'recognized_revenue', 'actual_cost', 'operating_expense', 'cash_in', 'cash_out'] as const
 type Money = { amount: string | null; currency: string | null; status: string }
@@ -14,6 +14,9 @@ interface Summary extends Record<typeof metrics[number], Money> {
   completeness: { requests: { numerator: string | null; denominator: string | null; status: string } }
   as_of: string
   request_id: string
+  runtime?: { status: string; version: string; last_success_at?: string | null }
+  financial_cutover_status?: string
+  recorded_subtotals?: { complete: boolean; cash_in?: Money; cash_out?: Money; operating_expense?: Money }
 }
 
 export function period(month: string) {
@@ -64,11 +67,17 @@ export async function readMonth(month: string, signal: AbortSignal, version?: st
   let financial: Financial | null | undefined
   let reportVersion: string | undefined
   let totals: Record<string, Money> | undefined
+  let stale = false
+  let refreshState: 'pending' | 'failed' | undefined
   if (cap.schema_version === '0.2-write-1' && cap.features.recorded_monthly_subtotals === true) {
     const { data } = await apiClient.get(base + '/monthly', { signal, params: new URLSearchParams(version ? {...range, version} : range) })
     const report = data?.result
     if (report?.period?.from !== range.from || report.period.to !== range.to || report.period.timezone !== timezone) throw new Error()
     if (version && version !== report.report_version) throw new Error()
+    if (!version) {
+      stale = report.snapshot_status === 'stale'
+      if (report.refresh_status === 'pending' || report.refresh_status === 'failed') refreshState = report.refresh_status
+    }
     if (report.as_of) row.as_of = report.as_of
     row.pending_count = typeof report.pending_count === 'string' && /^\d+$/.test(report.pending_count) ? report.pending_count : null
     if (paymentSources && Array.isArray(report.provider_receipt_observations)) observations = report.provider_receipt_observations
@@ -92,5 +101,5 @@ export async function readMonth(month: string, signal: AbortSignal, version?: st
       live = undefined
     }
   }
-  return { financeLists: typeof cap.features.financial_cutover === "boolean", financial, detailsAllowed: cap.features.financial_entries === true, requests, contextsEnabled:cap.features.request_context_snapshots === true, costsEnabled:cap.features.request_cost_reporting === true, snapshot, live, runtimeEnabled:cap.features.runtime_status === true, row, observations, paymentSources, immutable: cap.features.immutable_report_versions === true, evidence, reportVersion, totals, cap: writable && cap.features.operation_lookup === true ? cap : undefined, monetary: cap.features.monetary_reporting === true }
+  return { summary: !version ? row : undefined, stale, refreshState, financeLists: typeof cap.features.financial_cutover === "boolean", financial, detailsAllowed: cap.features.financial_entries === true, requests, contextsEnabled:cap.features.request_context_snapshots === true, costsEnabled:cap.features.request_cost_reporting === true, snapshot, live, runtimeEnabled:cap.features.runtime_status === true, row, observations, paymentSources, immutable: cap.features.immutable_report_versions === true, evidence, reportVersion, totals, cap: writable && cap.features.operation_lookup === true ? cap : undefined, monetary: cap.features.monetary_reporting === true }
 }

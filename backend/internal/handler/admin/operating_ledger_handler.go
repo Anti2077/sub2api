@@ -62,6 +62,19 @@ func (h *OperatingLedgerHandler) Capabilities(c *gin.Context) {
 	caps := operatingledger.ReadCapabilities()
 	if h != nil && h.store.Available() {
 		caps = operatingledger.WriteCapabilities()
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+		defer cancel()
+		cutover, runtimeStatus, err := h.store.InitializationStatus(ctx)
+		if err != nil {
+			response.ErrorWithDetails(c, http.StatusServiceUnavailable, "Operating ledger read unavailable", "LEDGER_READ_UNAVAILABLE", map[string]string{"request_id": c.GetString("operating_ledger_request_id")})
+			return
+		}
+		caps.FinancialCutoverStatus = cutover
+		caps.RuntimeStatus = runtimeStatus
+		caps.LedgerStatus = "not_initialized"
+		if cutover == "recorded_unreconciled" {
+			caps.LedgerStatus = "shadow_unreconciled"
+		}
 	}
 	caps = operatingLedgerCapabilitiesForCaller(c, caps)
 	response.Success(c, gin.H{"request_id": c.GetString("operating_ledger_request_id"), "as_of": time.Now().UTC(), "capabilities": caps})
@@ -142,7 +155,9 @@ func (h *OperatingLedgerHandler) Summary(c *gin.Context) {
 func ProvideOperatingLedgerHandler(db *sql.DB) *OperatingLedgerHandler {
 	h := NewOperatingLedgerHandler(db)
 	if db != nil {
-		h.stopWorker = h.store.StartRuntimeWorker()
+		stopRuntime := h.store.StartRuntimeWorker()
+		stopMonthly := h.store.StartMonthlyWorker()
+		h.stopWorker = func() { stopMonthly(); stopRuntime() }
 	}
 	return h
 }

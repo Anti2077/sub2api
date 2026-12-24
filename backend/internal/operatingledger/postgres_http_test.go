@@ -104,7 +104,7 @@ func TestPostgresRegisteredHTTPWriteAndPermissions(t *testing.T) {
 	require.Equal(t, false, readFeatures["expenses"])
 	require.Equal(t, false, readFeatures["operation_lookup"])
 	require.Equal(t, true, readFeatures["recorded_monthly_subtotals"])
-	status, _ = request("GET", "/monthly?from=2024-01-01T00:00:00Z&to=2024-03-01T00:00:00Z", "read", nil)
+	status, _ = requestMonthlyHTTP(t, request, "/monthly?from=2024-01-01T00:00:00Z&to=2024-03-01T00:00:00Z", "read")
 	require.Equal(t, 200, status)
 	status, _ = request("POST", "/expenses/preview", "writer", map[string]any{"amount": 1.23, "currency": "CNY", "reason": "numeric float rejected"})
 	require.Equal(t, 400, status)
@@ -137,7 +137,11 @@ func TestPostgresRegisteredHTTPWriteAndPermissions(t *testing.T) {
 			_, listErr := ledger.NewStore(pg).List(context.Background(), "tester", "lots", "", "", "")
 			require.NoError(t, listErr, "direct lots read before registered HTTP route")
 		}
-		status, _ = request("GET", path, "writer", nil)
+		if len(path) >= 8 && path[:8] == "/monthly" {
+			status, _ = requestMonthlyHTTP(t, request, path, "writer")
+		} else {
+			status, _ = request("GET", path, "writer", nil)
+		}
 		require.Equal(t, 200, status, path)
 	}
 	for _, path := range []string{"/request-cost-evidence", "/request-cost-journal", "/request-facts", "/payment-receipts", "/payment-states"} {
