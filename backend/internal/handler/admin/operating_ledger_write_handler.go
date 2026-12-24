@@ -200,11 +200,13 @@ func (h *OperatingLedgerHandler) Monthly(c *gin.Context) {
 	var r *operatingledger.MonthlyReport
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
 	defer cancel()
+	started := time.Now()
 	if version := c.Query("version"); version != "" {
 		r, e = h.store.StoredReport(ctx, version, p)
 	} else {
 		r, e = h.store.Monthly(ctx, p)
 	}
+	operatingledger.LogReadStage(c.GetString("operating_ledger_request_id"), "monthly_read", started, e)
 	if e != nil {
 		ledgerFailure(c, e)
 		return

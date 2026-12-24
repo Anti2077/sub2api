@@ -255,7 +255,240 @@ func normalize(op string, p Payload) (Payload, error) {
 			return p, invalid("target_id", "UUID required")
 		}
 		p.Amount, e = canonicalMoney(p.Amount, 2, true)
-		if…2098 tokens truncated…de strings, payment authentication and keys.
+		if e != nil {
+			return p, e
+		}
+		if e = stamp(p.PaidAt); e != nil {
+			return p, e
+		}
+	case "procurements", "income-evidence", "cost-evidence", "request-cost-evidence":
+		if e = normalizeEvidence(op, &p); e != nil {
+			return p, e
+		}
+	case "adjustments":
+		if (p.TargetType != "sale" && p.TargetType != "expense" && p.TargetType != "procurement") || p.Kind != "cash_refund" {
+			return p, invalid("kind", "only separately evidenced sale/expense/procurement cash_refund supported")
+		}
+		if _, e = uuid.Parse(p.TargetID); e != nil {
+			return p, invalid("target_id", "UUID required")
+		}
+		p.Amount, e = canonicalMoney(p.Amount, 2, true)
+		if e != nil {
+			return p, e
+		}
+		if e = stamp(p.EffectiveAt); e != nil {
+			return p, e
+		}
+	}
+	unknownEvidence := p.Kind == "unknown" && (op == "income-evidence" || op == "cost-evidence" || op == "request-cost-evidence")
+	if op != "runtime" && op != "redeem-batches" && op != "expense-reversals" && !unknownEvidence && p.Currency != "CNY" {
+		return p, invalid("currency", "CNY required")
+	}
+	return p, nil
+}
+func payloadHash(p Payload) string {
+	b, _ := json.Marshal(p)
+	s := sha256.Sum256(b)
+	return hex.EncodeToString(s[:])
+}
+func keysFor(op string, p Payload) []string {
+	switch op {
+	case "financial-cutover":
+		return []string{"financial-cutover:1"}
+	case "subscription-refunds":
+		return []string{"subscription-settlement:" + p.TargetID}
+	case "subscription-refund-reversals":
+		return []string{"subscription-refund:" + p.TargetID}
+	case "runtime":
+		return []string{"runtime:1"}
+	case "sales":
+		if p.SaleID != "" {
+			return []string{"sale:" + p.SaleID}
+		}
+		r := make([]string, len(p.CodeIDs))
+		for i, id := range p.CodeIDs {
+			r[i] = "code:" + id
+		}
+		return r
+	case "sale-amendments":
+		return []string{"sale:" + p.TargetID}
+	case "expense-reversals", "expense-payments":
+		return []string{"expense:" + p.TargetID}
+	case "income-evidence":
+		r := []string{"lot:" + p.TargetID}
+		if p.SaleID != "" {
+			r = append(r, "sale:"+p.SaleID)
+		}
+		return r
+	case "cost-evidence", "request-cost-evidence":
+		target := "allocation:"
+		if op == "request-cost-evidence" {
+			target = "billing-fact:"
+		}
+		r := []string{target + p.TargetID, "procurement:" + p.ProcurementID}
+		if p.PreviousProcurementID != "" {
+			r = append(r, "procurement:"+p.PreviousProcurementID)
+		}
+		return r
+	case "adjustments":
+		return []string{p.TargetType + ":" + p.TargetID}
+	}
+	return nil
+}
+func (s *Store) Preview(ctx context.Context, actor, op string, p Payload) (*Preview, error) {
+	if actor == "" {
+		return nil, invalid("actor", "actor required")
+	}
+	p, e := normalize(op, p)
+	if e != nil {
+		return nil, e
+	}
+	if e = s.checkVersions(ctx, s.db, op, p, false); e != nil {
+		return nil, e
+	}
+	token := uuid.NewString()
+	data, e := json.Marshal(p)
+	if e != nil {
+		return nil, e
+	}
+	var expires time.Time
+	e = s.db.QueryRowContext(ctx, `INSERT INTO operating_ledger_previews(token,actor,operation,payload,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '10 minutes') RETURNING expires_at`, token, actor, op, string(data)).Scan(&expires)
+	if e != nil {
+		return nil, e
+	}
+	r := &Preview{Token: token, ExpiresAt: expires, Payload: p, Warnings: []string{"preview_is_not_authorization", "shadow_fifo_is_a_proposal", "historical_sources_and_procurement_cost_unknown"}}
+	if op == "redeem-batches" && p.ExpectedTotal != nil {
+		d, _ := decimal.NewFromString(*p.ExpectedTotal)
+		w := make([]decimal.Decimal, p.Count)
+		for i := range w {
+			w[i] = decimal.NewFromInt(1)
+		}
+		v, er := AllocateCents(d, w)
+		if er != nil {
+			return nil, er
+		}
+		for _, x := range v {
+			r.Items = append(r.Items, x.StringFixed(2))
+		}
+	}
+	return r, nil
+}
+
+type rowQuery interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func (s *Store) checkVersions(ctx context.Context, q rowQuery, op string, p Payload, lock bool) error {
+	keys := keysFor(op, p)
+	sort.Strings(keys)
+	if len(keys) != len(p.ExpectedVersions) {
+		return invalid("expected_versions", "exact versions for all targets required")
+	}
+	for _, key := range keys {
+		parts := strings.SplitN(key, ":", 2)
+		var version string
+		if lock && parts[0] == "code" {
+			var id string
+			er := q.QueryRowContext(ctx, `SELECT id::text FROM redeem_codes WHERE id=$1 FOR UPDATE`, parts[1]).Scan(&id)
+			if errors.Is(er, sql.ErrNoRows) {
+				return missing()
+			}
+			if er != nil {
+				return er
+			}
+		}
+		sqlq := `SELECT version::text FROM operating_ledger_versions WHERE target_type=$1 AND target_id=$2`
+		if lock {
+			sqlq += " FOR UPDATE"
+		}
+		e := q.QueryRowContext(ctx, sqlq, parts[0], parts[1]).Scan(&version)
+		if errors.Is(e, sql.ErrNoRows) {
+			return missing()
+		}
+		if e != nil {
+			return e
+		}
+		if p.ExpectedVersions[key] != version {
+			return conflict("LEDGER_VERSION_CONFLICT")
+		}
+	}
+	return nil
+}
+
+// Commit first replays a durable result by actor+operation+key. This works even
+// after preview expiry or a lost response. The original token is still checked
+// against the operation payload, so a different body with the same key is 409.
+func (s *Store) Commit(ctx context.Context, actor, op string, in CommitInput) (*Result, error) {
+	return s.CommitTarget(ctx, actor, op, in, "")
+}
+func (s *Store) CommitTarget(ctx context.Context, actor, op string, in CommitInput, target string) (*Result, error) {
+	if actor == "" || len(in.IdempotencyKey) < 1 || len(in.IdempotencyKey) > 128 {
+		return nil, invalid("idempotency_key", "1..128 characters required")
+	}
+	if _, e := uuid.Parse(in.PreviewToken); e != nil {
+		return nil, invalid("preview_token", "UUID required")
+	}
+	tx, e := s.db.BeginTx(ctx, nil)
+	if e != nil {
+		return nil, e
+	}
+	defer func() { _ = tx.Rollback() }()
+	// Serializes only the command key. PostgreSQL releases the lock at rollback.
+	_, e = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, actor+"\x1f"+op+"\x1f"+in.IdempotencyKey)
+	if e != nil {
+		return nil, e
+	}
+	var raw []byte
+	var expired bool
+	e = tx.QueryRowContext(ctx, `SELECT payload, expires_at<=clock_timestamp() FROM operating_ledger_previews WHERE token=$1 AND actor=$2 AND operation=$3`, in.PreviewToken, actor, op).Scan(&raw, &expired)
+	if errors.Is(e, sql.ErrNoRows) {
+		return nil, conflict("LEDGER_PREVIEW_INVALID")
+	}
+	if e != nil {
+		return nil, e
+	}
+	var p Payload
+	if e = json.Unmarshal(raw, &p); e != nil {
+		return nil, e
+	}
+	if target != "" && target != p.TargetID {
+		return nil, conflict("LEDGER_PREVIEW_TARGET_MISMATCH")
+	}
+	hash := payloadHash(p)
+	var priorHash string
+	var prior []byte
+	e = tx.QueryRowContext(ctx, `SELECT payload_hash,result FROM operating_ledger_operations WHERE actor=$1 AND operation=$2 AND idempotency_key=$3`, actor, op, in.IdempotencyKey).Scan(&priorHash, &prior)
+	if e == nil {
+		if priorHash != hash {
+			return nil, conflict("LEDGER_IDEMPOTENCY_CONFLICT")
+		}
+		var r Result
+		e = json.Unmarshal(prior, &r)
+		return &r, e
+	}
+	if !errors.Is(e, sql.ErrNoRows) {
+		return nil, e
+	}
+	if expired {
+		return nil, conflict("LEDGER_PREVIEW_EXPIRED")
+	}
+	if e = s.checkVersions(ctx, tx, op, p, true); e != nil {
+		return nil, e
+	}
+	r := &Result{ID: uuid.NewString(), Operation: op, Versions: map[string]string{}, Status: "succeeded"}
+	if e = s.apply(ctx, tx, actor, op, p, r); e != nil {
+		return nil, e
+	}
+	for _, key := range keysFor(op, p) {
+		parts := strings.SplitN(key, ":", 2)
+		var v string
+		e = tx.QueryRowContext(ctx, `UPDATE operating_ledger_versions SET version=version+1 WHERE target_type=$1 AND target_id=$2 RETURNING version::text`, parts[0], parts[1]).Scan(&v)
+		if e != nil {
+			return nil, e
+		}
+		r.Versions[key] = v
+	}
+	// Audit deliberately excludes code strings, payment authentication and keys.
 	detail, _ := json.Marshal(map[string]any{"command": p, "before_versions": p.ExpectedVersions, "after_versions": r.Versions, "result_id": r.ID})
 	e = tx.QueryRowContext(ctx, `INSERT INTO operating_ledger_audit(actor,operation,target_id,reason,detail) VALUES($1,$2,$3,$4,$5) RETURNING id::text`, actor, op, r.ID, p.Reason, string(detail)).Scan(&r.AuditID)
 	if e != nil {

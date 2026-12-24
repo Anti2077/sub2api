@@ -138,7 +138,9 @@ func (h *OperatingLedgerHandler) Summary(c *gin.Context) {
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
+	started := time.Now()
 	report, err := h.reader.Summary(ctx, p)
+	operatingledger.LogReadStage(id, "summary", started, err)
 	if err != nil || report == nil {
 		response.ErrorWithDetails(c, http.StatusServiceUnavailable, "Operating ledger read unavailable", "LEDGER_READ_UNAVAILABLE", map[string]string{"request_id": id})
 		return

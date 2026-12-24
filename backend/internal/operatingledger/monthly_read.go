@@ -5,12 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 // Every caller of /monthly has the same pre-existing global ledger:read scope.
@@ -171,6 +171,7 @@ func (s *Store) refreshMonthly(ctx context.Context, compute func(context.Context
 		logMonthlyStage(token, "period_parse", claimStarted, err)
 		return true, err
 	}
+	LogReadStage(token, "claim", claimStarted, nil)
 	computeStarted := time.Now()
 	job, cancel := context.WithTimeout(ctx, monthlyComputeTimeout)
 	r, computeErr := compute(job, p)
@@ -200,6 +201,7 @@ func (s *Store) refreshMonthly(ctx context.Context, compute func(context.Context
 		}
 		return true, computeErr
 	}
+	LogReadStage(token, "compute", computeStarted, nil)
 	result, err := s.db.ExecContext(publication, `UPDATE operating_ledger_monthly_reads SET report_id=$2,requested=FALSE,lease_token=NULL,lease_until=NULL,failure_code=NULL,retry_after=clock_timestamp() WHERE lease_token=$1 AND lease_until>clock_timestamp()`, token, r.ReportVersion)
 	if err != nil {
 		logMonthlyStage(token, "publish", publicationStarted, err)
@@ -209,11 +211,34 @@ func (s *Store) refreshMonthly(ctx context.Context, compute func(context.Context
 	if err == nil && n != 1 {
 		err = errors.New("monthly report lease lost before publication")
 	}
+	LogReadStage(token, "publish", publicationStarted, err)
 	return true, err
 }
 
+// LogReadStage records correlation and diagnostic classifications without SQL,
+// bound arguments, driver messages, or any financial values.
+func LogReadStage(correlationID, stage string, started time.Time, err error) {
+	outcome, code, sqlstate := "success", "none", "none"
+	if err != nil {
+		outcome, code = "failed", "internal_error"
+		var pe *pq.Error
+		var le *Error
+		switch {
+		case errors.Is(err, context.DeadlineExceeded):
+			code = "deadline_exceeded"
+		case errors.Is(err, context.Canceled):
+			code = "context_canceled"
+		case errors.As(err, &pe):
+			code, sqlstate = string(pe.Code.Name()), string(pe.Code)
+		case errors.As(err, &le):
+			code = le.Code
+		}
+	}
+	log.Printf("[OperatingLedger] read_stage stage=%s correlation_id=%s outcome=%s error_type=%T error_code=%s sqlstate=%s elapsed_ms=%d", stage, correlationID, outcome, err, code, sqlstate, time.Since(started).Milliseconds())
+}
+
 func logMonthlyStage(taskID, stage string, started time.Time, err error) {
-	log.Printf("[OperatingLedger] monthly_refresh stage=%s task_id=%s outcome=failed error_type=%s elapsed_ms=%d", stage, taskID, fmt.Sprintf("%T", err), time.Since(started).Milliseconds())
+	LogReadStage(taskID, stage, started, err)
 }
 
 // A separate worker prevents slow monthly joins from blocking event projection.

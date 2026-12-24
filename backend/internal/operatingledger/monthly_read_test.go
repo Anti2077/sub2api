@@ -1,14 +1,18 @@
 package operatingledger
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"log"
 	"regexp"
 	"testing"
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 )
 
@@ -84,4 +88,19 @@ func TestSummaryCutoverDoesNotAssertCompleteMoney(t *testing.T) {
 		mock.ExpectClose()
 		require.NoError(t, db.Close())
 	}
+}
+
+func TestReadStageDiagnosticDoesNotLogDriverSecrets(t *testing.T) {
+	var buf bytes.Buffer
+	old := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(old)
+	err := errors.Join(errors.New("password=do-not-log"), &pq.Error{Code: "42703", Message: "SQL contains secret-data", Detail: "private token"})
+	LogReadStage("request-123", "summary", time.Now(), err)
+	require.Contains(t, buf.String(), "sqlstate=42703")
+	require.Contains(t, buf.String(), "error_code=undefined_column")
+	require.Contains(t, buf.String(), "correlation_id=request-123")
+	require.NotContains(t, buf.String(), "do-not-log")
+	require.NotContains(t, buf.String(), "secret-data")
+	require.NotContains(t, buf.String(), "private token")
 }

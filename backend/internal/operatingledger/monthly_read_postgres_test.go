@@ -23,6 +23,8 @@ func TestPostgresMonthlyQueueDeduplicatesAndPublishesPeriodBoundSnapshot(t *test
 	db, err := sql.Open("postgres", dsn)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, db.Close()) }()
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
 	s := NewStore(db)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -66,6 +68,7 @@ func TestPostgresMonthlyQueueDeduplicatesAndPublishesPeriodBoundSnapshot(t *test
 	require.ErrorAs(t, err, &pending)
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM operating_ledger_monthly_reads WHERE scope=$1 AND format_version=$2`, monthlyScope, monthlyFormat).Scan(&jobs))
 	require.Equal(t, 2, jobs, "a different period must not reuse the completed snapshot")
+	require.Zero(t, db.Stats().WaitCount, "worker must release the only connection before compute")
 }
 
 func TestPostgresMonthlyFailureBackoffAndExpiredLeaseRecovery(t *testing.T) {
@@ -76,6 +79,8 @@ func TestPostgresMonthlyFailureBackoffAndExpiredLeaseRecovery(t *testing.T) {
 	db, err := sql.Open("postgres", dsn)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, db.Close()) }()
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
 	s := NewStore(db)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

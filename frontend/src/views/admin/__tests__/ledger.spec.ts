@@ -336,7 +336,372 @@ const evidenceCases:[string,string[],string][]=[
 evidenceCases.forEach(([route,values,kind],n)=>it('evidence payload '+n, async()=>{
  const features={procurements:true,income_evidence:true,cost_evidence:true}
  const w=mount(Write,{global,props:{cap:{permissions:['ledger:read'],features}}})
- expect(w.find('form').ex…5565 tokens truncated…ocks()
+ expect(w.find('form').exists()).toBe(false)
+ await w.setProps({cap:{permissions:['ledger:read','ledger:evidence'],features}})
+ await w.get('select').setValue(String(n+8))
+ for(const [j,v] of [...values,'ref','test'].entries())await w.findAll('input')[j].setValue(v)
+ const post=vi.spyOn(apiClient,'post').mockRejectedValueOnce({status:403})
+ await w.get('form').trigger('submit')
+ await flushPromises()
+ const [url,body]=post.mock.calls[0]
+ expect(url).toBe('/admin/operating-ledger/'+route+'/preview')
+ if(kind)expect(body).toMatchObject({kind,expected_versions:{[n>=4?'allocation:8':'lot:7']:'1'}})
+ if(kind==='gift')expect(body).toMatchObject({amount:'0.00',currency:'CNY'})
+ if(kind==='unknown')for(const k of ['amount','currency','sale_id'])expect(body).not.toHaveProperty(k)
+ if(n>=4)expect(body).toMatchObject({expected_versions:{['procurement:'+id]:'2'}})
+ expect(w.text()).toContain('无操作权限')
+ w.unmount()
+ vi.restoreAllMocks()
+}))
+it('displays negative matched contribution while margin remains unknown',async()=>{
+ const range=period(new Date(Date.now()+28800000).toISOString().slice(0,7))
+ vi.spyOn(apiClient,'get')
+ .mockResolvedValueOnce({data:{capabilities:{schema_version:'0.2-write-1',permissions:['ledger:read'],read_only:true,features:{payment_source_observations:true,summary:true,recorded_monthly_subtotals:true}}}})
+ .mockResolvedValueOnce({data:{schema_version,period:range,observed_request_count:'1',as_of:range.from,completeness:{requests:{}}}})
+ .mockResolvedValueOnce({data:{result:{provider_receipt_observations:[{currency:null,paid_amount:'0',order_count:'1'},{currency:'USD',paid_amount:'12.20',order_count:'2'}],period:range,report_version:id,evidenced_consumption:{paired_contribution:{amount:'-2.00',currency:'CNY',status:'known'},revenue:{amount:'0',currency:'CNY',status:'known'}}}}})
+ const w=mount(Ledger,{global})
+ await flushPromises()
+ for(const v of [id,'币种待核 0','USD 12.20','¥-2.00','¥0','配对贡献不代表净利润']) expect(w.text()).toContain(v)
+ expect(w.findAll('article')[0].text()).toContain('待核')
+ w.unmount()
+ vi.restoreAllMocks()
+})
+
+import History from '../LedgerHistory.vue'
+const oldId='22222222-2222-4222-8222-222222222222'
+const amendments:[string,string,string[],Record<string,unknown>][]=[
+ ['sale-amendments','sales',[id,'4','0'],{target_id:id,final_total:'0',currency:'CNY',expected_versions:{['sale:'+id]:'4'}}],
+ ['adjustments','adjust',[id,'4','1',at],{target_id:id,target_type:'procurement',kind:'cash_refund',amount:'1',currency:'CNY',effective_at:at+':00+08:00',expected_versions:{['procurement:'+id]:'4'}}],
+ ['cost-evidence','evidence',['5','1',oldId,'2',id,'3','0.0000000001'],{target_id:'5',previous_procurement_id:oldId,procurement_id:id,kind:'known',amount:'0.0000000001',currency:'CNY',expected_versions:{'allocation:5':'1',['procurement:'+oldId]:'2',['procurement:'+id]:'3'}}]
+]
+amendments.forEach(([route,scope,values,payload],i)=>it('checks grant, preview and commit '+route,async()=>{
+ const features={sale_amendments:true,procurement_refunds:true,cost_evidence_transfers:true}
+ const w=mount(Write,{global,props:{cap:{permissions:['ledger:read'],features}}})
+ expect(w.find('form').exists()).toBe(false)
+ await w.setProps({cap:{permissions:['ledger:'+scope],features}})
+ await w.get('select').setValue(String(14+i))
+ for(const [j,v] of [...values,'ref','test'].entries())await w.findAll('input')[j].setValue(v)
+ const post=vi.spyOn(apiClient,'post').mockResolvedValueOnce({data:{result:{preview_token:'t',payload,expires_at:at}}}).mockResolvedValueOnce({data:{result:{status:'succeeded'}}})
+ for(let j=0;j<2;j++){await w.get('form').trigger('submit');await flushPromises()}
+ expect(post.mock.calls[0]).toEqual(['/admin/operating-ledger/'+route+'/preview',{...payload,external_ref:'ref',reason:'test'}])
+ expect(post.mock.calls[1]).toEqual(['/admin/operating-ledger/'+route,{preview_token:'t',idempotency_key:expect.any(String)}])
+ expect(w.emitted('saved')).toHaveLength(1)
+ w.unmount()
+ vi.restoreAllMocks()
+}))
+it('keeps filters on journal pagination and distinguishes null from zero',async()=>{
+ const w=mount(History,{global})
+ const get=vi.spyOn(apiClient,'get').mockResolvedValueOnce({data:{result:{items:[{net_received:'0',overpayment:null}],next_cursor:'second'}}}).mockResolvedValueOnce({data:{result:{items:[]}}})
+ await w.get('input').setValue(id)
+ await w.get('form').trigger('submit')
+ await flushPromises()
+ expect(w.text()).toContain('待核')
+ expect(w.text()).toContain('净实收0')
+ await w.findAll('button')[1].trigger('click')
+ await flushPromises()
+ expect(Object.fromEntries(get.mock.calls[1][1]?.params)).toEqual({target_type:'sale',target_id:id,cursor:'second'})
+ w.unmount()
+ vi.restoreAllMocks()
+})
+it('requests an immutable monthly version with read access',async()=>{
+ const range=period('2026-12')
+ const get=vi.spyOn(apiClient,'get').mockResolvedValueOnce({data:{capabilities:{schema_version:'0.2-write-1',permissions:['ledger:read'],read_only:true,features:{summary:true,recorded_monthly_subtotals:true,immutable_report_versions:true}}}})
+ .mockResolvedValueOnce({data:{schema_version,period:range,observed_request_count:'1',as_of:range.from,completeness:{requests:{}}}})
+ .mockResolvedValueOnce({data:{result:{period:range,report_version:id,evidenced_consumption:{coverage:{paired:{numerator:'0',denominator:'10',status:'known'}}}}}})
+ const r=await (await import('@/api/admin/ledger')).readMonth('2026-12',new AbortController().signal,id)
+ expect(get.mock.calls[2][1]?.params.get('version')).toBe(id)
+ expect(r.evidence?.coverage?.paired.numerator).toBe('0')
+ expect(r.cap).toBeUndefined()
+ vi.restoreAllMocks()
+})
+it.each(['payment-states','payment-receipts'])('orders pagination %s',async path=>{
+ const w=mount(History,{global,props:{paymentSources:true}})
+ const get=vi.spyOn(apiClient,'get').mockResolvedValue({data:{result:{items:[{income_origin:'automatic',income_evidence_id:null,revenue:'0'}],next_cursor:'page2'}}})
+ await w.get('select').setValue(path==='payment-states'?'10':'9')
+ await w.get('input').setValue('42')
+ await w.get('form').trigger('submit')
+ await flushPromises()
+ expect(w.text()).toContain('收入来源automatic')
+ expect(w.text()).toContain('收入0')
+ await w.findAll('button')[1].trigger('click')
+ expect(get.mock.calls[1][0]).toBe('/admin/operating-ledger/'+path)
+ expect(Object.fromEntries(get.mock.calls[1][1]?.params)).toEqual({target_type:'order',target_id:'42',cursor:'page2'})
+ await w.setProps({paymentSources:false})
+ expect(w.findAll('option')).toHaveLength(9)
+ w.unmount()
+ vi.restoreAllMocks()
+})
+
+it.each([['inactive','activate'],['active','pause'],['paused','resume']])('guards runtime %s and submits the observed version',async(status,kind)=>{
+  const runtime={status,version:'9'}
+  const features={runtime_control:true}
+  const w=mount(Write,{global,props:{runtime,cap:{features,permissions:['ledger:read','ledger:sales']}}})
+  expect(w.find('form').exists()).toBe(false)
+  await w.setProps({cap:{features,permissions:['ledger:runtime']}})
+  await w.get('select').setValue('17')
+  await w.get('input').setValue('test')
+  const post=vi.spyOn(apiClient,'post').mockResolvedValueOnce({data:{result:{preview_token:id}}})
+  await w.get('form').trigger('submit')
+  await flushPromises()
+  expect(post).toHaveBeenCalledWith(expect.stringMatching(/runtime\/preview$/),{kind,reason:'test',expected_versions:{'runtime:1':'9'}})
+  w.unmount()
+  vi.restoreAllMocks()
+})
+it('does not substitute live processing for historical data',async()=>{
+  const {readMonth}=await import('@/api/admin/ledger')
+  const range=period('2026-12')
+  const get=vi.spyOn(apiClient,'get')
+    .mockResolvedValueOnce({data:{capabilities:{schema_version:'0.2-write-1',permissions:['ledger:read'],read_only:true,
+      features:{summary:true,runtime_status:true,immutable_report_versions:true,recorded_monthly_subtotals:true}}}})
+    .mockResolvedValueOnce({data:{schema_version,period:range,observed_request_count:'1',as_of:range.from,completeness:{requests:{}}}})
+    .mockResolvedValueOnce({data:{result:{period:range,report_version:id,runtime:{status:'paused'}}}})
+  const r=await readMonth('2026-12',new AbortController().signal,id)
+  expect(r.snapshot?.status).toBe('paused')
+  expect(r.live).toBeUndefined()
+  expect(r.cap).toBeUndefined()
+  expect(get).toHaveBeenCalledTimes(3)
+  vi.restoreAllMocks()
+})
+
+it.each([
+  [18, ['7','3',id,'2','0.0000000001'], {kind:'known',amount:'0.0000000001',currency:'CNY'}],
+  [19, ['7','3',id,'2'], {kind:'unknown'}],
+  [20, ['7','3',oldId,'4',id,'2','0'], {kind:'known',amount:'0',currency:'CNY',previous_procurement_id:oldId}],
+] as const)('binds request and procurement versions for action %s',async(action,values,payload)=>{
+  const features={request_cost_evidence:true}
+  const w=mount(Write,{global,props:{cap:{features,permissions:['ledger:read']}}})
+  expect(w.find('form').exists()).toBe(false)
+  await w.setProps({cap:{features,permissions:['ledger:evidence']}})
+  await w.get('select').setValue(String(action))
+  for(const [j,v] of [...values,'proof','verify'].entries()) await w.findAll('input')[j].setValue(v)
+  const post=vi.spyOn(apiClient,'post').mockResolvedValueOnce({data:{result:{preview_token:'sample',expires_at:at,payload}}}).mockResolvedValueOnce({data:{result:{status:'succeeded'}}})
+  for(let j=0;j<2;j++){await w.get('form').trigger('submit');await flushPromises()}
+  expect(post.mock.calls[0]).toEqual(['/admin/operating-ledger/request-cost-evidence/preview',{
+    ...payload,target_id:'7',procurement_id:id,reason:'verify',external_ref:'proof',
+    expected_versions:{'billing-fact:7':'3',['procurement:'+id]:'2',...(action===20?{['procurement:'+oldId]:'4'}:{})}
+  }])
+  expect(post.mock.calls[1]).toEqual(['/admin/operating-ledger/request-cost-evidence',{preview_token:'sample',idempotency_key:expect.any(String)}])
+  w.unmount()
+  vi.restoreAllMocks()
+})
+it('keeps original currency and settlement evidence separate from CNY',async()=>{
+  const w=mount(Write,{global,props:{cap:{features:{procurements:true},permissions:['ledger:evidence']}}})
+  await w.get('select').setValue('21')
+  for(const [j,v] of ['vendor','7.20',at,'purchase','1.00','USD','7.20','bank','check'].entries()) await w.findAll('input')[j].setValue(v)
+  const post=vi.spyOn(apiClient,'post').mockRejectedValueOnce({status:422})
+  await w.get('form').trigger('submit')
+  await flushPromises()
+  expect(post.mock.calls[0]).toEqual(['/admin/operating-ledger/procurements/preview',{supplier:'vendor',amount:'7.20',paid_at:at+':00+08:00',currency:'CNY',external_ref:'purchase',original_amount:'1.00',original_currency:'USD',exchange_rate:'7.20',exchange_ref:'bank',reason:'check'}])
+  expect(w.findAll('input')[7].element.value).toBe('bank')
+  w.unmount()
+  vi.restoreAllMocks()
+})
+it.each([true,false])('gates cost and source coverage on read permissions %s',async allowed=>{
+  const {readMonth}=await import('@/api/admin/ledger')
+  const range=period('2026-12')
+  const costs={known_requests:'0',unknown_requests:'1',known_cost:{status:'unknown',amount:null,currency:'CNY'}}
+  const contexts={captured_contexts:'1',missing_contexts:'0'}
+  vi.spyOn(apiClient,'get')
+    .mockResolvedValueOnce({data:{capabilities:{schema_version:'0.2-write-1',permissions:['ledger:read'],read_only:true,
+      features:{summary:true,request_context_snapshots:allowed,request_cost_reporting:allowed,recorded_monthly_subtotals:true}}}})
+    .mockResolvedValueOnce({data:{schema_version,period:range,observed_request_count:'1',as_of:range.from,completeness:{requests:{}}}})
+    .mockResolvedValueOnce({data:{result:{period:range,request_costs:costs,request_contexts:contexts}}})
+  const r=await readMonth('2026-12',new AbortController().signal)
+  expect(r.requests).toEqual(allowed?{contexts,costs}:{})
+  expect(r.cap).toBeUndefined()
+  vi.restoreAllMocks()
+})
+
+it.each([
+  ['0', 'unknown', null, '待核'],
+  ['1', 'known', '0.0000000000', '¥0.0000000000'],
+  ['1', 'known', null, '待核'],
+  ['1', 'known', '0.6000000000', '¥0.6000000000'],
+] as const)('renders supplier coverage %s %s %s without implying profit', async (known, status, amount, display) => {
+  const get = vi.spyOn(apiClient, 'get').mockImplementation(async (url, config) => {
+    const range = Object.fromEntries(config?.params ?? [])
+    if (url.endsWith('/capabilities')) return { data: { capabilities: {
+      schema_version: '0.2-write-1', read_only: true, permissions: ['ledger:read'],
+      features: { summary: true, recorded_monthly_subtotals: true, request_cost_reporting: true, request_context_snapshots: true },
+    } } } as never
+    if (url.endsWith('/summary')) return { data: { schema_version, period: range, observed_request_count: '2', as_of: range.from, completeness: { requests: {} } } } as never
+    return { data: { result: { period: range,
+      request_contexts: { captured_contexts: '1', missing_contexts: '1', subscription_requests:'1', missing_subscription_source:'0', benefit_requests:'0' },
+      request_costs: { known_requests: known, unknown_requests: known === '0' ? '2' : '1', known_cost: { status, amount, currency: amount === null ? null : 'CNY' } },
+    } } } as never
+  })
+  const app = mount(Ledger, { global })
+  try {
+    await flushPromises()
+    expect(app.text()).toContain('仅已知部分 ' + display)
+    expect(app.text()).toContain('请求来源 · 已记录 / 缺失 1 / 1')
+    expect(app.text()).toContain('订阅请求 / 缺少来源 · 1 / 0')
+    expect(app.text()).toContain('权益请求 / 缺少回执 · 0 / 待核')
+    expect(app.text()).toContain('待处理钱包事件（全部月份）')
+    expect(app.text()).toContain('收入、成本和毛利待核')
+    expect(app.findComponent(Write).find('form').exists()).toBe(false)
+    if (display === '待核') expect(app.text()).not.toContain('¥0')
+  } finally {
+    app.unmount()
+    get.mockRestore()
+  }
+})
+
+it('looks up all-month wallet progress without treating zero as missing', async () => {
+  const w = mount(History, {global, props:{walletReview:true}})
+  const get = vi.spyOn(apiClient,'get').mockResolvedValueOnce({data:{result:{items:[
+    {wallet_id:'82',event_seq:'5',processed_seq:'5',unattributed_event_count:'0',available_difference:null},
+  ]}}})
+  try {
+    await w.get('select').setValue('9')
+    await w.get('input').setValue('82')
+    await w.get('form').trigger('submit')
+    await flushPromises()
+    expect(get.mock.calls[0][0]).toBe('/admin/operating-ledger/pending')
+    expect(Object.fromEntries(get.mock.calls[0][1]?.params)).toEqual({target_type:'wallet',target_id:'82'})
+    expect(w.text()).toContain('这里列出全部钱包')
+    expect(w.text()).toContain('来源待核事件数0')
+    expect(w.text()).toContain('可用额度差额待核')
+  } finally { w.unmount(); get.mockRestore() }
+})
+
+it.each([
+ ['recorded', true, '2026-12-01T00:00:00Z → 2026-12-08T00:00:00Z'],
+ ['unknown_not_captured', false, '未采集，待核'],
+ ['unknown_invalid_term', true, '待核'],
+ ['no_extension', false, '未延长'],
+ ['legacy', false, '待核']
+] as const)('subscription receipt source %s', async (status, captured, expected) => {
+ const w = mount(History, { global, props: { paymentSources: true } })
+ const receipt = { order_id: '42', wallet_id: '8', currency: 'USD', paid_amount: '0.0000000000' }
+ const grant = { term_status: status, subscription_id: '9876543210987654321',
+   grant_starts_at: '2026-12-01T00:00:00Z', grant_expires_at: '2026-12-08T00:00:00Z',
+   receipt_snapshot: captured ? receipt : null, recognized_revenue: null }
+ const item = { ...receipt, paid_amount: '70', order_type: 'subscription', recognized_revenue: null,
+   ...(status === 'legacy' ? {} : { subscription_grant: grant }) }
+ vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { result: { items: [item,
+   { order_type: 'balance', subscription_grant: null }] } } })
+ await w.get('select').setValue('9')
+ await w.get('form').trigger('submit')
+ await flushPromises()
+ const [first, second] = w.findAll('dl')
+ expect(first.text()).toContain('实授期间' + expected)
+ expect(first.text()).toContain('原币收款快照' + (captured ? 'USD 0.0000000000' : '待核'))
+ expect(first.text()).toContain('已确认收入待核')
+ expect(first.text().includes('9876543210987654321')).toBe(status === 'recorded')
+ if (status !== 'recorded') expect(first.text()).not.toContain('2026-12')
+ expect(second.text()).not.toMatch(/实授期间|subscription_grant/)
+ w.unmount()
+})
+
+it.each(['unknown_legacy_audit','unknown_unsupported_term','recorded'])('reject reversed term and mismatched snapshot %s', async term_status => {
+ const w = mount(History, { global, props: { paymentSources: true } })
+ const item = { order_type:'subscription', order_id:'42', wallet_id:'8', recognized_revenue:null, cash_refund:null,
+   subscription_grant:{ term_status, grant_starts_at:'2026-12-08T00:00:00Z', grant_expires_at:'2026-12-01T00:00:00Z',
+    receipt_snapshot:{ order_id:'42', wallet_id:'9', currency:'USD', paid_amount:'210.0000000000' } } }
+ vi.spyOn(apiClient,'get').mockResolvedValue({data:{result:{items:[item]}}})
+ await w.get('select').setValue('9')
+ await w.get('form').trigger('submit')
+ await flushPromises()
+ const row = w.get('dl').text()
+ expect(row).toContain('实授期间待核')
+ expect(row).toContain('原币收款快照待核')
+ expect(row).toContain('现金退款待核')
+ expect(row).not.toMatch(/2026-12|210\.000/)
+ w.unmount()
+})
+
+import FinancialPanel from '../LedgerFinancial.vue'
+import fixture from './financial.fixture.json'
+import { readMonth as loadFinancialMonth } from '@/api/admin/ledger'
+const { report, page } = fixture
+const version = page.report_version
+const financialPanel = () => mount(FinancialPanel, { global, props: { version, report, allowed: true } })
+
+it('replays the PG snapshot, preserves signed contributions and binds cursor to metric and version', async () => {
+ const w = financialPanel()
+ expect(w.text()).toContain('¥-0.0100000000')
+ expect(w.text()).toContain('¥0.0000000000')
+ expect(w.text()).toContain('双侧已知 / 捕获请求 1 / 3')
+ expect(w.text()).toContain('支付、退款和汇率未核对')
+ const get = vi.spyOn(apiClient,'get').mockResolvedValueOnce({data:{result:{...page,next_cursor:'more'}}})
+   .mockResolvedValueOnce({data:{result:{...page,items:[]}}})
+ await w.findAll('article button')[4].trigger('click')
+ await flushPromises()
+ expect(w.get('li').text()).toContain('收入')
+ expect(w.text()).toContain('¥-0.0200000000')
+ expect(w.findAll('li strong').filter(n=>n.text()==='待核')).toHaveLength(2)
+ await w.findAll('button')[5].trigger('click')
+ await flushPromises()
+ expect(get.mock.calls.at(-1)?.[0]).toBe('/admin/operating-ledger/financial-entries')
+ expect(Object.fromEntries(get.mock.calls.at(-1)?.[1]?.params)).toEqual({version,metric:'operating_profit',cursor:'more'})
+ expect(w.text()).toContain('此版本无明细行')
+ w.unmount()
+ vi.restoreAllMocks()
+})
+
+it.each([true,false])('gates monthly fields and detail access %s', async allowed=>{
+ const range=period('2026-12')
+ vi.spyOn(apiClient,'get')
+ .mockResolvedValueOnce({data:{capabilities:{permissions:['ledger:read'],schema_version:'0.2-write-1',features:{
+   summary:true,recorded_monthly_subtotals:true,financial_monthly:allowed,financial_entries:false}}}})
+ .mockResolvedValueOnce({data:{schema_version,period:range,observed_request_count:"3",as_of:range.from,completeness:{requests:{}}}})
+ .mockResolvedValueOnce({data:{result:{period:range,report_version:version,financial:report}}})
+ const data=await loadFinancialMonth('2026-12',new AbortController().signal)
+ expect(data.financial).toEqual(allowed?report:undefined)
+ expect(data.detailsAllowed).toBe(false)
+ const w=financialPanel()
+ await w.setProps({allowed:false})
+ expect(w.find('button').exists()).toBe(false)
+ w.unmount()
+ vi.restoreAllMocks()
+})
+
+it('keeps full captured coverage partial, clears missing fields, limited and legacy reports',async()=>{
+ const w=financialPanel()
+ await w.setProps({report:{...report,operating_profit:{...report.operating_profit,coverage:{...report.operating_profit.coverage,numerator:'3'}}}})
+ expect(w.text()).toContain('3 / 3')
+ expect(w.text()).toContain('全站收入和利润待核')
+ await w.setProps({report:{}})
+ expect(w.text()).not.toContain('¥')
+ await w.setProps({report:{...report,entries_available:false}})
+ expect(w.text()).toContain('缩小期间')
+ expect(w.find('button').exists()).toBe(false)
+ expect(w.text()).not.toContain('¥')
+ await w.setProps({report:null})
+ expect(w.text()).toContain('此版本未提供试算')
+ w.unmount()
+})
+
+it.each([['LEDGER_REPORT_FEATURE_UNAVAILABLE','旧版快照'],['LEDGER_FINANCIAL_DETAILS_UNAVAILABLE','缩小期间'],['403','无明细权限'],['stale','读取失败']])('rejects unavailable or inconsistent details %s',async(reason,message)=>{
+ const w=financialPanel()
+ const get=vi.spyOn(apiClient,'get')
+ if(reason==='stale') get.mockResolvedValueOnce({data:{result:{...page,report_version:id}}})
+ else get.mockRejectedValueOnce({status:reason==='403'?403:409,reason})
+ await w.findAll('article button')[4].trigger('click')
+ await flushPromises()
+ expect(w.get('[role=alert]').text()).toContain(message)
+ expect(w.find('li strong').exists()).toBe(false)
+ w.unmount()
+ vi.restoreAllMocks()
+})
+
+it('discards late responses after switching versions and revoking access',async()=>{
+ const w=financialPanel()
+ let finish!: () => void
+ const get=vi.spyOn(apiClient,'get').mockImplementationOnce(()=>new Promise(resolve=>{
+   finish=()=>resolve({data:{result:page}} as never)
+ }))
+ await w.findAll('article button')[4].trigger('click')
+ expect(w.get('[role=status]').text()).toContain('读取中')
+ await w.setProps({version:id,allowed:false,report:null})
+ expect(get.mock.calls[0][1]?.signal?.aborted).toBe(true)
+ finish()
+ await flushPromises()
+ expect(w.text()).not.toContain(version)
+ expect(w.find('li strong').exists()).toBe(false)
+ w.unmount()
+ vi.restoreAllMocks()
 })
 
 import subReport from './sub48.json'

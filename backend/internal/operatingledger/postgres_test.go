@@ -263,7 +263,35 @@ func TestPostgresCaptureShadowFreezeReleaseAndFailure(t *testing.T) {
 	id := user(t, "10.00000001")
 	// Untagged credits are unknown sources, not invented sales income.
 	mustExec(t, `UPDATE users SET balance=balance+5 WHERE id=$1`, id)
-	…511 tokens truncated…_failure ON operating_ledger_events`)
+	repo := repository.NewUsageBillingRepository(nil, pg)
+	hold := &service.BatchImageBalanceHoldCommand{UserID: id, APIKeyID: 900001, BatchID: "hold-A", RequestID: "hold-A-request", HoldAmount: 4}
+	_, e := repo.ReserveBatchImageBalance(ctx, hold)
+	require.NoError(t, e)
+	// Interleaved later credit must not be released instead of the original lot.
+	mustExec(t, `UPDATE users SET balance=balance+2 WHERE id=$1`, id)
+	_, e = repo.CaptureBatchImageBalance(ctx, &service.BatchImageBalanceHoldCommand{UserID: id, APIKeyID: 900001, BatchID: "hold-A", RequestID: "capture-A", HoldAmount: 4, ActualAmount: 1.12345678})
+	require.NoError(t, e)
+	n, e := s.ProcessWallet(ctx, id, 500)
+	require.NoError(t, e)
+	require.Greater(t, n, 0)
+	n, e = s.ProcessWallet(ctx, id, 500)
+	require.NoError(t, e)
+	require.Zero(t, n)
+	var available, frozen, consumed string
+	require.NoError(t, pg.QueryRow(`SELECT SUM(available)::text,SUM(frozen)::text,SUM(consumed)::text FROM operating_ledger_lots WHERE user_id=$1`, id).Scan(&available, &frozen, &consumed))
+	require.Equal(t, "15.8765432300", available)
+	require.Equal(t, "0.0000000000", frozen)
+	require.Equal(t, "1.1234567800", consumed)
+	// On outbox failure the original wallet write and event_seq both roll back.
+	mustExec(t, `CREATE FUNCTION ledger_event_test_fail() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN IF NEW.source->>'request_id'='fail-outbox' THEN RAISE EXCEPTION 'outbox unavailable'; END IF; RETURN NEW;END $$`)
+	mustExec(t, `CREATE TRIGGER ledger_event_test_failure BEFORE INSERT ON operating_ledger_events FOR EACH ROW EXECUTE FUNCTION ledger_event_test_fail()`)
+	cmd := &service.UsageBillingCommand{UserID: id, APIKeyID: 900001, RequestID: "fail-outbox", BalanceCost: 1}
+	_, e = repo.Apply(ctx, cmd)
+	require.Error(t, e)
+	var balance string
+	require.NoError(t, pg.QueryRow(`SELECT balance::text FROM users WHERE id=$1`, id).Scan(&balance))
+	require.Equal(t, "15.87654323", balance)
+	mustExec(t, `DROP TRIGGER ledger_event_test_failure ON operating_ledger_events`)
 	mustExec(t, `DROP FUNCTION ledger_event_test_fail()`)
 	result, e := repo.Apply(ctx, cmd)
 	require.NoError(t, e)
