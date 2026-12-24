@@ -156,7 +156,7 @@ it('rejects zero and combines the expense and its payment in one operation', asy
 })
 it('hides disabled write actions and shows unknown profit, not zero', async () => {
   get.mockResolvedValueOnce({ data:{ capabilities:{...cap,permissions:['ledger:read']} } })
-    .mockImplementationOnce(async (_,config) => ({ data:{schema_version:'0.2-read-1', period:Object.fromEntries(config!.params), as_of:new Date().toISOString(), observed_request_count:'0', completeness:{requests:{}}} }))
+    .mockImplementationOnce(async (_,config) => ({ data:{schema_version:'0.2-read-2', period:Object.fromEntries(config!.params), as_of:new Date().toISOString(), observed_request_count:'0', completeness:{requests:{}}} }))
   const app = mount(Ledger,{ global })
   await flushPromises()
   expect(app.get('article').text()).toContain('待核')
