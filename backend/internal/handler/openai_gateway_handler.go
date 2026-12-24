@@ -1202,7 +1202,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						return
 					}
 					if _, _, pinned := service.IdentityTargetFromContext(c.Request.Context()); pinned {
-						if c.Writer.Size() == writerSizeBeforeForward && service.RetryIdentityProbe(c.Request.Context(), failoverErr.StatusCode) {
+						if service.OpenAICompactKeepaliveAdjustedWrittenSize(c) == writerSizeBeforeForward && service.RetryIdentityProbe(c.Request.Context(), failoverErr.StatusCode) {
 							continue
 						}
 						h.handleFailoverExhausted(c, failoverErr, streamStarted)
@@ -1255,7 +1255,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 						return
 					}
 					switchCount++
-					if h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr.StatusCode, switchCount, &oauth429FailoverState) {
+					if h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr, switchCount, &oauth429FailoverState) {
 						h.handleFailoverExhausted(c, lastFailoverErr, streamStarted)
 						return
 					}
@@ -1888,7 +1888,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 						return
 					}
 					if _, _, pinned := service.IdentityTargetFromContext(c.Request.Context()); pinned {
-						if c.Writer.Size() == writerSizeBeforeForward && service.RetryIdentityProbe(c.Request.Context(), failoverErr.StatusCode) {
+						if service.OpenAICompactKeepaliveAdjustedWrittenSize(c) == writerSizeBeforeForward && service.RetryIdentityProbe(c.Request.Context(), failoverErr.StatusCode) {
 							continue
 						}
 						h.handleAnthropicFailoverExhausted(c, failoverErr, streamStarted)
@@ -1925,7 +1925,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 						return
 					}
 					switchCount++
-					if h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr.StatusCode, switchCount, &oauth429FailoverState) {
+					if h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr, switchCount, &oauth429FailoverState) {
 						h.handleAnthropicFailoverExhausted(c, failoverErr, streamStarted)
 						return
 					}
@@ -3448,7 +3448,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			return false
 		}
 		switchCount++
-		if h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr.StatusCode, switchCount, &oauth429FailoverState) {
+		if h.gatewayService.ShouldStopOpenAIOAuth429Failover(account, failoverErr, switchCount, &oauth429FailoverState) {
 			closeOpenAIWSFailoverExhausted(c, wsConn, failoverErr)
 			return false
 		}
