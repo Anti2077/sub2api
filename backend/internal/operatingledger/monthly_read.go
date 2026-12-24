@@ -218,7 +218,16 @@ func (s *Store) refreshMonthly(ctx context.Context, compute func(context.Context
 // LogReadStage records correlation and diagnostic classifications without SQL,
 // bound arguments, driver messages, or any financial values.
 func LogReadStage(correlationID, stage string, started time.Time, err error) {
-	outcome, code, sqlstate := "success", "none", "none"
+	if err == nil {
+		log.Printf("[OperatingLedger] read_stage stage=%s correlation_id=%s outcome=success elapsed_ms=%d", stage, correlationID, time.Since(started).Milliseconds())
+		return
+	}
+	var pending *Error
+	if errors.As(err, &pending) && pending.Code == "LEDGER_REPORT_PENDING" {
+		log.Printf("[OperatingLedger] read_stage stage=%s correlation_id=%s outcome=pending elapsed_ms=%d", stage, correlationID, time.Since(started).Milliseconds())
+		return
+	}
+	outcome, code, sqlstate := "failed", "internal_error", "none"
 	if err != nil {
 		outcome, code = "failed", "internal_error"
 		var pe *pq.Error

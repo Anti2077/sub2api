@@ -125,7 +125,7 @@ func (s *Store) Report(ctx context.Context, p Period) (*MonthlyReport, error) {
 	}
 	r.Financial, r.FinancialEntries, e = financialReport(ctx, tx, p)
 	if errors.Is(e, errFinancialDetailLimit) {
-		r.Financial, r.FinancialEntries, e = unavailableFinancialReport(), nil, nil
+		r.Financial, r.FinancialEntries = unavailableFinancialReport(), nil
 		// A detail limit is a calculation failure, not proof that cutover is
 		// absent. Preserve the actual financial boundary even in this fallback.
 		var effective time.Time
