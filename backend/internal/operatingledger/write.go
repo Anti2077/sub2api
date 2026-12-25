@@ -33,6 +33,18 @@ type Store struct{ db *sql.DB }
 
 func NewStore(db *sql.DB) *Store { return &Store{db} }
 
+// InitializationStatus reads financial cutover and runtime processing as
+// separate facts. Runtime activation is never used to infer financial cutover.
+func (s *Store) InitializationStatus(ctx context.Context) (financialCutover, runtimeStatus string, err error) {
+	if !s.Available() {
+		return "unknown", "unknown", errors.New("ledger unavailable")
+	}
+	err = s.db.QueryRowContext(ctx, `SELECT
+ CASE WHEN EXISTS(SELECT 1 FROM operating_ledger_financial_cutover WHERE singleton) THEN 'recorded_unreconciled' ELSE 'not_initialized' END,
+ COALESCE((SELECT status FROM operating_ledger_runtime WHERE id=1),'unavailable')`).Scan(&financialCutover, &runtimeStatus)
+	return financialCutover, runtimeStatus, err
+}
+
 // Payload is a closed command schema. Empty fields are removed by normalization.
 // All monetary values, ids and versions are strings on the wire.
 type Payload struct {

@@ -18,7 +18,7 @@ const global = {
     }),
   ],
 }
-const schema_version = '0.2-read-1'
+const schema_version = '0.2-read-2'
 it('encodes Beijing period through the real interceptor and clears stale rows', async () => {
   const urls: string[] = []
   let mode = 'ok'
@@ -868,4 +868,64 @@ it('blocks reversing another reversal and respects individual feature denial',as
  expect(w.find('option[value="23"]').exists()).toBe(true)
  w.unmount()
  vi.restoreAllMocks()
+})
+
+it.each([
+  [{ status: 503 }, '暂不可用'],
+  [{ status: 202, reason: 'LEDGER_REPORT_PENDING' }, '正在生成'],
+  [{ status: 503, reason: 'LEDGER_REPORT_TIMEOUT' }, '读取超时'],
+  [{ status: 0, code: 'ECONNABORTED' }, '读取超时'],
+  [{ status: 403 }, '没有经营核算读取权限']
+])('shows safe report feedback and resets diagnostics on retry %j', async (failure, message) => {
+  const get = vi.spyOn(apiClient, 'get')
+    .mockRejectedValueOnce({ ...failure, message: 'SELECT private', metadata: { request_id: 'req-123' } })
+    .mockRejectedValueOnce({ status: 503, metadata: { request_id: 'SELECT private' } })
+  const app = mount(Ledger, { global })
+  try {
+    await flushPromises()
+    const alert = () => app.get('[role="alert"], [role="status"]').text()
+    expect(alert()).toContain(message)
+    expect(alert()).toContain('req-123')
+    expect(alert()).not.toContain('SELECT')
+    const month = app.get<HTMLInputElement>('input[type=month]').element.value
+    if (failure.status === 202) await new Promise(resolve => setTimeout(resolve, 2100))
+    await app.get('button').trigger('click')
+    await flushPromises()
+    expect(alert()).not.toMatch(/req-123|SELECT/)
+    expect(app.get<HTMLInputElement>('input[type=month]').element.value).toBe(month)
+  } finally {
+    app.unmount()
+    get.mockRestore()
+  }
+})
+
+it('retries a failed monthly read for the same Beijing month without inventing costs', async () => {
+  const range = period('2026-12')
+  const cap = { data: { capabilities: { schema_version: '0.2-write-1', permissions: ['ledger:read'],
+    features: { summary: true, recorded_monthly_subtotals: true } } } }
+  const summary = { data: { schema_version, period: range, observed_request_count: '2',
+    completeness: { requests: { status: 'unknown' } }, as_of: '2026-12-23T00:00:00Z' } }
+  const get = vi.spyOn(apiClient, 'get').mockRejectedValueOnce({ status: 403 })
+    .mockResolvedValueOnce(cap).mockResolvedValueOnce(summary)
+    .mockRejectedValueOnce({ status: 503, metadata: { request_id: 'monthly-123' } })
+    .mockResolvedValueOnce(cap).mockResolvedValueOnce(summary)
+    .mockResolvedValueOnce({ data: { result: { period: range, cash_in: { currency: 'CNY', known_total: '12.50', status: 'known' } } } })
+  const app = mount(Ledger, { global })
+  try {
+    await flushPromises()
+    const input = app.get<HTMLInputElement>('input[type=month]')
+    if (input.element.value === '2026-12') await app.get('button').trigger('click')
+    else await input.setValue('2026-12')
+    await flushPromises()
+    expect(app.get('[role=alert]').text()).toContain('monthly-123')
+    await app.get('button').trigger('click')
+    await flushPromises()
+    expect(app.find('[role=alert]').exists()).toBe(false)
+    expect(app.text()).toContain('¥12.50')
+    expect(app.text()).toContain('上游成本待核')
+    expect(app.text()).not.toContain('账本尚未初始化')
+  } finally {
+    app.unmount()
+    get.mockRestore()
+  }
 })

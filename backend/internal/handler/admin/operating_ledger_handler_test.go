@@ -2,6 +2,7 @@ package admin
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -140,7 +141,11 @@ func TestOperatingLedgerSummarySQLToHTTP(t *testing.T) {
 	})
 	from := time.Date(2026, 11, 30, 16, 0, 0, 0, time.UTC)
 	to := time.Date(2026, 12, 31, 16, 0, 0, 0, time.UTC)
-	mock.ExpectQuery(regexp.QuoteMeta("SELECT COUNT(*), statement_timestamp() FROM ( SELECT api_key_id, request_id FROM usage_logs WHERE created_at >= $1 AND created_at < $2 AND created_at <= statement_timestamp() GROUP BY api_key_id, request_id ) observed_requests")).WithArgs(from, to).WillReturnRows(sqlmock.NewRows([]string{"count", "as_of"}).AddRow(42, time.Date(2026, 12, 20, 13, 0, 0, 0, time.UTC)))
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT COUNT(*), statement_timestamp(), EXISTS(SELECT 1 FROM operating_ledger_financial_cutover WHERE singleton) FROM ( SELECT api_key_id, request_id FROM usage_logs WHERE created_at >= $1 AND created_at < $2 AND created_at <= statement_timestamp() GROUP BY api_key_id, request_id ) observed_requests")).WithArgs(from, to).WillReturnRows(sqlmock.NewRows([]string{"count", "as_of", "cutover"}).AddRow(42, time.Date(2026, 12, 20, 13, 0, 0, 0, time.UTC), false))
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	require.NoError(t, err)
+	mock.ExpectQuery("SELECT \\(SELECT COALESCE\\(SUM\\(amount\\),0\\)::text FROM operating_ledger_cash").WithArgs(from.In(loc), to.In(loc)).WillReturnRows(sqlmock.NewRows([]string{"cash_in", "cash_out", "expenses"}).AddRow("12.50", "0", "0"))
+	mock.ExpectQuery("SELECT r.status,v.version::text").WillReturnRows(sqlmock.NewRows([]string{"status", "version", "activation_id", "activated_at", "policy", "snapshot_wallets", "pending_wallets", "pending_events", "failed_wallets", "last_attempt_at", "last_success_at"}).AddRow("active", "2", nil, nil, "shadow_fifo_v1", "0", "0", "0", "0", nil, time.Date(2026, 12, 20, 13, 0, 0, 0, time.UTC)))
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
@@ -208,6 +213,7 @@ func TestOperatingLedgerCapabilitiesReflectCallerGrants(t *testing.T) {
 				}
 				c.Next()
 			})
+			mock.ExpectQuery("SELECT.*CASE WHEN EXISTS").WillReturnRows(sqlmock.NewRows([]string{"cutover", "runtime"}).AddRow("not_initialized", "active"))
 			r.GET("/api/v1/admin/operating-ledger/capabilities", NewOperatingLedgerHandler(db).Capabilities)
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/admin/operating-ledger/capabilities", nil))
@@ -219,6 +225,9 @@ func TestOperatingLedgerCapabilitiesReflectCallerGrants(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
 			effective := body.Data.Capabilities
+			require.Equal(t, "not_initialized", effective.LedgerStatus, "active runtime must not imply financial cutover")
+			require.Equal(t, "not_initialized", effective.FinancialCutoverStatus)
+			require.Equal(t, "active", effective.RuntimeStatus)
 			require.ElementsMatch(t, tc.permissions, effective.Permissions)
 			require.Equal(t, tc.readOnly, effective.ReadOnly)
 			for _, name := range []string{"subscription_settlements", "subscription_refunds", "subscription_refund_reversals", "financial_cutover", "runtime_control", "redeem_batches", "sales", "expenses", "expense_payments", "expense_reversals", "cash_refund_recording", "operation_lookup", "shadow_fifo", "procurements", "income_evidence", "cost_evidence"} {
@@ -234,4 +243,41 @@ func TestOperatingLedgerCapabilitiesReflectCallerGrants(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOperatingLedgerMonthlyReturnsRetryablePendingForColdRead(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer func() {
+		mock.ExpectClose()
+		require.NoError(t, db.Close())
+		require.NoError(t, mock.ExpectationsWereMet())
+	}()
+	p, err := operatingledger.ParsePeriod("2026-12-01T00:00:00+08:00", "2027-01-01T00:00:00+08:00", operatingledger.Timezone)
+	require.NoError(t, err)
+	mock.ExpectQuery("SELECT q.report_id::text,q.failure_code").WithArgs("admin_global_v1", p.From.UTC().Format(time.RFC3339Nano), p.To.UTC().Format(time.RFC3339Nano), operatingledger.Timezone, "monthly_read_v1").
+		WillReturnError(sql.ErrNoRows)
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT pg_try_advisory_xact_lock\\(1396853831,3\\)").WillReturnRows(sqlmock.NewRows([]string{"admitted"}).AddRow(true))
+	mock.ExpectExec("DELETE FROM operating_ledger_monthly_reads").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery("INSERT INTO operating_ledger_monthly_reads").WithArgs("admin_global_v1", p.From.UTC().Format(time.RFC3339Nano), p.To.UTC().Format(time.RFC3339Nano), operatingledger.Timezone, "monthly_read_v1").
+		WillReturnRows(sqlmock.NewRows([]string{"admitted"}).AddRow(true))
+	mock.ExpectCommit()
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 1})
+		c.Set(string(middleware.ContextKeyUserRole), "admin")
+		c.Next()
+	})
+	r.GET("/api/v1/admin/operating-ledger/monthly", NewOperatingLedgerHandler(db).Monthly)
+	request := "/api/v1/admin/operating-ledger/monthly" + ledgerSummaryQuery
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, request, nil))
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	require.Equal(t, "5", w.Header().Get("Retry-After"))
+	require.Contains(t, w.Body.String(), `"reason":"LEDGER_REPORT_PENDING"`)
+	require.Contains(t, w.Body.String(), `"retryable":"true"`)
+	require.NotContains(t, w.Body.String(), "query")
 }

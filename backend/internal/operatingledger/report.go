@@ -19,6 +19,8 @@ type RecordedTotals struct {
 	Reason   string `json:"reason"`
 }
 type MonthlyReport struct {
+	SnapshotStatus              string                       `json:"snapshot_status,omitempty"`
+	RefreshStatus               string                       `json:"refresh_status,omitempty"`
 	Financial                   *FinancialReport             `json:"financial,omitempty"`
 	FinancialEntries            []FinancialEntry             `json:"financial_entries,omitempty"`
 	RequestCosts                *RequestCostCoverage         `json:"request_costs"`
@@ -46,9 +48,11 @@ type MonthlyReport struct {
 // Report uses one repeatable-read snapshot for all totals and per-wallet
 // progress. Known recorded cash is not a claim that all historical cash exists.
 func (s *Store) Report(ctx context.Context, p Period) (*MonthlyReport, error) {
-	if _, e := ParsePeriod(p.From.Format(time.RFC3339Nano), p.To.Format(time.RFC3339Nano), p.Timezone); e != nil {
+	validated, e := ParsePeriod(p.From.Format(time.RFC3339Nano), p.To.Format(time.RFC3339Nano), p.Timezone)
+	if e != nil {
 		return nil, e
 	}
+	p = validated
 	tx, e := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
 	if e != nil {
 		return nil, e
@@ -121,10 +125,31 @@ func (s *Store) Report(ctx context.Context, p Period) (*MonthlyReport, error) {
 	}
 	r.Financial, r.FinancialEntries, e = financialReport(ctx, tx, p)
 	if errors.Is(e, errFinancialDetailLimit) {
-		r.Financial, r.FinancialEntries, e = unavailableFinancialReport(), nil, nil
+		r.Financial, r.FinancialEntries = unavailableFinancialReport(), nil
+		// A detail limit is a calculation failure, not proof that cutover is
+		// absent. Preserve the actual financial boundary even in this fallback.
+		var effective time.Time
+		e = tx.QueryRowContext(ctx, `SELECT effective_at FROM operating_ledger_financial_cutover WHERE singleton`).Scan(&effective)
+		if errors.Is(e, sql.ErrNoRows) {
+			e = nil
+		} else if e == nil {
+			r.Financial.Cutover = FinancialCutover{Status: "active", EffectiveAt: &effective, OpeningReconciled: true}
+			r.Financial.BlockedReasons = []string{"financial_detail_limit_exceeded_narrow_period", "business_coverage_incomplete_not_complete_accounts"}
+		}
 	}
 	if e != nil {
 		return nil, e
+	}
+	if r.Financial.Cutover.Status == "not_initialized" {
+		r.LedgerStatus = "not_initialized"
+	} else {
+		warnings := r.Warnings[:0]
+		for _, warning := range r.Warnings {
+			if warning != "production_cutover_not_initialized" {
+				warnings = append(warnings, warning)
+			}
+		}
+		r.Warnings = warnings
 	}
 	r.ReportVersion = uuid.NewString()
 	raw, e := json.Marshal(r)
