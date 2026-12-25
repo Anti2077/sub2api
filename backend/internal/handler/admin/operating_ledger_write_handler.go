@@ -1,11 +1,13 @@
 package admin
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/operatingledger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
@@ -43,7 +45,16 @@ func ledgerFailure(c *gin.Context, e error) {
 	}
 	var le *operatingledger.Error
 	if errors.As(e, &le) {
-		response.ErrorWithDetails(c, le.Status, le.Message, le.Code, map[string]string{"request_id": c.GetString("operating_ledger_request_id"), "field": le.Field})
+		metadata := map[string]string{"request_id": c.GetString("operating_ledger_request_id"), "field": le.Field}
+		if le.Code == "LEDGER_REPORT_PENDING" || le.Code == "LEDGER_REPORT_TIMEOUT" {
+			metadata["retryable"] = "true"
+			c.Header("Retry-After", "5")
+		}
+		if le.Code == "LEDGER_REPORT_PENDING" {
+			response.ErrorWithDetails(c, http.StatusAccepted, le.Message, le.Code, metadata)
+			return
+		}
+		response.ErrorWithDetails(c, le.Status, le.Message, le.Code, metadata)
 		return
 	}
 	response.ErrorWithDetails(c, 503, "Ledger operation unavailable; query operation before retrying", "LEDGER_UNAVAILABLE", map[string]string{"request_id": c.GetString("operating_ledger_request_id"), "retryable": "true"})
@@ -187,11 +198,15 @@ func (h *OperatingLedgerHandler) Monthly(c *gin.Context) {
 		return
 	}
 	var r *operatingledger.MonthlyReport
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+	defer cancel()
+	started := time.Now()
 	if version := c.Query("version"); version != "" {
-		r, e = h.store.StoredReport(c.Request.Context(), version, p)
+		r, e = h.store.StoredReport(ctx, version, p)
 	} else {
-		r, e = h.store.Report(c.Request.Context(), p)
+		r, e = h.store.Monthly(ctx, p)
 	}
+	operatingledger.LogReadStage(c.GetString("operating_ledger_request_id"), "monthly_read", started, e)
 	if e != nil {
 		ledgerFailure(c, e)
 		return

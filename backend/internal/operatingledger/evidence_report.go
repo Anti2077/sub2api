@@ -10,6 +10,19 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// Aggregate allocations once rather than rescanning them for every fact.
+// The left join preserves facts without allocation and missing credit remains
+// an observed gap, never evidence of a zero supplier cost.
+const evidenceUnmappedSQL = `SELECT $3::bigint::text,
+ COALESCE(SUM(GREATEST(f.balance_charge-COALESCE(a.allocated_credit,0),0)),0)::text,
+ COUNT(*) FILTER(WHERE benefit_charge>0 OR subscription_charge>0)::text,
+ COUNT(*) FILTER(WHERE balance_charge=0)::text
+ FROM operating_ledger_billing_facts f
+ LEFT JOIN operating_ledger_events e ON e.event_id=f.event_id
+ LEFT JOIN (SELECT billing_fact_id,SUM(credit) allocated_credit
+ FROM operating_ledger_allocations WHERE kind IN ('consume','unfunded_consume') GROUP BY billing_fact_id) a ON a.billing_fact_id=f.id
+ WHERE f.phase IN ('settle','image_capture') AND COALESCE(e.occurred_at,f.observed_at)>=$1 AND COALESCE(e.occurred_at,f.observed_at)<$2`
+
 // EvidenceConsumption is a restatable shadow subset, never total business
 // profit. Expenses and prepaid cash are disclosed separately to avoid counting
 // an attested supplier cost twice (including free customer credits).
@@ -59,7 +72,7 @@ func evidenceConsumption(ctx context.Context, tx *sql.Tx, p Period) (*EvidenceCo
 		return nil, e
 	}
 	r := &EvidenceConsumption{Revenue: subsetMoney(revenue, rn), Cost: subsetMoney(cost, cn), PairedRevenue: subsetMoney(pairedRevenue, pn), PairedCost: subsetMoney(pairedCost, pn), PairedContribution: subsetMoney(pairedRevenue.Sub(pairedCost), pn), Coverage: map[string]Coverage{"income": creditCoverage(revCredit, total), "cost": creditCoverage(costCredit, total), "paired": creditCoverage(pairedCredit, total)}, Policy: "shadow_fifo_v1", EvidenceTrust: "application_and_operator_evidence_not_supplier_verified", Complete: false}
-	e = tx.QueryRowContext(ctx, `SELECT $3::bigint::text,COALESCE(SUM(GREATEST(f.balance_charge-COALESCE((SELECT SUM(a.credit) FROM operating_ledger_allocations a WHERE a.billing_fact_id=f.id AND a.kind IN ('consume','unfunded_consume')),0),0)),0)::text,COUNT(*) FILTER(WHERE benefit_charge>0 OR subscription_charge>0)::text,COUNT(*) FILTER(WHERE balance_charge=0)::text FROM operating_ledger_billing_facts f LEFT JOIN operating_ledger_events e ON e.event_id=f.event_id WHERE f.phase IN ('settle','image_capture') AND COALESCE(e.occurred_at,f.observed_at)>=$1 AND COALESCE(e.occurred_at,f.observed_at)<$2`, p.From, p.To, n).Scan(&r.AllocationCount, &r.UnmappedRequestCredit, &r.NonWalletRequestCount, &r.ZeroWalletRequestCount)
+	e = tx.QueryRowContext(ctx, evidenceUnmappedSQL, p.From, p.To, n).Scan(&r.AllocationCount, &r.UnmappedRequestCredit, &r.NonWalletRequestCount, &r.ZeroWalletRequestCount)
 	return r, e
 }
 

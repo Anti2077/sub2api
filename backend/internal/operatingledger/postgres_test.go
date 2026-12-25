@@ -82,6 +82,26 @@ func mustExec(t *testing.T, q string, args ...any) {
 	_, e := pg.Exec(q, args...)
 	require.NoError(t, e)
 }
+
+// Monthly HTTP now returns a retryable pending response for cold reads. The
+// integration HTTP harness has no background app worker, so advance one
+// durable queue item explicitly between requests to verify the user contract.
+func requestMonthlyHTTP(t *testing.T, request func(string, string, string, any) (int, map[string]any), path, role string) (int, map[string]any) {
+	t.Helper()
+	for attempt := 0; attempt < 64; attempt++ {
+		status, body := request("GET", path, role, nil)
+		if status != 202 || body["reason"] != "LEDGER_REPORT_PENDING" {
+			return status, body
+		}
+		worked, err := ledger.NewStore(pg).RefreshMonthly(context.Background())
+		require.NoError(t, err)
+		if !worked {
+			t.Fatalf("monthly request stayed pending with no queued refresh: %s", path)
+		}
+	}
+	t.Fatalf("monthly request remained pending after bounded refreshes: %s", path)
+	return 0, nil
+}
 func unique(t *testing.T, suffix string) string {
 	return t.Name() + suffix + fmt.Sprint(time.Now().UnixNano())
 }

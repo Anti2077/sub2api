@@ -13,17 +13,21 @@ import { evidenceKeys, metrics, money, readMonth } from '@/api/admin/ledger'
 const { locale, t } = useI18n()
 const copy = computed(() => locale.value.startsWith('zh') ? {
   month: '月份 · 北京时间', retry: '重试', refresh: '刷新', loading: '正在读取月报…',
+  timeout: '月报读取超时，请稍后重试。', unavailable: '月报服务暂不可用，请稍后重试。',
+  preparing: '月报正在生成，请稍后重试。', generation: '月报生成失败，请稍后重试。', request: '请求编号',
   denied: '没有经营核算读取权限', failed: '月报读取失败', invalid: '请选择有效月份',
   unknown: '待核', pending: '待处理', na: '不适用', queue: '待处理钱包事件（全部月份）',
-  info: '账本尚未初始化，币种与汇率待核。仅统计留存日志内按 API Key 和请求 ID 去重的请求。',
+  info: '本月金额暂不可用，待核金额不计为零。仅统计留存日志内按 API Key 和请求 ID 去重的请求。',
   count: '日志观测请求', coverage: '请求核算覆盖', empty: '本月暂无观测请求',
   names: ['已配对毛利', '已确认收入', '实际成本', '运营费用', '现金流入', '现金流出'],
   readonly: '只读 · 售码实收与补账暂未开放', stamp: '数据截至'
 } : {
   month: 'Month · Beijing time', retry: 'Retry', refresh: 'Refresh', loading: 'Loading report…',
+  timeout: 'Report timed out. Retry shortly.', unavailable: 'Report temporarily unavailable. Retry shortly.',
+  preparing: 'Report is being prepared. Retry shortly.', generation: 'Report generation failed. Retry shortly.', request: 'Request ID',
   denied: 'Ledger read access required', failed: 'Could not load report', invalid: 'Choose a valid month',
   unknown: 'Unverified', pending: 'Pending', na: 'N/A', queue: 'Pending wallet events · all months',
-  info: 'Ledger uninitialized. Currency and rates unverified. Retained logs only, deduplicated by API key and request ID.',
+  info: 'Amounts unavailable. Unverified amounts are not zero. Retained logs only, deduplicated by API key and request ID.',
   count: 'Observed requests', coverage: 'Request coverage', empty: 'No requests observed this month',
   names: ['Paired margin', 'Recognized revenue', 'Actual cost', 'Operating expenses', 'Cash in', 'Cash out'],
   readonly: 'Read only · Sales and reconciliation unavailable', stamp: 'As of'
@@ -54,20 +58,41 @@ function saved() {
 }
 watch([month,version], () => { panel.value = undefined; notice.value = '' })
 const result = ref<Awaited<ReturnType<typeof readMonth>>>()
-const error = ref<'denied' | 'failed' | 'invalid'>()
+const requestId = ref('')
+const cooling = ref(false)
+const error = ref<'generation' | 'timeout' | 'unavailable' | 'preparing' | 'denied' | 'failed' | 'invalid'>()
+const summary = computed(() => result.value?.summary)
 const coverage = computed(() => result.value?.row.completeness.requests)
 watch([month, refresh, version], async ([selected], _, cleanup) => {
   const controller = new AbortController()
-  cleanup(() => controller.abort())
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  cooling.value = false
+  cleanup(() => { controller.abort(); clearTimeout(retryTimer) })
   result.value = undefined
   error.value = undefined
+  requestId.value = ''
   try {
     const data = await readMonth(selected, controller.signal, version.value || undefined)
     if (!controller.signal.aborted) result.value = data
   } catch (e) {
     if (controller.signal.aborted) return
-    const status = (e as { status?: number })?.status
-    error.value = status === 403 ? 'denied' : status === 400 || e instanceof RangeError ? 'invalid' : 'failed'
+    const failure = e as { status?: number; code?: string; reason?: string; metadata?: { request_id?: unknown; reason?: string; retry_after_ms?: unknown } } | null
+    const id = failure?.metadata?.request_id
+    if (typeof id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(id)) requestId.value = id
+    const status = failure?.status
+    const reason = failure?.metadata?.reason ?? failure?.reason
+    if (status === 403) error.value = 'denied'
+    else if (status === 400 || e instanceof RangeError) error.value = 'invalid'
+    else if (status === 202 && (reason === 'LEDGER_REPORT_PENDING' || failure?.code === 'LEDGER_REPORT_PENDING')) {
+      error.value = 'preparing'
+      cooling.value = true
+      const delay = Number(failure?.metadata?.retry_after_ms)
+      retryTimer = setTimeout(() => { cooling.value = false }, delay >= 1000 && delay <= 60000 ? delay : 2000)
+    }
+    else if (status === 503 && reason === 'LEDGER_REPORT_GENERATION_FAILED') error.value = 'generation'
+    else if (status === 504 || status === 408 || reason === 'LEDGER_REPORT_TIMEOUT' ||
+      failure?.code === 'ECONNABORTED' || failure?.code === 'ETIMEDOUT') error.value = 'timeout'
+    else error.value = status === 503 ? 'unavailable' : 'failed'
   }
 }, { immediate: true })
 </script>
@@ -80,11 +105,34 @@ watch([month, refresh, version], async ([selected], _, cleanup) => {
         <label class="text-sm">{{ copy.month }}
           <input v-model="month" type="month" :disabled="locked" class="input max-w-full dark:[color-scheme:dark]" />
         </label>
-        <button class="btn btn-primary" :disabled="locked || (!error && !result)" @click="refresh++">
+        <button class="btn btn-primary" :disabled="locked || cooling || (!error && !result)" @click="refresh++">
           {{ error ? copy.retry : copy.refresh }}
         </button>
       </header>
       <p v-if="notice" role="status">{{ notice }}</p>
+      <p v-if="result?.stale || result?.refreshState" role="status" class="card p-3">
+        <span v-if="result.stale">{{ zh ? '当前展示旧快照。' : 'Showing an older snapshot. ' }}</span>
+        <span v-if="result.refreshState === 'pending'">{{ zh ? '正在刷新，稍后点击刷新查看。' : 'Updating. Refresh again shortly.' }}</span>
+        <span v-else-if="result.refreshState === 'failed'">{{ zh ? '刷新失败，已保留快照，请重试。' : 'Refresh failed. Snapshot retained. Retry.' }}</span>
+      </p>
+      <section v-if="summary" class="card space-y-2 break-words p-4">
+        <p v-if="summary.runtime">
+          {{ zh ? '实时账本' : 'Live ledger' }} · {{ zh ? runtimeLabels[summary.runtime.status] ?? copy.unknown : summary.runtime.status }}
+          · v{{ summary.runtime.version }}
+          · {{ zh ? '最近成功' : 'Last success' }}
+          {{ summary.runtime.last_success_at && Number.isFinite(Date.parse(summary.runtime.last_success_at))
+            ? new Date(summary.runtime.last_success_at).toLocaleString(locale, { timeZone: 'Asia/Shanghai' }) + ' UTC+8' : copy.unknown }}
+        </p>
+        <p v-if="summary.financial_cutover_status">{{ zh ? '财务切换' : 'Financial cutover' }} · {{ summary.financial_cutover_status }}</p>
+        <template v-if="summary.recorded_subtotals">
+          <strong>{{ zh ? '已登记小计 · 不代表完整利润' : 'Recorded subtotals · incomplete, not profit' }}</strong>
+          <div class="grid gap-2 sm:grid-cols-3">
+            <span>{{ copy.names[4] }} · {{ money(summary.recorded_subtotals.cash_in!, copy.unknown, copy.pending, copy.na) }}</span>
+            <span>{{ copy.names[5] }} · {{ money(summary.recorded_subtotals.cash_out!, copy.unknown, copy.pending, copy.na) }}</span>
+            <span>{{ copy.names[3] }} · {{ money(summary.recorded_subtotals.operating_expense!, copy.unknown, copy.pending, copy.na) }}</span>
+          </div>
+        </template>
+      </section>
       <LedgerOverview v-if="result && !version" :report="result">
       <div class="flex flex-wrap gap-2">
         <a v-if="result.cap?.permissions.includes('ledger:batches') && !locked" class="btn btn-primary" href="/admin/redeem#generate">
@@ -108,7 +156,10 @@ watch([month, refresh, version], async ([selected], _, cleanup) => {
         <button v-if="version" type="button" class="btn" @click="version='';draft=''">{{ locale.startsWith('zh')?'返回最新':'Latest' }}</button>
       </form>
       </details>
-      <p v-if="error" role="alert">{{ copy[error] }}</p>
+      <p v-if="error" :role="cooling ? 'status' : 'alert'" class="break-words">
+        {{ copy[error] }}
+        <span v-if="requestId" class="block break-all text-sm">{{ copy.request }} · {{ requestId }}</span>
+      </p>
       <p v-else-if="!result" role="status">{{ copy.loading }}</p>
       <template v-else>
         <details class="card space-y-4 p-4" :open="!!version">

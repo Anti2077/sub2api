@@ -227,7 +227,7 @@ func TestPostgresFinancialRegisteredHTTPWritesReadsPermissionsAndLegacyVersion(t
 	run(t, s, "cost-evidence", unique(t, "http-cost"), costPayload(alloc[0], purchase.ID, "1", "1", "0.02"))
 	p := financialPeriod(t, from)
 	query := "?from=" + url.QueryEscape(p.From.Format(time.RFC3339Nano)) + "&to=" + url.QueryEscape(p.To.Format(time.RFC3339Nano)) + "&timezone=Asia%2FShanghai"
-	status, data = request("GET", "/monthly"+query, "reader", nil)
+	status, data = requestMonthlyHTTP(t, request, "/monthly"+query, "reader")
 	require.Equal(t, 200, status)
 	report := object(t, object(t, data["data"])["result"])
 	require.NotContains(t, report, "financial_entries")
