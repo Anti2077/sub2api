@@ -2275,6 +2275,10 @@ func inferResponsesFailedOpsErrorType(code string) string {
 		return "service_unavailable_error"
 	case "authentication_failed":
 		return "authentication_error"
+	case service.OpenAIUpstreamStreamReadErrorCode,
+		service.OpenAIUpstreamHTTP2StreamErrorCode,
+		service.OpenAIUpstreamStreamTruncatedCode:
+		return "upstream_error"
 	default:
 		return ""
 	}
@@ -2387,6 +2391,10 @@ func normalizeOpsErrorType(errType string, code string) string {
 		return "billing_error"
 	case opsCodeUsageLimitExceeded, opsCodeSubscriptionNotFound, opsCodeSubscriptionInvalid:
 		return "subscription_error"
+	case service.OpenAIUpstreamStreamReadErrorCode,
+		service.OpenAIUpstreamHTTP2StreamErrorCode,
+		service.OpenAIUpstreamStreamTruncatedCode:
+		return "upstream_error"
 	default:
 		return "api_error"
 	}

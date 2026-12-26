@@ -109,6 +109,7 @@ import {
 } from '@/components/payment/paymentFlow'
 import { usePaymentStore } from '@/stores/payment'
 import { useAuthStore } from '@/stores/auth'
+import { useSubscriptionStore } from '@/stores/subscriptions'
 import { paymentAPI } from '@/api/payment'
 import type { PublicOrderVerifyResult } from '@/api/payment'
 import type { OrderStatus, PaymentOrder } from '@/types/payment'
@@ -121,6 +122,7 @@ const route = useRoute()
 const router = useRouter()
 const paymentStore = usePaymentStore()
 const authStore = useAuthStore()
+const subscriptionStore = useSubscriptionStore()
 
 type ResolvedOrder = PaymentOrder | PublicOrderVerifyResult
 
@@ -142,10 +144,11 @@ const STATUS_REFRESH_INTERVAL_MS = 2000
 const STATUS_REFRESH_MAX_ATTEMPTS = 15
 
 let statusRefreshTimer: ReturnType<typeof setTimeout> | null = null
-let userBalanceRefreshStarted = false
+let disposed = false
+let fulfillmentRefreshStarted = false
+let restoredOrderId: number | undefined
 const refreshAttempts = ref(0)
 
-let disposed = false
 const checksEnded = computed(() => refreshAttempts.value >= STATUS_REFRESH_MAX_ATTEMPTS)
 const isPaid = computed(() => ['PAID', 'RECHARGING'].includes(normalizeOrderStatus(order.value?.status)))
 
@@ -190,18 +193,26 @@ function setResolvedOrder(nextOrder: ResolvedOrder | null): void {
   if (nextOrder && 'currency' in nextOrder && nextOrder.currency) {
     currency.value = normalizePaymentCurrency(nextOrder.currency)
   }
-  refreshUserBalanceForSuccessfulOrder(nextOrder)
+  refreshAfterFulfillment(nextOrder)
 }
 
-function refreshUserBalanceForSuccessfulOrder(nextOrder: ResolvedOrder | null): void {
-  if (!nextOrder || userBalanceRefreshStarted || normalizeOrderStatus(nextOrder.status) !== 'COMPLETED') {
+function refreshAfterFulfillment(nextOrder: ResolvedOrder | null): void {
+  if (!nextOrder || fulfillmentRefreshStarted || normalizeOrderStatus(nextOrder.status) !== 'COMPLETED') {
+    return
+  }
+  fulfillmentRefreshStarted = true
+  if ('order_type' in nextOrder && nextOrder.order_type === 'subscription') {
+    if (authStore.isAuthenticated) {
+      void subscriptionStore.fetchActiveSubscriptions(true).catch(() => {
+        // A refresh failure must not change the confirmed order status.
+      })
+    }
     return
   }
   if ('order_type' in nextOrder && nextOrder.order_type !== 'balance') {
     return
   }
 
-  userBalanceRefreshStarted = true
   void authStore.refreshUser().catch(() => {
     // The order result remains authoritative even if refreshing profile data fails.
   })
@@ -239,6 +250,12 @@ function isSuccessStatus(status: string | null | undefined): boolean {
 
 function isPendingStatus(status: string | null | undefined): boolean {
   return PENDING_STATUSES.has(normalizeOrderStatus(status))
+}
+
+// Payment can be accepted before the balance or subscription is credited.
+function needsStatusRefresh(status: string | null | undefined): boolean {
+  const normalized = normalizeOrderStatus(status)
+  return PENDING_STATUSES.has(normalized) || normalized === 'PAID' || normalized === 'RECHARGING'
 }
 
 function readRouteQueryString(key: string): string {
@@ -303,6 +320,7 @@ async function resolveOrderFromOutTradeNo(outTradeNo: string): Promise<ResolvedO
     const result = await paymentAPI.verifyOrder(outTradeNo)
     return result.data
   } catch (_err: unknown) {
+    if (disposed) return null
     try {
       const result = await paymentAPI.verifyOrderPublic(outTradeNo)
       return result.data
@@ -320,7 +338,9 @@ function clearStatusRefreshTimer(): void {
 }
 
 function clearRecoverySnapshot(): void {
-  if (typeof window === 'undefined') return
+  if (typeof window === 'undefined' || !restoredOrderId) return
+  const current = readPaymentRecoverySnapshot(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY))
+  if (current?.orderId !== restoredOrderId) return
   clearPaymentRecoverySnapshot(window.localStorage, PAYMENT_RECOVERY_STORAGE_KEY)
 }
 
@@ -333,7 +353,7 @@ function clearRecoverySnapshotForTerminalStatus(status: string | null | undefine
 
 function scheduleStatusRefresh(refreshOrder: (() => Promise<ResolvedOrder | null>) | null): void {
   clearStatusRefreshTimer()
-  if (disposed || !refreshOrder || !isPending.value || refreshAttempts.value >= STATUS_REFRESH_MAX_ATTEMPTS) {
+  if (disposed || !refreshOrder || !needsStatusRefresh(order.value?.status) || refreshAttempts.value >= STATUS_REFRESH_MAX_ATTEMPTS) {
     return
   }
 
@@ -346,9 +366,7 @@ function scheduleStatusRefresh(refreshOrder: (() => Promise<ResolvedOrder | null
       clearRecoverySnapshotForTerminalStatus(refreshedOrder.status)
     }
 
-    if (isPendingStatus(order.value?.status)) {
-      scheduleStatusRefresh(refreshOrder)
-    }
+    scheduleStatusRefresh(refreshOrder)
   }, STATUS_REFRESH_INTERVAL_MS)
 }
 
@@ -366,6 +384,7 @@ onMounted(async () => {
   })
   if (restored?.orderId) {
     orderId = restored.orderId
+    restoredOrderId = restored.orderId
   }
   if (restored?.currency) {
     currency.value = normalizePaymentCurrency(restored.currency)
@@ -376,6 +395,7 @@ onMounted(async () => {
 
   if (resumeToken) {
     const resolvedOrder = await resolveOrderFromResumeToken(resumeToken)
+    if (disposed) return
     if (resolvedOrder) {
       setResolvedOrder(resolvedOrder)
       if (!orderId) {
@@ -396,14 +416,18 @@ onMounted(async () => {
 
   if (!order.value && orderId && (!resumeToken || routeOrderId > 0)) {
     try {
-      setResolvedOrder(await paymentStore.pollOrderStatus(orderId))
+      const result = await paymentStore.pollOrderStatus(orderId)
+      if (disposed) return
+      setResolvedOrder(result)
     } catch (_err: unknown) {
+      if (disposed) return
       // Order lookup failed, will try legacy fallback below when possible.
     }
   }
 
   if (!order.value && shouldUsePublicOutTradeNo && (!resumeToken || resumeTokenLookupFailed)) {
     const legacyOrder = await resolveOrderFromOutTradeNo(outTradeNo)
+    if (disposed) return
     if (legacyOrder) {
       setResolvedOrder(legacyOrder)
       if (!orderId) {
@@ -424,6 +448,7 @@ onMounted(async () => {
   const refreshOrder = async (): Promise<ResolvedOrder | null> => {
     if (resumeToken) {
       const resolvedOrder = await resolveOrderFromResumeToken(resumeToken)
+      if (disposed) return null
       if (resolvedOrder) {
         return resolvedOrder
       }
@@ -433,6 +458,7 @@ onMounted(async () => {
       try {
         return await paymentStore.pollOrderStatus(orderId)
       } catch (_err: unknown) {
+        if (disposed) return null
         // Fall through to legacy public verification when order polling is unavailable.
       }
     }
@@ -444,11 +470,9 @@ onMounted(async () => {
     return null
   }
 
-  if (isPendingStatus(order.value?.status)) {
-    if (isPaid.value) clearRecoverySnapshot()
-    scheduleStatusRefresh(refreshOrder)
-  } else if (order.value) {
+  if (order.value) {
     clearRecoverySnapshotForTerminalStatus(order.value.status)
+    scheduleStatusRefresh(refreshOrder)
   } else if (returnInfo.value) {
     clearRecoverySnapshot()
   }
