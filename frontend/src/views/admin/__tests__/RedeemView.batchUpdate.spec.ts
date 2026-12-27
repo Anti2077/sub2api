@@ -316,6 +316,52 @@ describe('admin RedeemView batch update', () => {
     expect(post).toHaveBeenCalledOnce()
     wrapper.unmount()
   })
+  it('keeps native Tab order through the per-code allocation disclosure', async () => {
+    vi.mocked(apiClient.get).mockReset().mockResolvedValueOnce({ data: { capabilities: {
+      schema_version: '0.2-write-1', read_only: false,
+      features: { redeem_batches: true, redeem_cost_preview: true, operation_lookup: true },
+      permissions: ['ledger:sales', 'ledger:batches', 'ledger:code_delivery']
+    } } })
+    localStorage.setItem('auth_user', JSON.stringify({ id: 19 }))
+    const post = vi.mocked(apiClient.post)
+    const wrapper = mount(RedeemView, { attachTo: document.body, global: { stubs: {
+      AppLayout: { template: '<slot />' }, DataTable: DataTableStub, Select: SelectStub,
+      BaseDialog: true, Icon: true, Pagination: true, ConfirmDialog: true
+    } } })
+    try {
+      await flushPromises()
+      await wrapper.get('button.btn-primary').trigger('click')
+      await flushPromises()
+      const form = document.querySelector<HTMLFormElement>('[data-test=generate-codes]')!
+      for (const [selector, value] of [['input[max="100"]', '3'], ['input[inputmode=decimal]', '1']]) {
+        const input = form.querySelector<HTMLInputElement>(selector)!
+        input.value = value
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      await flushPromises()
+      post.mockResolvedValueOnce({ data: { result: {
+        ...preview.data.result, face_value_cny: '30', received_amount_cny: '1.00', gross_margin_cny: '-2',
+        allocations: ['0.33', '0.33', '0.34'].map(received_amount_cny => ({ face_value_cny: '10', received_amount_cny }))
+      } } })
+      form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }))
+      await flushPromises()
+      const disclosure = form.querySelector<HTMLElement>('details > summary')!
+      for (const open of [false, true]) {
+        disclosure.closest('details')!.open = open
+        disclosure.focus()
+        expect(document.activeElement).toBe(disclosure)
+        for (const shiftKey of [false, true]) {
+          const tab = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true })
+          expect(disclosure.dispatchEvent(tab)).toBe(true)
+          expect(tab.defaultPrevented).toBe(false)
+        }
+      }
+      expect(post).toHaveBeenCalledOnce()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('renders per-code cents including the final remainder and only generates on confirmation',async()=>{
     const {wrapper,form,submit,price,post}=await openEstimate()
     await form().findAll('input[type=number]').at(-1)!.setValue('3')

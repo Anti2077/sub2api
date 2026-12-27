@@ -647,7 +647,7 @@ const resultDialog = ref<HTMLElement>()
 
 function dialogControls(dialog: HTMLElement) {
   return Array.from(dialog.querySelectorAll<HTMLElement>(
-    'button, input, select, textarea, a[href], [tabindex]'
+    'button, input, select, textarea, a[href], summary, [tabindex]'
   )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled, input[type="hidden"]') &&
     !el.closest('[inert], [hidden]') && getComputedStyle(el).display !== 'none' &&
     getComputedStyle(el).visibility !== 'hidden')
