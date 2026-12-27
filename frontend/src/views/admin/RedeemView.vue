@@ -347,17 +347,19 @@
               <p v-if="quoting" role="status">{{ isZh ? '正在估算…' : 'Calculating…' }}</p>
               <p v-if="quoteFailed" role="alert">{{ isZh ? '估算失败，请核对输入并重试。' : 'Preview failed. Check the inputs and retry.' }}</p>
               <p v-if="quoteExpired" role="alert">{{ isZh ? '预览已过期，请重新预览。' : 'Preview expired. Preview again.' }}</p>
-              <CodeBatchEstimate v-if="quote" :count="generateForm.count" :face="quote.face_value_cny"
+              <CodeBatchEstimate v-if="quote" :count="generateForm.count" :face="quote.face_value_cny" :credit="quote.face_value_credit"
                 :received="quote.received_amount_cny" :unpaid="!price" :cost="quote.estimated_cost_cny"
                 :margin="quote.gross_margin_cny" :loss-warning="quote.loss_warning"
-                :basis="quote.warning || (isZh ? '成本与毛利仅为预估，不计入凭证成本。' : 'Cost and profit are estimates only.')" />
+                :basis="quote.report_version === 'redeem-estimate-v1-pending-basis'
+                  ? (isZh ? '面值按站内额度显示。缺少成本换算依据，暂时无法判断盈亏。' : 'Face value is in site credits. Cost data is missing, so profit or loss is unknown.')
+                  : quote.warning || (isZh ? '成本与毛利仅为预估，不计入凭证成本。' : 'Cost and profit are estimates only.')" />
               <details v-if="quote && quote.allocations.length > 1" class="text-sm">
                 <summary class="cursor-pointer">{{ isZh ? '查看逐码分摊' : 'Per-code allocation' }}</summary>
                 <table class="mt-2 w-full table-fixed text-right tabular-nums">
                   <thead><tr><th scope="col">#</th><th scope="col">{{ isZh ? '面值' : 'Face value' }}</th><th scope="col">{{ isZh ? '实收' : 'Received' }}</th></tr></thead>
                   <tbody><tr v-for="(item,i) in quote.allocations" :key="i" class="break-all">
                     <th scope="row">{{ i + 1 }}</th>
-                    <td>{{ displayAmount(item.face_value_cny) ?? (isZh ? '待核' : 'Pending') }}</td>
+                    <td>{{ displayAmount(item.face_value_cny) ?? displayCredit(quote.payload?.credit, isZh) ?? (isZh ? '待核' : 'Pending') }}</td>
                     <td>{{ displayAmount(item.received_amount_cny) ?? (isZh ? '未收款' : 'Unpaid') }}</td>
                   </tr></tbody>
                 </table>
@@ -613,7 +615,7 @@ import Icon from '@/components/icons/Icon.vue'
 
 import CodeBatchEstimate from './CodeBatchEstimate.vue'
 import { batchDraft, previewBatch, generateBatch, batchReceipt, validUntil, type BatchQuote } from '@/api/admin/redeemEstimate'
-import { displayAmount } from '@/api/admin/costEstimate'
+import { displayAmount, displayCredit } from '@/api/admin/costEstimate'
 import CodePriceField from './CodePriceField.vue'
 import StockReceipt from './StockReceipt.vue'
 import {

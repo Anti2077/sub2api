@@ -94,6 +94,20 @@ describe('redeem preview contract', () => {
       expect(()=>checkPreview({...quote3,allocations:values.map(received_amount_cny=>({face_value_cny:'10',received_amount_cny}))},draft3)).toThrow()
     }
   })
+  it('binds native balance to the original quantity and credit without treating it as CNY', () => {
+    const row = {...quote3,face_value_cny:null,face_value_credit:'30.00000000',credit_unit:'site_balance',
+      allocations:quote3.allocations.map(item=>({...item,face_value_cny:null})),estimated_cost_cny:null,
+      gross_margin_cny:null,loss_warning:false,status:'pending'}
+    expect(checkPreview(row,draft3)).toEqual(row)
+    for (const change of [{credit_unit:'CNY'},{face_value_credit:'3.00'},{face_value_credit:undefined}]) {
+      expect(()=>checkPreview({...row,...change},draft3)).toThrow()
+    }
+    const expiring = batchDraft(3,10,7,'1')!
+    const codes = ['A','B','C'].map(code=>({type:'balance',code,value:10,expires_at:'2027-01-03T16:19:07+08:00'}))
+    const receipt = {operation:'redeem-batches',status:'succeeded',codes,operating_ledger:row}
+    expect(batchReceipt(receipt,expiring)).toEqual(codes)
+    expect(()=>batchReceipt({...receipt,codes:[{...codes[0],expires_at:null},...codes.slice(1)]},expiring)).toThrow()
+  })
   it('rejects stripped expiry and a different credit or quantity', () => {
     const expiring = batchDraft(3,10,7,'1')!
     const payload = {count:3,credit:'10.00000000',expires_in_days:7}

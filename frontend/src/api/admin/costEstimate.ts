@@ -29,7 +29,15 @@ export interface CostReport {
   pending_items?: PendingItem[]
 }
 
+export function displayCredit(value: unknown, zh: boolean) {
+  if (typeof value !== 'string' || !/^\d+(?:\.\d{1,8})?$/.test(value)) return null
+  const [whole, part = ''] = value.split('.')
+  return whole + '.' + part.replace(/0+$/, '').padEnd(2, '0') + (zh ? ' 站内额度' : ' site credits')
+}
+
 export interface RedeemEstimate {
+  face_value_credit?: string
+  credit_unit?: string
   face_value_cny: Amount
   received_amount_cny: Amount
   estimated_cost_cny: Amount

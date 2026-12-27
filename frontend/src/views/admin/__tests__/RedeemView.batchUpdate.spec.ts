@@ -269,6 +269,22 @@ describe('admin RedeemView batch update', () => {
     wrapper.unmount()
   })
 
+  it('shows native credit and pending profit in the revised batch response',async()=>{
+    const {wrapper,form,submit,price,post}=await openEstimate()
+    await form().findAll('input[type=number]').at(-1)!.setValue('3')
+    await price().setValue('1.00')
+    post.mockResolvedValueOnce({data:{result:{...preview.data.result,report_version:'redeem-estimate-v1-pending-basis',
+      payload:{count:3,credit:'10.00000000'},face_value_cny:null,face_value_credit:'30.00000000',credit_unit:'site_balance',
+      received_amount_cny:'1.00',estimated_cost_cny:null,gross_margin_cny:null,status:'pending',loss_warning:false,
+      allocations:['0.33','0.33','0.34'].map(received_amount_cny=>({face_value_cny:null,received_amount_cny}))}}})
+    await submit()
+    expect(form().findAll('dd').map(el=>el.text())).toEqual(['30.00 站内额度','¥1.00','待核','待核'])
+    expect(form().text()).toContain('暂时无法判断盈亏')
+    expect(form().text()).not.toContain('¥30')
+    expect(form().findAll('tbody tr').map(row=>row.findAll('td')[0].text())).toEqual(Array(3).fill('10.00 站内额度'))
+    expect(post).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
   it('renders per-code cents including the final remainder and only generates on confirmation',async()=>{
     const {wrapper,form,submit,price,post}=await openEstimate()
     await form().findAll('input[type=number]').at(-1)!.setValue('3')

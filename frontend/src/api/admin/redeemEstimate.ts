@@ -30,6 +30,13 @@ export function checkedQuote(row: RedeemEstimate, draft: BatchDraft) {
   if ([face, received, cost].some(v => v !== null && !displayAmount(v)) ||
     (margin !== null && !displayAmount(margin, 'CNY', true)) ||
     (received === null) !== (draft.received_amount_cny === null)) throw new Error('Invalid amounts')
+  if (row.face_value_credit !== undefined || row.credit_unit !== undefined || face === null) {
+    if (row.credit_unit !== 'site_balance' || typeof row.face_value_credit !== 'string' ||
+      !/^\d+(?:\.\d{1,8})?$/.test(row.face_value_credit) ||
+      decimal(row.face_value_credit, 8) !== BigInt(draft.count) * decimal(String(draft.value), 8)) {
+      throw new Error('Mismatched site credit')
+    }
+  }
   const scale = Math.max(...[received, draft.received_amount_cny, cost, margin].map(v => v?.split('.')[1]?.length ?? 0))
   if (received !== null && decimal(received, scale) !== decimal(draft.received_amount_cny!, scale)) throw new Error('Mismatched receipt')
   if (margin !== null && (received === null || cost === null ||
@@ -111,7 +118,10 @@ export function batchReceipt(data: any, draft: BatchDraft, preview?: BatchQuote)
     throw new Error('Unconfirmed receipt')
   }
   checkAllocations(batch.operating_ledger.allocations, receipt, draft.count)
-  return confirmedCodes(batch, draft.count, draft.value)
+  const codes = confirmedCodes(batch, draft.count, draft.value)
+  if (draft.expires_in_days && (codes.some(c => !c.expires_at || !Number.isFinite(Date.parse(c.expires_at))) ||
+      new Set(codes.map(c => c.expires_at)).size !== 1)) throw new Error('Unconfirmed expiry')
+  return codes
 }
 
 export async function generateBatch(draft: BatchDraft, key: string, quote: BatchQuote) {

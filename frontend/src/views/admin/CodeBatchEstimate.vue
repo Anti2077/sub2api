@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { displayAmount as amount } from '@/api/admin/costEstimate'
+import { displayAmount as amount, displayCredit } from '@/api/admin/costEstimate'
 import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{
   count: number
   face: string | null
+  credit?: string
   received: string | null
   cost: string | null
   margin: string | null
@@ -16,7 +17,7 @@ const props = defineProps<{
 const { locale } = useI18n()
 const zh = computed(() => locale.value.startsWith('zh'))
 const rows = computed(() => [
-  [zh.value ? '面值合计' : 'Face value', amount(props.face)],
+  [zh.value ? '面值合计' : 'Face value', amount(props.face) ?? displayCredit(props.credit, zh.value)],
   [zh.value ? '实收人民币' : 'Cash received', props.unpaid ? (zh.value ? '未收款' : 'Unpaid') : amount(props.received)],
   [zh.value ? '预估上游成本' : 'Estimated cost', amount(props.cost)],
   [zh.value ? '预估毛利' : 'Estimated gross profit',
