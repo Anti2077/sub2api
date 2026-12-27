@@ -280,3 +280,67 @@ func TestPostgresCostV03ReceivedRollback(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"status":"not_found"}`, string(raw))
 }
+
+func TestPostgresConfiguredBatchCostSnapshot(t *testing.T) {
+	if pg == nil {
+		t.Skip("dedicated PostgreSQL required")
+	}
+	valid := `{"unit_cost_cny":"0.55","credit_unit":"site_balance","source":"synthetic-only","version":"test-cost-v1","effective_at":"2026-12-27T00:00:00+08:00"}`
+	t.Setenv(ledger.BatchCostPolicyEnv, valid)
+	store := ledger.NewStore(pg)
+	actor := "user:synthetic-configured-cost"
+	receipt := "1.00"
+	q, err := store.Preview(context.Background(), actor, "redeem-batches", ledger.Payload{Count: 3, Credit: "10", ReceivedAmountCNY: &receipt, ExpiresInDays: 7, Reason: "synthetic-config-snapshot"})
+	require.NoError(t, err)
+	require.Equal(t, "16.50", *q.EstimatedCostCNY)
+	require.Equal(t, "-15.50", *q.GrossMarginCNY)
+	require.True(t, q.LossWarning)
+	// Changing live config, even to an invalid value, cannot change a saved quote.
+	t.Setenv(ledger.BatchCostPolicyEnv, `invalid-config`)
+	key := unique(t, "cost-snapshot")
+	in := ledger.CommitInput{PreviewToken: q.Token, IdempotencyKey: key}
+	committed, err := store.Commit(context.Background(), actor, "redeem-batches", in)
+	require.NoError(t, err)
+	require.Equal(t, q.BatchEstimate, committed.OperatingLedger)
+	require.True(t, committed.LossWarning)
+	looked, err := store.DeliverBatch(context.Background(), actor, key)
+	require.NoError(t, err)
+	require.Equal(t, q.BatchEstimate, looked.OperatingLedger)
+	replay, err := store.Commit(context.Background(), actor, "redeem-batches", in)
+	require.NoError(t, err)
+	require.Equal(t, committed, replay)
+	var raw string
+	require.NoError(t, pg.QueryRow(`SELECT payload::text FROM operating_ledger_previews WHERE token=$1`, q.Token).Scan(&raw))
+	require.Contains(t, raw, "test-cost-v1")
+	require.Contains(t, raw, "0.55000000")
+	_, err = store.Preview(context.Background(), actor, "redeem-batches", ledger.Payload{Count: 1, Credit: "1", Reason: "invalid-config"})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "LEDGER_BATCH_COST_CONFIG_INVALID")
+	t.Setenv(ledger.BatchCostPolicyEnv, "")
+	missing, err := store.Preview(context.Background(), actor, "redeem-batches", ledger.Payload{Count: 1, Credit: "1", Reason: "missing-config"})
+	require.NoError(t, err)
+	require.Nil(t, missing.EstimatedCostCNY)
+	require.Equal(t, "pending", missing.Status)
+	t.Setenv(ledger.BatchCostPolicyEnv, strings.Replace(valid, "0.55", "0", 1))
+	zero := "0.00"
+	free, err := store.Preview(context.Background(), actor, "redeem-batches", ledger.Payload{Count: 1, Credit: "1", ReceivedAmountCNY: &zero, Reason: "explicit-zero-config"})
+	require.NoError(t, err)
+	require.Equal(t, "0.00", *free.EstimatedCostCNY)
+	require.Equal(t, "0.00", *free.GrossMarginCNY)
+	require.False(t, free.LossWarning)
+	t.Setenv(ledger.BatchCostPolicyEnv, valid)
+	cases := []struct {
+		value  string
+		margin string
+		loss   bool
+	}{{"20.00", "3.50", false}, {"16.50", "0.00", false}, {"0.00", "-16.50", true}}
+	for _, tc := range cases {
+		preview, e := store.Preview(context.Background(), actor, "redeem-batches", ledger.Payload{Count: 3, Credit: "10", ReceivedAmountCNY: &tc.value, Reason: "synthetic-margin-" + tc.value})
+		require.NoError(t, e)
+		require.Equal(t, tc.margin, *preview.GrossMarginCNY)
+		require.Equal(t, tc.loss, preview.LossWarning)
+		result, e := store.Commit(context.Background(), actor, "redeem-batches", ledger.CommitInput{PreviewToken: preview.Token, IdempotencyKey: unique(t, "cost-case")})
+		require.NoError(t, e)
+		require.Equal(t, preview.BatchEstimate, result.OperatingLedger)
+	}
+}

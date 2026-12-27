@@ -48,6 +48,8 @@ func (s *Store) InitializationStatus(ctx context.Context) (financialCutover, run
 // Payload is a closed command schema. Empty fields are removed by normalization.
 // All monetary values, ids and versions are strings on the wire.
 type Payload struct {
+	// Server-only immutable policy snapshot, rejected from client commands by normalize.
+	BatchCostPolicy        *BatchCostPolicy  `json:"batch_cost_policy,omitempty"`
 	FeeCNY                 string            `json:"fee_cny,omitempty"`
 	OpeningAvailableCredit string            `json:"opening_available_credit,omitempty"`
 	OpeningFrozenCredit    string            `json:"opening_frozen_credit,omitempty"`
@@ -363,6 +365,12 @@ func (s *Store) Preview(ctx context.Context, actor, op string, p Payload) (*Prev
 	if e != nil {
 		return nil, e
 	}
+	if op == "redeem-batches" {
+		p.BatchCostPolicy, e = configuredBatchCostPolicy(time.Now())
+		if e != nil {
+			return nil, e
+		}
+	}
 	if e = s.checkVersions(ctx, s.db, op, p, false); e != nil {
 		return nil, e
 	}
@@ -514,6 +522,7 @@ func (s *Store) CommitTarget(ctx context.Context, actor, op string, in CommitInp
 	}
 	if op == "redeem-batches" {
 		r.OperatingLedger = batchEstimate(p)
+		r.LossWarning = r.OperatingLedger.LossWarning
 	}
 	if e = s.apply(ctx, tx, actor, op, p, r); e != nil {
 		return nil, e
