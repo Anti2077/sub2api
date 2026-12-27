@@ -58,26 +58,27 @@ type Coverage struct {
 	Reason      string  `json:"reason"`
 }
 type Summary struct {
-	SchemaVersion          string              `json:"schema_version"`
-	LedgerStatus           string              `json:"ledger_status"`
-	FinancialCutoverStatus string              `json:"financial_cutover_status"`
-	Runtime                *RuntimeStatus      `json:"runtime,omitempty"`
-	RecordedSubtotals      RecordedSubtotals   `json:"recorded_subtotals"`
-	Period                 Period              `json:"period"`
-	AsOf                   time.Time           `json:"as_of"`
-	ReportVersion          *string             `json:"report_version"`
-	ProcessedWatermark     *string             `json:"processed_watermark"`
-	PendingCount           *string             `json:"pending_count"`
-	ObservedRequestCount   string              `json:"observed_request_count"`
-	ObservationSource      string              `json:"observation_source"`
-	RecognizedRevenue      Money               `json:"recognized_revenue"`
-	ActualCost             Money               `json:"actual_cost"`
-	OperatingExpense       Money               `json:"operating_expense"`
-	CashIn                 Money               `json:"cash_in"`
-	CashOut                Money               `json:"cash_out"`
-	KnownMargin            Money               `json:"known_margin"`
-	Completeness           map[string]Coverage `json:"completeness"`
-	Warnings               []string            `json:"warnings"`
+	SchemaVersion          string               `json:"schema_version"`
+	LedgerStatus           string               `json:"ledger_status"`
+	FinancialCutoverStatus string               `json:"financial_cutover_status"`
+	Runtime                *RuntimeStatus       `json:"runtime,omitempty"`
+	RecordedSubtotals      RecordedSubtotals    `json:"recorded_subtotals"`
+	Period                 Period               `json:"period"`
+	AsOf                   time.Time            `json:"as_of"`
+	ReportVersion          *string              `json:"report_version"`
+	ProcessedWatermark     *string              `json:"processed_watermark"`
+	PendingCount           *string              `json:"pending_count"`
+	ObservedRequestCount   string               `json:"observed_request_count"`
+	ObservationSource      string               `json:"observation_source"`
+	RecognizedRevenue      Money                `json:"recognized_revenue"`
+	ActualCost             Money                `json:"actual_cost"`
+	OperatingExpense       Money                `json:"operating_expense"`
+	CashIn                 Money                `json:"cash_in"`
+	CashOut                Money                `json:"cash_out"`
+	KnownMargin            Money                `json:"known_margin"`
+	EstimatedUpstreamCost  *EstimatedCostReport `json:"estimated_upstream_cost,omitempty"`
+	Completeness           map[string]Coverage  `json:"completeness"`
+	Warnings               []string             `json:"warnings"`
 }
 
 // RecordedSubtotals are amounts explicitly entered into the ledger. They are
@@ -169,7 +170,11 @@ func (r *Reader) Summary(ctx context.Context, p Period) (*Summary, error) {
 	} else {
 		warnings = append(warnings, unknownReason)
 	}
-	return &Summary{SchemaVersion: SchemaVersion, LedgerStatus: ledgerStatus, FinancialCutoverStatus: cutoverStatus, Runtime: runtime, RecordedSubtotals: RecordedSubtotals{Complete: false, CashIn: known(cashIn), CashOut: known(cashOut), OperatingExpense: known(expenses)}, Period: validated, AsOf: asOf.UTC(), ObservedRequestCount: denom, ObservationSource: "usage_logs_distinct_api_key_request_id", RecognizedRevenue: unknown, ActualCost: unknown, OperatingExpense: unknown, CashIn: unknown, CashOut: unknown, KnownMargin: unknown, Completeness: coverage, Warnings: warnings}, nil
+	estimate, err := r.EstimatedCosts(ctx, validated)
+	if err != nil {
+		return nil, err
+	}
+	return &Summary{SchemaVersion: SchemaVersion, LedgerStatus: ledgerStatus, FinancialCutoverStatus: cutoverStatus, Runtime: runtime, RecordedSubtotals: RecordedSubtotals{Complete: false, CashIn: known(cashIn), CashOut: known(cashOut), OperatingExpense: known(expenses)}, Period: validated, AsOf: asOf.UTC(), ObservedRequestCount: denom, ObservationSource: "usage_logs_distinct_api_key_request_id", RecognizedRevenue: unknown, ActualCost: unknown, OperatingExpense: unknown, CashIn: unknown, CashOut: unknown, KnownMargin: unknown, EstimatedUpstreamCost: estimate, Completeness: coverage, Warnings: warnings}, nil
 }
 
 type Capabilities struct {

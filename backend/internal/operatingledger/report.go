@@ -24,6 +24,7 @@ type MonthlyReport struct {
 	Financial                   *FinancialReport             `json:"financial,omitempty"`
 	FinancialEntries            []FinancialEntry             `json:"financial_entries,omitempty"`
 	RequestCosts                *RequestCostCoverage         `json:"request_costs"`
+	EstimatedUpstreamCost       *EstimatedCostReport         `json:"estimated_upstream_cost"`
 	RequestContexts             *RequestContextCoverage      `json:"request_contexts"`
 	Runtime                     *RuntimeStatus               `json:"runtime"`
 	ProviderReceiptObservations []ProviderReceiptObservation `json:"provider_receipt_observations"`
@@ -112,6 +113,10 @@ func (s *Store) Report(ctx context.Context, p Period) (*MonthlyReport, error) {
 		return nil, e
 	}
 	r.RequestCosts, e = requestCostCoverage(ctx, tx, p)
+	if e != nil {
+		return nil, e
+	}
+	r.EstimatedUpstreamCost, e = estimatedCosts(ctx, tx, p)
 	if e != nil {
 		return nil, e
 	}

@@ -152,6 +152,31 @@ func (h *OperatingLedgerHandler) Summary(c *gin.Context) {
 	}{report, id})
 }
 
+// EstimatedCosts reports a usage-log estimate independently from supplier
+// evidence and recognized revenue.
+func (h *OperatingLedgerHandler) EstimatedCosts(c *gin.Context) {
+	if !operatingLedgerAccess(c) {
+		return
+	}
+	if h == nil || h.reader == nil {
+		response.ErrorWithDetails(c, http.StatusServiceUnavailable, "Operating ledger read unavailable", "LEDGER_READ_UNAVAILABLE", map[string]string{"request_id": c.GetString("operating_ledger_request_id")})
+		return
+	}
+	p, err := operatingledger.ParsePeriod(c.Query("from"), c.Query("to"), c.Query("timezone"))
+	if err != nil {
+		response.BadRequest(c, "Invalid report period")
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+	report, err := h.reader.(*operatingledger.Reader).EstimatedCosts(ctx, p)
+	if err != nil {
+		response.ErrorWithDetails(c, http.StatusServiceUnavailable, "Estimated cost read unavailable", "LEDGER_READ_UNAVAILABLE", map[string]string{"request_id": c.GetString("operating_ledger_request_id")})
+		return
+	}
+	response.Success(c, gin.H{"request_id": c.GetString("operating_ledger_request_id"), "estimated_upstream_cost": report})
+}
+
 // Production wiring owns the worker lifetime. The ordinary constructor remains
 // side-effect free for route fixtures and callers that only need HTTP handlers.
 func ProvideOperatingLedgerHandler(db *sql.DB) *OperatingLedgerHandler {

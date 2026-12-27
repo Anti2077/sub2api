@@ -62,6 +62,7 @@ type Payload struct {
 	Count                  int               `json:"count,omitempty"`
 	Credit                 string            `json:"credit,omitempty"`
 	ExpectedTotal          *string           `json:"expected_total,omitempty"`
+	ReceivedAmountCNY      *string           `json:"received_amount_cny,omitempty"`
 	Currency               string            `json:"currency,omitempty"`
 	CodeIDs                []string          `json:"code_ids,omitempty"`
 	SaleID                 string            `json:"sale_id,omitempty"`
@@ -81,23 +82,29 @@ type Payload struct {
 	ExpectedVersions       map[string]string `json:"expected_versions,omitempty"`
 }
 type Preview struct {
-	Token     string    `json:"preview_token"`
-	ExpiresAt time.Time `json:"expires_at"`
-	Payload   Payload   `json:"payload"`
-	Items     []string  `json:"allocated_amounts,omitempty"`
-	Warnings  []string  `json:"warnings"`
+	Token         string    `json:"preview_token"`
+	ExpiresAt     time.Time `json:"expires_at"`
+	Payload       Payload   `json:"payload"`
+	Items         []string  `json:"allocated_amounts,omitempty"`
+	ReceivedItems []string  `json:"received_allocations_cny,omitempty"`
+	Warnings      []string  `json:"warnings"`
 }
 type CommitInput struct {
 	PreviewToken   string `json:"preview_token"`
 	IdempotencyKey string `json:"idempotency_key"`
 }
 type Result struct {
-	ID        string            `json:"id"`
-	Operation string            `json:"operation"`
-	CodeIDs   []string          `json:"code_ids,omitempty"`
-	Versions  map[string]string `json:"versions"`
-	AuditID   string            `json:"audit_id"`
-	Status    string            `json:"status"`
+	ID                     string            `json:"id"`
+	Operation              string            `json:"operation"`
+	CodeIDs                []string          `json:"code_ids,omitempty"`
+	Versions               map[string]string `json:"versions"`
+	AuditID                string            `json:"audit_id"`
+	Status                 string            `json:"status"`
+	ReceivedAmountCNY      *string           `json:"received_amount_cny,omitempty"`
+	ReceivedAllocationsCNY []string          `json:"received_allocations_cny,omitempty"`
+	ExpectedAmountCNY      *string           `json:"expected_amount_cny,omitempty"`
+	RevenueDifferenceCNY   *string           `json:"revenue_difference_cny,omitempty"`
+	LossWarning            bool              `json:"loss_warning"`
 }
 
 func stamp(value string) error {
@@ -128,7 +135,7 @@ func normalize(op string, p Payload) (Payload, error) {
 		"subscription-refunds":          "target_id original_amount amount currency fee_cny effective_at external_ref reason expected_versions",
 		"subscription-refund-reversals": "target_id effective_at external_ref reason expected_versions",
 		"financial-cutover":             "kind opening_available_credit opening_frozen_credit opening_deferred_cny external_ref reason expected_versions",
-		"redeem-batches":                "count credit expected_total currency reason",
+		"redeem-batches":                "count credit expected_total received_amount_cny currency reason",
 		"sale-amendments":               "target_id final_total currency external_ref reason expected_versions",
 		"sales":                         "code_ids sale_id final_total amount currency received_at channel external_ref reason expected_versions",
 		"expenses":                      "amount currency incurred_at paid_at category external_ref reason",
@@ -179,6 +186,13 @@ func normalize(op string, p Payload) (Payload, error) {
 			}
 		} else if p.Currency != "" {
 			return p, invalid("currency", "expected_total required")
+		}
+		if p.ReceivedAmountCNY != nil {
+			v, er := canonicalMoney(*p.ReceivedAmountCNY, 2, false)
+			if er != nil {
+				return p, invalid("received_amount_cny", "nonnegative CNY amount with at most two decimals required")
+			}
+			p.ReceivedAmountCNY = &v
 		}
 	case "sale-amendments":
 		if _, e = uuid.Parse(p.TargetID); e != nil || p.FinalTotal == nil {
@@ -371,6 +385,20 @@ func (s *Store) Preview(ctx context.Context, actor, op string, p Payload) (*Prev
 			r.Items = append(r.Items, x.StringFixed(2))
 		}
 	}
+	if op == "redeem-batches" && p.ReceivedAmountCNY != nil {
+		total, _ := decimal.NewFromString(*p.ReceivedAmountCNY)
+		weights := make([]decimal.Decimal, p.Count)
+		for i := range weights {
+			weights[i], _ = decimal.NewFromString(p.Credit)
+		}
+		v, er := AllocateCents(total, weights)
+		if er != nil {
+			return nil, er
+		}
+		for _, x := range v {
+			r.ReceivedItems = append(r.ReceivedItems, x.StringFixed(2))
+		}
+	}
 	return r, nil
 }
 
@@ -475,7 +503,14 @@ func (s *Store) CommitTarget(ctx context.Context, actor, op string, in CommitInp
 	if e = s.checkVersions(ctx, tx, op, p, true); e != nil {
 		return nil, e
 	}
-	r := &Result{ID: uuid.NewString(), Operation: op, Versions: map[string]string{}, Status: "succeeded"}
+	r := &Result{ID: uuid.NewString(), Operation: op, Versions: map[string]string{}, Status: "succeeded", ReceivedAmountCNY: p.ReceivedAmountCNY, ExpectedAmountCNY: p.ExpectedTotal}
+	if p.ExpectedTotal != nil && p.ReceivedAmountCNY != nil {
+		expected, _ := decimal.NewFromString(*p.ExpectedTotal)
+		received, _ := decimal.NewFromString(*p.ReceivedAmountCNY)
+		difference := expected.Sub(received).StringFixed(2)
+		r.RevenueDifferenceCNY = &difference
+		r.LossWarning = expected.GreaterThan(received)
+	}
 	if e = s.apply(ctx, tx, actor, op, p, r); e != nil {
 		return nil, e
 	}
@@ -562,6 +597,35 @@ func (s *Store) apply(ctx context.Context, tx *sql.Tx, actor, op string, p Paylo
 				return e
 			}
 			r.CodeIDs = append(r.CodeIDs, id)
+		}
+		if p.ReceivedAmountCNY != nil {
+			total, _ := decimal.NewFromString(*p.ReceivedAmountCNY)
+			weights := make([]decimal.Decimal, p.Count)
+			for i := range weights {
+				weights[i], _ = decimal.NewFromString(p.Credit)
+			}
+			allocations, er := AllocateCents(total, weights)
+			if er != nil {
+				return er
+			}
+			if _, e = tx.ExecContext(ctx, `INSERT INTO operating_ledger_sales(id,currency,final_total,status) VALUES($1,'CNY',$2,'settled')`, r.ID, total.StringFixed(2)); e != nil {
+				return e
+			}
+			if e = addVersion(ctx, tx, "sale", r.ID, r); e != nil {
+				return e
+			}
+			for i, id := range r.CodeIDs {
+				if _, e = tx.ExecContext(ctx, `INSERT INTO operating_ledger_sale_items(sale_id,code_id,final_amount) VALUES($1,$2,$3)`, r.ID, id, allocations[i].StringFixed(2)); e != nil {
+					return e
+				}
+				r.ReceivedAllocationsCNY = append(r.ReceivedAllocationsCNY, allocations[i].StringFixed(2))
+			}
+			if _, e = tx.ExecContext(ctx, `INSERT INTO operating_ledger_receipts(id,sale_id,amount,currency,received_at,external_ref,channel,reason) VALUES($1,$1,$2,'CNY',clock_timestamp(),$1,'redeem-code-batch',$3)`, r.ID, total.StringFixed(2), p.Reason); e != nil {
+				return e
+			}
+			if e = cash(ctx, tx, "sale", r.ID, "in", total.StringFixed(2), "CNY", time.Now().UTC().Format(time.RFC3339Nano), r.ID, p.Reason); e != nil {
+				return e
+			}
 		}
 	case "sales":
 		saleID := p.SaleID

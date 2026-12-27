@@ -146,6 +146,8 @@ func TestOperatingLedgerSummarySQLToHTTP(t *testing.T) {
 	require.NoError(t, err)
 	mock.ExpectQuery("SELECT \\(SELECT COALESCE\\(SUM\\(amount\\),0\\)::text FROM operating_ledger_cash").WithArgs(from.In(loc), to.In(loc)).WillReturnRows(sqlmock.NewRows([]string{"cash_in", "cash_out", "expenses"}).AddRow("12.50", "0", "0"))
 	mock.ExpectQuery("SELECT r.status,v.version::text").WillReturnRows(sqlmock.NewRows([]string{"status", "version", "activation_id", "activated_at", "policy", "snapshot_wallets", "pending_wallets", "pending_events", "failed_wallets", "last_attempt_at", "last_success_at"}).AddRow("active", "2", nil, nil, "shadow_fifo_v1", "0", "0", "0", "0", nil, time.Date(2026, 12, 20, 13, 0, 0, 0, time.UTC)))
+	mock.ExpectQuery("SELECT COALESCE.*FROM usage_logs WHERE created_at").WithArgs(from, to).WillReturnRows(sqlmock.NewRows([]string{"amount", "count"}).AddRow("1.25", 42))
+	mock.ExpectQuery("SELECT DISTINCT u.account_id::text").WithArgs(from, to).WillReturnRows(sqlmock.NewRows([]string{"account_id", "name"}))
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.Use(func(c *gin.Context) {

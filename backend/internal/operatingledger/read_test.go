@@ -44,6 +44,8 @@ func TestSummaryUnknownIsNotZeroAndEmptyIsNotComplete(t *testing.T) {
 			mock.ExpectQuery(regexp.QuoteMeta(summarySQL)).WithArgs(p.From.UTC(), p.To.UTC()).WillReturnRows(sqlmock.NewRows([]string{"n", "as_of", "cutover"}).AddRow(count, asOf, false))
 			mock.ExpectQuery("SELECT \\(SELECT COALESCE\\(SUM\\(amount\\),0\\)::text FROM operating_ledger_cash").WithArgs(p.From, p.To).WillReturnRows(sqlmock.NewRows([]string{"cash_in", "cash_out", "expenses"}).AddRow("0", "0", "0"))
 			mock.ExpectQuery("SELECT r.status,v.version::text").WillReturnRows(sqlmock.NewRows([]string{"status", "version", "activation_id", "activated_at", "policy", "snapshot_wallets", "pending_wallets", "pending_events", "failed_wallets", "last_attempt_at", "last_success_at"}).AddRow("active", "2", nil, nil, "shadow_fifo_v1", "0", "0", "0", "0", nil, asOf))
+			mock.ExpectQuery("SELECT COALESCE.*FROM usage_logs WHERE created_at").WithArgs(p.From.UTC(), p.To.UTC()).WillReturnRows(sqlmock.NewRows([]string{"amount", "count"}).AddRow("0", count))
+			mock.ExpectQuery("SELECT DISTINCT u.account_id::text").WithArgs(p.From.UTC(), p.To.UTC()).WillReturnRows(sqlmock.NewRows([]string{"account_id", "name"}))
 			result, err := NewReader(db).Summary(context.Background(), p)
 			require.NoError(t, err)
 			require.Equal(t, asOf, result.AsOf)
