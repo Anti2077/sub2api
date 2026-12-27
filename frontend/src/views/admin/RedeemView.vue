@@ -32,7 +32,7 @@
       </template>
       <template #tools>
         <button type="button" class="btn btn-secondary" @click="loadCodes" :disabled="loading || deleting || batchUpdating" :aria-label="t('common.refresh')"><Icon name="refresh" size="md" :class="{ 'motion-safe:animate-spin': loading }" /></button>
-        <button type="button" class="btn btn-primary" @click="showGenerateDialog = true">{{ uncertainBatch ? (locale.startsWith('zh') ? '查看待确认批次' : 'Review batch') : t('admin.redeem.generateCodes') }}</button>
+        <button ref="issueTrigger" type="button" class="btn btn-primary" @click="showGenerateDialog = true">{{ uncertainBatch ? (locale.startsWith('zh') ? '查看待确认批次' : 'Review batch') : t('admin.redeem.generateCodes') }}</button>
         <RowActions :label="t('admin.redeem.title')">
           <button type="button" class="btn" :disabled="loading || failed" @click="handleExportCodes">{{ t('admin.redeem.exportCsv') }}</button>
         </RowActions>
@@ -212,7 +212,7 @@
       <div v-if="showGenerateDialog" class="fixed inset-0 z-50 flex items-center justify-center p-3">
         <div class="fixed inset-0 bg-black/50" @click="closeGenerator"></div>
         <div
-          role="dialog" aria-modal="true" aria-labelledby="issue-title" @keydown.esc="closeGenerator"
+          role="dialog" aria-modal="true" aria-labelledby="issue-title" ref="issueDialog" tabindex="-1"
           class="relative z-10 max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-xl bg-white p-5 shadow-xl dark:bg-dark-800"
         >
           <h2 id="issue-title" class="mb-4 text-lg font-semibold text-gray-900 dark:text-white">
@@ -496,7 +496,8 @@
     <Teleport to="body">
       <div v-if="showResultDialog" class="fixed inset-0 z-50 flex items-center justify-center p-4">
         <div class="fixed inset-0 bg-black/50" @click="closeResultDialog"></div>
-        <div class="relative z-10 w-full max-w-lg rounded-xl bg-white shadow-xl dark:bg-dark-800">
+        <div ref="resultDialog" role="dialog" aria-modal="true" aria-labelledby="issued-title" tabindex="-1"
+          class="relative z-10 w-full max-w-lg rounded-xl bg-white shadow-xl dark:bg-dark-800">
           <!-- Header -->
           <div
             class="flex items-center justify-between border-b border-gray-200 px-5 py-4 dark:border-dark-600"
@@ -520,7 +521,7 @@
                 </svg>
               </div>
               <div>
-                <h2 class="text-base font-semibold text-gray-900 dark:text-white">
+                <h2 id="issued-title" class="text-base font-semibold text-gray-900 dark:text-white">
                   {{ t('admin.redeem.generatedSuccessfully') }}
                 </h2>
                 <p class="text-sm text-gray-500 dark:text-gray-400">
@@ -530,6 +531,7 @@
             </div>
             <button
               @click="closeResultDialog"
+              :aria-label="t('common.close')"
               class="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-dark-700 dark:hover:text-gray-300"
             >
               <Icon name="x" size="md" :stroke-width="2" />
@@ -639,6 +641,48 @@ interface GroupOption {
 
 const showGenerateDialog = ref(false)
 const showResultDialog = ref(false)
+const issueTrigger = ref<HTMLButtonElement>()
+const issueDialog = ref<HTMLElement>()
+const resultDialog = ref<HTMLElement>()
+
+function dialogControls(dialog: HTMLElement) {
+  return Array.from(dialog.querySelectorAll<HTMLElement>(
+    'button, input, select, textarea, a[href], [tabindex]'
+  )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled, input[type="hidden"]') &&
+    !el.closest('[inert], [hidden]') && getComputedStyle(el).display !== 'none' &&
+    getComputedStyle(el).visibility !== 'hidden')
+}
+
+watch([showGenerateDialog, showResultDialog], ([issuing, issued], _, onCleanup) => {
+  const dialog = issued ? resultDialog.value : issuing ? issueDialog.value : undefined
+  if (!dialog) {
+    issueTrigger.value?.focus()
+    return
+  }
+  const initial = dialogControls(dialog)[0] ?? dialog
+  initial.focus()
+  function handleKey(event: KeyboardEvent) {
+    // A teleported select handles its own Escape. Disabled controls may drop focus to body.
+    if (event.defaultPrevented || !dialog) return
+    if (event.key === 'Escape' && !event.isComposing) {
+      if (event.target !== document.body && !dialog.contains(event.target as Node)) return
+      event.preventDefault()
+      if (issued) closeResultDialog()
+      else closeGenerator()
+    } else if (event.key === 'Tab') {
+      const controls = dialogControls(dialog)
+      const index = controls.findIndex(el => el === document.activeElement)
+      if (index < 0 || (event.shiftKey ? index === 0 : index === controls.length - 1)) {
+        event.preventDefault()
+        const target = controls[event.shiftKey ? controls.length - 1 : 0] ?? dialog
+        target.focus()
+      }
+    }
+  }
+  document.addEventListener('keydown', handleKey)
+  onCleanup(() => document.removeEventListener('keydown', handleKey))
+}, { flush: 'post' })
+
 const generatedCodes = ref<RedeemCode[]>([])
 const subscriptionGroups = ref<Group[]>([])
 

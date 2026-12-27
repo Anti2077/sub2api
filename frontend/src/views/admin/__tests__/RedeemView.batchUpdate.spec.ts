@@ -153,6 +153,37 @@ describe('admin RedeemView batch update', () => {
     getAllGroups.mockResolvedValue([])
   })
 
+  it('contains keyboard focus in the teleported generator and restores the opener', async () => {
+    const wrapper = mount(RedeemView, { attachTo: document.body, global: { stubs: {
+      AppLayout: { template: '<slot />' }, DataTable: DataTableStub, Select: SelectStub,
+      BaseDialog: true, Icon: true, Pagination: true, ConfirmDialog: true
+    } } })
+    try {
+      await flushPromises()
+      const opener = wrapper.get<HTMLButtonElement>('button.btn-primary')
+      opener.element.focus()
+      await opener.trigger('click')
+      await flushPromises()
+      const dialog = document.querySelector<HTMLElement>('[aria-labelledby="issue-title"]')!
+      const first = document.activeElement as HTMLElement
+      expect(dialog.contains(first)).toBe(true)
+      const key = (key: string, shiftKey = false) => document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }))
+      expect(key('Tab', true)).toBe(false)
+      const last = document.activeElement
+      expect(last).not.toBe(first)
+      expect(dialog.contains(last)).toBe(true)
+      expect(key('Tab')).toBe(false)
+      expect(document.activeElement).toBe(first)
+      key('Escape')
+      await flushPromises()
+      expect(dialog.isConnected).toBe(false)
+      expect(document.activeElement).toBe(opener.element)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   async function openEstimate(enabled = true) {
     vi.mocked(apiClient.get).mockReset().mockResolvedValueOnce({data:{capabilities:{
       schema_version:'0.2-write-1',read_only:false,features:{redeem_batches:true,redeem_cost_preview:enabled,operation_lookup:true},
