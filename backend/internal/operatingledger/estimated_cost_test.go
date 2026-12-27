@@ -12,7 +12,10 @@ import (
 func TestEstimatedCostsReportsAmountAndPendingImageAccounts(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	defer db.Close()
+	t.Cleanup(func() {
+		mock.ExpectClose()
+		require.NoError(t, db.Close())
+	})
 	p, err := ParsePeriod("2026-12-01T00:00:00+08:00", "2027-01-01T00:00:00+08:00", Timezone)
 	require.NoError(t, err)
 	mock.ExpectQuery("SELECT COALESCE.*FROM usage_logs WHERE created_at").WithArgs(p.From.UTC(), p.To.UTC()).WillReturnRows(sqlmock.NewRows([]string{"amount", "count"}).AddRow("4.2500000000", 3))
