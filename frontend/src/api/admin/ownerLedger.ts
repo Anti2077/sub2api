@@ -15,7 +15,7 @@ export function stockTargets(rows: (RedeemCode & { ledger_stock?: Omit<StockTarg
 
 export function keyConflict(error: unknown) {
   const reason = (error as {reason?:string})?.reason
-  return reason === 'LEDGER_IDEMPOTENCY_CONFLICT' || reason === 'IDEMPOTENCY_KEY_CONFLICT'
+  return reason === 'LEDGER_IDEMPOTENCY_CONFLICT' || reason === 'IDEMPOTENCY_KEY_CONFLICT' || reason === 'IDEMPOTENCY_KEY_REUSED'
 }
 
 export function unresolvedWrite(error: unknown) {
@@ -59,12 +59,18 @@ export function unitCents(value: string) {
   return cents > 0 ? cents : null
 }
 
-export async function pricingEnabled(signal: AbortSignal) {
+export async function pricingMode(signal: AbortSignal) {
   const { data } = await apiClient.get('/admin/operating-ledger/capabilities', { signal })
   const cap = data?.capabilities
   if (!cap || !Array.isArray(cap.permissions) || !cap.features) throw new Error('Invalid capabilities')
-  return cap.schema_version === '0.2-write-1' && cap.read_only === false && cap.features.priced_codes === true &&
-    cap.features.operation_lookup === true && ['ledger:batches', 'ledger:sales', 'ledger:code_delivery'].every(role => cap.permissions.includes(role))
+  if (cap.schema_version !== '0.2-write-1' || cap.read_only !== false || cap.features.operation_lookup !== true ||
+      !['ledger:batches', 'ledger:sales', 'ledger:code_delivery'].every(role => cap.permissions.includes(role))) return 'off'
+  if (cap.features.redeem_cost_preview === true) return cap.features.redeem_batches === true ? 'estimate' : 'off'
+  return cap.features.priced_codes === true ? 'on' : 'off'
+}
+
+export async function pricingEnabled(signal: AbortSignal) {
+  return (await pricingMode(signal)) !== 'off'
 }
 
 export async function stockReceiptEnabled(signal: AbortSignal) {

@@ -107,6 +107,7 @@ const SelectStub = {
 
 describe('admin RedeemView batch update', () => {
   beforeEach(() => {
+    vi.mocked(apiClient.post).mockReset()
     localStorage.clear()
     sessionStorage.clear()
     document.body.innerHTML = ''
@@ -152,6 +153,162 @@ describe('admin RedeemView batch update', () => {
     getAllGroups.mockResolvedValue([])
   })
 
+  async function openEstimate(enabled = true) {
+    vi.mocked(apiClient.get).mockReset().mockResolvedValueOnce({data:{capabilities:{
+      schema_version:'0.2-write-1',read_only:false,features:{redeem_batches:true,redeem_cost_preview:enabled,operation_lookup:true},
+      permissions:['ledger:sales','ledger:batches','ledger:code_delivery']
+    }}})
+    localStorage.setItem('auth_user',JSON.stringify({id:19}))
+    window.location.hash = '#generate'
+    const wrapper = mount(RedeemView, { global: { stubs: {
+      AppLayout: { template: '<slot />' }, DataTable: DataTableStub, Select: SelectStub,
+      BaseDialog: true, Icon: true, Pagination: true, Teleport: true, ConfirmDialog:true
+    } } })
+    window.location.hash = ''
+    await flushPromises()
+    const form = () => wrapper.get('[data-test=generate-codes]')
+    const submit = async () => { await form().trigger('submit'); await flushPromises() }
+    return {wrapper,form,submit,price:() => form().get('[inputmode=decimal]'),post:vi.mocked(apiClient.post)}
+  }
+  const preview = {data:{result:{preview_token:'example-preview',report_version:'v1',expires_at:'2099-01-01T00:00:00Z',
+    allocations:[{face_value_cny:'10',received_amount_cny:'2.50'}],face_value_cny:'10',received_amount_cny:'2.50',estimated_cost_cny:'3.00',
+    gross_margin_cny:'-0.50',loss_warning:true,status:'known'}}}
+  it('previews before generating, invalidates edited totals and reuses the original key',async () => {
+    const {wrapper,form,submit,price,post} = await openEstimate()
+    await price().setValue('1.111')
+    await submit()
+    expect(post).not.toHaveBeenCalled()
+    await price().setValue('2.50')
+    post.mockResolvedValueOnce(preview)
+    await submit()
+    expect(form().get('[role=alert]').text()).toContain('亏本')
+    expect(form().findAll('dd').map(item=>item.text())).toEqual(['¥10.00','¥2.50','¥3.00','−¥0.50'])
+    expect(post).toHaveBeenCalledTimes(1)
+    await price().setValue('4.00')
+    expect(form().find('dd').exists()).toBe(false)
+    await price().setValue('2.50')
+    post.mockResolvedValueOnce(preview).mockRejectedValueOnce({status:504})
+    await submit()
+    await submit()
+    expect(post.mock.calls[0][0]).toBe('/admin/operating-ledger/redeem-batches/preview')
+    expect(post.mock.calls[0][1]).toEqual({count:1,credit:'10',received_amount_cny:'2.50',reason:expect.any(String)})
+    expect(post.mock.calls[2][0]).toBe('/admin/operating-ledger/redeem-batches')
+    expect(post.mock.calls[2][1]).toEqual({preview_token:'example-preview',idempotency_key:expect.stringMatching(/^[a-f0-9]{32}$/)})
+    expect(sessionStorage.getItem('ledger.pending.codes.19')).not.toContain('example-preview')
+    expect(form().text()).toContain('原单重试')
+    vi.mocked(apiClient.get).mockResolvedValueOnce({data:{result:{status:'not_found'}}})
+    post.mockResolvedValueOnce({data:{status:'succeeded',operation:'redeem-batches',codes:[{value:10,type:'balance',code:'TEST'}],operating_ledger:preview.data.result}})
+    await submit()
+    expect(post.mock.calls[3]).toEqual(post.mock.calls[2])
+    expect(wrapper.find('[data-test=generate-codes]').exists()).toBe(false)
+    expect(sessionStorage.getItem('ledger.pending.codes.19')).toBeNull()
+    wrapper.unmount()
+  })
+  it('locks a conflicting key and never makes a second issuance', async()=>{
+    const {wrapper,form,submit,price,post}=await openEstimate()
+    await price().setValue('2.50')
+    post.mockResolvedValueOnce(preview).mockRejectedValueOnce({status:409,reason:'IDEMPOTENCY_KEY_REUSED'})
+    await submit()
+    await submit()
+    expect(form().text()).toContain('批次号冲突')
+    expect(form().get('[type=submit]').attributes('disabled')).toBeDefined()
+    await submit()
+    expect(post).toHaveBeenCalledTimes(2)
+    expect(JSON.parse(sessionStorage.getItem('ledger.pending.codes.19')!).conflict).toBe(true)
+    wrapper.unmount()
+  })
+  it('resolves an ambiguous generation by lookup on reload without another post',async()=>{
+    const {wrapper,submit,price,post}=await openEstimate()
+    await price().setValue('2.50')
+    post.mockResolvedValueOnce(preview).mockRejectedValueOnce({status:504})
+    await submit()
+    await submit()
+    wrapper.unmount()
+    const recovered=await openEstimate()
+    vi.mocked(apiClient.get).mockResolvedValueOnce({data:{result:{status:'succeeded',operation:'redeem-batches',
+      codes:[{type:'balance',value:10,code:'TEST'}],operating_ledger:preview.data.result}}})
+    await recovered.submit()
+    expect(vi.mocked(apiClient.get).mock.calls.at(-1)?.[1]?.params.get('operation')).toBe('redeem-batches')
+    expect(post).toHaveBeenCalledTimes(2)
+    expect(sessionStorage.getItem('ledger.pending.codes.19')).toBeNull()
+    recovered.wrapper.unmount()
+  })
+  it('requires a new preview if the previous one expired before generation', async()=>{
+    const {wrapper,form,submit,price,post}=await openEstimate()
+    await price().setValue('2.50')
+    post.mockResolvedValueOnce(preview)
+    await submit()
+    const time=vi.spyOn(Date,'now').mockReturnValue(Date.parse('2099-01-02T00:00:00Z'))
+    try { await submit() } finally { time.mockRestore() }
+    expect(form().text()).toContain('预览已过期')
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(sessionStorage.getItem('ledger.pending.codes.19')).toBeNull()
+    wrapper.unmount()
+  })
+  it('discards stale previews, preserves input on error and keeps unpaid distinct',async () => {
+    const {wrapper,form,submit,price,post} = await openEstimate()
+    let complete!: (value: typeof preview) => void
+    post.mockImplementationOnce(()=>new Promise(resolve=>{complete=resolve}))
+    await price().setValue('2.50')
+    await submit()
+    await price().setValue('3.00')
+    complete(preview)
+    await flushPromises()
+    expect(form().find('dd').exists()).toBe(false)
+    post.mockRejectedValueOnce({status:503})
+    await submit()
+    expect(form().text()).toContain('估算失败')
+    expect((price().element as HTMLInputElement).value).toBe('3.00')
+    await price().setValue('')
+    post.mockResolvedValueOnce({data:{result:{...preview.data.result,received_amount_cny:null,gross_margin_cny:null,allocations:[{face_value_cny:'10',received_amount_cny:null}],
+      loss_warning:false,status:'pending'}}})
+    await submit()
+    expect(post.mock.calls[2][1]).not.toHaveProperty('received_amount_cny')
+    expect(form().findAll('dd').map(item=>item.text())).toEqual(['¥10.00','未收款','¥3.00','待核'])
+    expect(post.mock.calls.every(call=>call[0].endsWith('/preview'))).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('renders per-code cents including the final remainder and only generates on confirmation',async()=>{
+    const {wrapper,form,submit,price,post}=await openEstimate()
+    await form().findAll('input[type=number]').at(-1)!.setValue('3')
+    await price().setValue('1')
+    const snapshot={...preview.data.result,face_value_cny:'30',received_amount_cny:'1.00',
+      gross_margin_cny:'-2',allocations:['0.33','0.33','0.34'].map(received_amount_cny=>({face_value_cny:'10',received_amount_cny}))}
+    post.mockResolvedValueOnce({data:{result:snapshot}})
+    await submit()
+    expect(form().findAll('tbody tr').map(row=>row.findAll('td')[1].text())).toEqual(['¥0.33','¥0.33','¥0.34'])
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(form().text()).toContain('亏本')
+    const codes=['DEMO-A','DEMO-B','DEMO-C'].map(code=>({type:'balance',value:10,code}))
+    post.mockResolvedValueOnce({data:{result:{status:'succeeded',operation:'redeem-batches',codes,operating_ledger:snapshot}}})
+    await submit()
+    expect(post.mock.calls[0][1]).toMatchObject({received_amount_cny:'1',count:3})
+    expect(wrapper.find('[data-test=generate-codes]').exists()).toBe(false)
+    expect(sessionStorage.getItem('ledger.pending.codes.19')).toBeNull()
+    wrapper.unmount()
+  })
+  it('refuses to silently accept an array on the new paid flow',async()=>{
+    const {wrapper,submit,price,post,form}=await openEstimate()
+    await price().setValue('2.50')
+    post.mockResolvedValueOnce(preview).mockResolvedValueOnce({data:[{type:'balance',value:10,code:'DEMO'}]})
+    await submit()
+    await submit()
+    expect(form().text()).toContain('结果待查')
+    expect(sessionStorage.getItem('ledger.pending.codes.19')).not.toBeNull()
+    wrapper.unmount()
+  })
+  it('retains the original code-only flow when the new capability is disabled', async()=>{
+    const {wrapper,submit,form,post}=await openEstimate(false)
+    expect(form().find('[inputmode=decimal]').exists()).toBe(false)
+    const generate=vi.mocked(adminAPI.redeem.generate)
+    generate.mockResolvedValueOnce([])
+    await submit()
+    expect(generate).toHaveBeenCalledOnce()
+    expect(post).not.toHaveBeenCalled()
+    generate.mockClear()
+    wrapper.unmount()
+  })
   it('opens directly from the ledger and keeps the same paid batch on retry', async () => {
     const get = vi.mocked(apiClient.get)
     const post = vi.mocked(apiClient.post)
