@@ -78,9 +78,11 @@ describe('ccswitchImport utils', () => {
   })
 
   it('encodes embedded Codex configuration as UTF-8 and escapes TOML strings', () => {
+    const providerName = '测试 "API" 网关'
     const apiKey = 'sk-"test\\key'
     const params = paramsFromDeeplink(buildCcSwitchImportDeeplink({
       ...baseInput,
+      providerName,
       apiKey,
       baseUrl: 'https://example.com/网关',
       platform: 'openai',
@@ -88,6 +90,8 @@ describe('ccswitchImport utils', () => {
     }))
     const bytes = Uint8Array.from(atob(params.get('config') || ''), (char) => char.charCodeAt(0))
     const payload = JSON.parse(new TextDecoder().decode(bytes)) as { config: string }
+    expect(params.get('name')).toBe(providerName)
+    expect(payload.config).toContain(`[model_providers.sub2api]\nname = ${JSON.stringify(providerName)}\n`)
     expect(payload.config).toContain('base_url = "https://example.com/网关"')
     expect(payload.config).toContain(`experimental_bearer_token = ${JSON.stringify(apiKey)}`)
     expect(params.get('apiKey')).toBe(apiKey)
