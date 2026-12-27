@@ -207,12 +207,12 @@ func WriteCapabilities() Capabilities {
 	c.LedgerStatus = "unknown"
 	c.ReadOnly = false
 	c.Currencies = []string{"CNY"}
-	c.Permissions = []string{"ledger:finance", "ledger:runtime", "ledger:read", "ledger:batches", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow", "ledger:evidence"}
-	for _, k := range []string{"subscription_settlements", "subscription_refunds", "subscription_refund_reversals", "financial_cutover", "financial_monthly", "financial_entries", "request_cost_evidence", "request_cost_reporting", "request_context_snapshots", "runtime_control", "runtime_status", "payment_source_observations", "sale_amendments", "procurement_refunds", "cost_evidence_transfers", "redeem_batches", "sales", "expenses", "expense_payments", "expense_reversals", "cash_refund_recording", "operation_lookup", "audit", "shadow_fifo", "recorded_monthly_subtotals", "evidenced_consumption", "income_evidence", "cost_evidence", "procurements", "immutable_report_versions"} {
+	c.Permissions = []string{"ledger:finance", "ledger:runtime", "ledger:read", "ledger:batches", "ledger:code_delivery", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow", "ledger:evidence"}
+	for _, k := range []string{"subscription_settlements", "subscription_refunds", "subscription_refund_reversals", "financial_cutover", "financial_monthly", "financial_entries", "request_cost_evidence", "request_cost_reporting", "request_context_snapshots", "runtime_control", "runtime_status", "payment_source_observations", "sale_amendments", "procurement_refunds", "cost_evidence_transfers", "redeem_batches", "redeem_cost_preview", "sales", "expenses", "expense_payments", "expense_reversals", "cash_refund_recording", "operation_lookup", "audit", "shadow_fifo", "recorded_monthly_subtotals", "evidenced_consumption", "income_evidence", "cost_evidence", "procurements", "immutable_report_versions"} {
 		c.Features[k] = true
 	}
 	c.QuantityLimits = map[string]int{"redeem_batches": 100, "sales_codes": 100, "page_size": 50, "snapshot_rows": 10000}
 	c.Features["adjustments"] = false
-	c.PolicyVersions = []string{"stable_cents_v1", "shadow_fifo_v1"}
+	c.PolicyVersions = []string{"stable_cents_v1", "batch_last_remainder_v1", "shadow_fifo_v1"}
 	return c
 }

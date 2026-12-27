@@ -59,6 +59,7 @@ type Payload struct {
 	PreviousProcurementID  string            `json:"previous_procurement_id,omitempty"`
 	Supplier               string            `json:"supplier,omitempty"`
 	ProcurementID          string            `json:"procurement_id,omitempty"`
+	ExpiresInDays          int               `json:"expires_in_days,omitempty"`
 	Count                  int               `json:"count,omitempty"`
 	Credit                 string            `json:"credit,omitempty"`
 	ExpectedTotal          *string           `json:"expected_total,omitempty"`
@@ -82,6 +83,7 @@ type Payload struct {
 	ExpectedVersions       map[string]string `json:"expected_versions,omitempty"`
 }
 type Preview struct {
+	*BatchEstimate
 	Token         string    `json:"preview_token"`
 	ExpiresAt     time.Time `json:"expires_at"`
 	Payload       Payload   `json:"payload"`
@@ -94,6 +96,7 @@ type CommitInput struct {
 	IdempotencyKey string `json:"idempotency_key"`
 }
 type Result struct {
+	OperatingLedger        *BatchEstimate    `json:"operating_ledger,omitempty"`
 	ID                     string            `json:"id"`
 	Operation              string            `json:"operation"`
 	CodeIDs                []string          `json:"code_ids,omitempty"`
@@ -135,7 +138,7 @@ func normalize(op string, p Payload) (Payload, error) {
 		"subscription-refunds":          "target_id original_amount amount currency fee_cny effective_at external_ref reason expected_versions",
 		"subscription-refund-reversals": "target_id effective_at external_ref reason expected_versions",
 		"financial-cutover":             "kind opening_available_credit opening_frozen_credit opening_deferred_cny external_ref reason expected_versions",
-		"redeem-batches":                "count credit expected_total received_amount_cny currency reason",
+		"redeem-batches":                "count credit expected_total received_amount_cny expires_in_days currency reason",
 		"sale-amendments":               "target_id final_total currency external_ref reason expected_versions",
 		"sales":                         "code_ids sale_id final_total amount currency received_at channel external_ref reason expected_versions",
 		"expenses":                      "amount currency incurred_at paid_at category external_ref reason",
@@ -168,6 +171,9 @@ func normalize(op string, p Payload) (Payload, error) {
 			return p, invalid("kind", "activate, pause or resume required")
 		}
 	case "redeem-batches":
+		if p.ExpiresInDays < 0 || p.ExpiresInDays > 3650 {
+			return p, invalid("expires_in_days", "1..3650 days, or omit for no expiry")
+		}
 		if p.Count < 1 || p.Count > 100 {
 			return p, invalid("count", "1..100 required")
 		}
@@ -373,11 +379,7 @@ func (s *Store) Preview(ctx context.Context, actor, op string, p Payload) (*Prev
 	r := &Preview{Token: token, ExpiresAt: expires, Payload: p, Warnings: []string{"preview_is_not_authorization", "shadow_fifo_is_a_proposal", "historical_sources_and_procurement_cost_unknown"}}
 	if op == "redeem-batches" && p.ExpectedTotal != nil {
 		d, _ := decimal.NewFromString(*p.ExpectedTotal)
-		w := make([]decimal.Decimal, p.Count)
-		for i := range w {
-			w[i] = decimal.NewFromInt(1)
-		}
-		v, er := AllocateCents(d, w)
+		v, er := AllocateBatchCents(d, p.Count)
 		if er != nil {
 			return nil, er
 		}
@@ -387,17 +389,16 @@ func (s *Store) Preview(ctx context.Context, actor, op string, p Payload) (*Prev
 	}
 	if op == "redeem-batches" && p.ReceivedAmountCNY != nil {
 		total, _ := decimal.NewFromString(*p.ReceivedAmountCNY)
-		weights := make([]decimal.Decimal, p.Count)
-		for i := range weights {
-			weights[i], _ = decimal.NewFromString(p.Credit)
-		}
-		v, er := AllocateCents(total, weights)
+		v, er := AllocateBatchCents(total, p.Count)
 		if er != nil {
 			return nil, er
 		}
 		for _, x := range v {
 			r.ReceivedItems = append(r.ReceivedItems, x.StringFixed(2))
 		}
+	}
+	if op == "redeem-batches" {
+		r.BatchEstimate = batchEstimate(p)
 	}
 	return r, nil
 }
@@ -509,7 +510,10 @@ func (s *Store) CommitTarget(ctx context.Context, actor, op string, in CommitInp
 		received, _ := decimal.NewFromString(*p.ReceivedAmountCNY)
 		difference := expected.Sub(received).StringFixed(2)
 		r.RevenueDifferenceCNY = &difference
-		r.LossWarning = expected.GreaterThan(received)
+		// Price variance is separate from cost-based loss; do not infer profit here.
+	}
+	if op == "redeem-batches" {
+		r.OperatingLedger = batchEstimate(p)
 	}
 	if e = s.apply(ctx, tx, actor, op, p, r); e != nil {
 		return nil, e
@@ -570,11 +574,7 @@ func (s *Store) apply(ctx context.Context, tx *sql.Tx, actor, op string, p Paylo
 		prices := make([]any, p.Count)
 		if p.ExpectedTotal != nil {
 			total, _ := decimal.NewFromString(*p.ExpectedTotal)
-			w := make([]decimal.Decimal, p.Count)
-			for i := range w {
-				w[i] = decimal.NewFromInt(1)
-			}
-			v, er := AllocateCents(total, w)
+			v, er := AllocateBatchCents(total, p.Count)
 			if er != nil {
 				return er
 			}
@@ -585,7 +585,7 @@ func (s *Store) apply(ctx context.Context, tx *sql.Tx, actor, op string, p Paylo
 		for i := 0; i < p.Count; i++ {
 			var id string
 			code := strings.ToUpper(strings.ReplaceAll(uuid.NewString(), "-", ""))
-			e = tx.QueryRowContext(ctx, `INSERT INTO redeem_codes(code,type,value,status,notes) VALUES($1,'balance',$2,'unused','operating-ledger') RETURNING id::text`, code, p.Credit).Scan(&id)
+			e = tx.QueryRowContext(ctx, `INSERT INTO redeem_codes(code,type,value,status,notes,expires_at) VALUES($1,'balance',$2,'unused','operating-ledger',CASE WHEN $3=0 THEN NULL ELSE transaction_timestamp()+make_interval(days=>$3) END) RETURNING id::text`, code, p.Credit, p.ExpiresInDays).Scan(&id)
 			if e != nil {
 				return e
 			}
@@ -600,11 +600,7 @@ func (s *Store) apply(ctx context.Context, tx *sql.Tx, actor, op string, p Paylo
 		}
 		if p.ReceivedAmountCNY != nil {
 			total, _ := decimal.NewFromString(*p.ReceivedAmountCNY)
-			weights := make([]decimal.Decimal, p.Count)
-			for i := range weights {
-				weights[i], _ = decimal.NewFromString(p.Credit)
-			}
-			allocations, er := AllocateCents(total, weights)
+			allocations, er := AllocateBatchCents(total, p.Count)
 			if er != nil {
 				return er
 			}
@@ -620,7 +616,7 @@ func (s *Store) apply(ctx context.Context, tx *sql.Tx, actor, op string, p Paylo
 				}
 				r.ReceivedAllocationsCNY = append(r.ReceivedAllocationsCNY, allocations[i].StringFixed(2))
 			}
-			if _, e = tx.ExecContext(ctx, `INSERT INTO operating_ledger_receipts(id,sale_id,amount,currency,received_at,external_ref,channel,reason) VALUES($1,$1,$2,'CNY',clock_timestamp(),$1,'redeem-code-batch',$3)`, r.ID, total.StringFixed(2), p.Reason); e != nil {
+			if _, e = tx.ExecContext(ctx, `INSERT INTO operating_ledger_receipts(id,sale_id,amount,currency,received_at,external_ref,channel,reason) VALUES($1,$1,$2,'CNY',clock_timestamp(),$4,'redeem-code-batch',$3)`, r.ID, total.StringFixed(2), p.Reason, r.ID); e != nil {
 				return e
 			}
 			if e = cash(ctx, tx, "sale", r.ID, "in", total.StringFixed(2), "CNY", time.Now().UTC().Format(time.RFC3339Nano), r.ID, p.Reason); e != nil {
