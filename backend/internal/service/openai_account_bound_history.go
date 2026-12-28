@@ -21,12 +21,13 @@ func isOpenAIAccountBoundHistoryError(statusCode int, body []byte) bool {
 }
 
 // buildOpenAISelfContainedRetryBody removes the account-bound parts of input that
-// can be dropped without leaving a dangling reference: reasoning items, encrypted
-// compaction items, and the server-issued ids of plain messages and tool calls
+// can be dropped without leaving a dangling reference: reasoning items and
+// the server-issued ids of plain messages and tool calls
 // (a tool call id may otherwise still demand its dropped reasoning item).
 //
 // It reports false, meaning the request must not be retried, when nothing
-// encrypted was removed or when the remainder still needs the original account:
+// encrypted was removed, when encrypted compaction history would be lost, or
+// when the remainder still needs the original account:
 // previous_response_id, conversation, item_reference, file or container
 // references, or ciphertext nested inside other items. Removing those would
 // silently drop content the customer sent, or orphan a tool result.
@@ -46,6 +47,10 @@ func buildOpenAISelfContainedRetryBody(body []byte) ([]byte, bool, error) {
 
 	kept := make([]any, 0, len(input))
 	removedCiphertext := false
+	// A compaction item can be the only representation of earlier turns. The
+	// remaining visible items do not prove that its context is redundant, so a
+	// safe self-contained retry cannot drop compaction history. Let the client
+	// retry on the original account or resend complete context instead.
 	for _, rawItem := range input {
 		item, ok := rawItem.(map[string]any)
 		if !ok {
@@ -60,8 +65,7 @@ func buildOpenAISelfContainedRetryBody(body []byte) ([]byte, bool, error) {
 			continue
 		case "compaction", "compaction_summary":
 			if encrypted {
-				removedCiphertext = true
-				continue
+				return nil, false, nil
 			}
 		case "", "message", "function_call", "function_call_output", "custom_tool_call", "custom_tool_call_output":
 			delete(item, "id")

@@ -20,8 +20,8 @@ const (
 	accountBoundHistoryUpstreamBody = `{"error":{"message":"this request contains account-bound history or file references; resend a self-contained input on the original account or start a new session","type":"upstream_error"}}`
 	accountBoundHistoryOKBody       = `{"id":"resp_1","object":"response","model":"gpt-5.2","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
 
-	accountBoundHistoryInput = `{"type":"compaction","id":"cmp_1","encrypted_content":"cipher-compaction"},` +
-		`{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"earlier"}]},` +
+	// Recovery examples contain visible history and optional reasoning, without compaction.
+	accountBoundHistoryInput = `{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"earlier"}]},` +
 		`{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"cipher-reasoning"},` +
 		`{"type":"function_call","id":"fc_1","call_id":"call_1","name":"read","arguments":"{\"file_id\":\"not-a-reference\"}"},` +
 		`{"type":"function_call_output","call_id":"call_1","output":"result"},` +
@@ -72,10 +72,9 @@ func TestOpenAIForward_AccountBoundHistoryRetriesOnceSelfContained(t *testing.T)
 			require.Equal(t, http.StatusOK, rec.Code)
 			require.Len(t, upstream.bodies, 2)
 			require.Contains(t, string(upstream.bodies[0]), "cipher-reasoning")
-			require.Contains(t, string(upstream.bodies[0]), "cipher-compaction")
 
 			retry := upstream.bodies[1]
-			for _, bound := range []string{"encrypted_content", "rs_1", "cmp_1", "msg_1", "fc_1"} {
+			for _, bound := range []string{"encrypted_content", "rs_1", "msg_1", "fc_1"} {
 				require.NotContains(t, string(retry), bound)
 			}
 			input := gjson.GetBytes(retry, "input")
@@ -128,7 +127,7 @@ func TestBuildOpenAISelfContainedRetryBody(t *testing.T) {
 		body  string
 		retry bool
 	}{
-		{"encrypted history", accountBoundHistoryRequest("", ""), true},
+		{"encrypted history", `{"input":[{"type":"reasoning","encrypted_content":"cipher-reasoning"},{"role":"user","content":"continue"}]}`, true},
 		{"empty references", accountBoundHistoryRequest(`,"previous_response_id":"","conversation":null,"tools":[{"type":"code_interpreter","container":{"type":"auto","file_ids":[]}}]`, ""), true},
 		{"tool schema property named file_id", accountBoundHistoryRequest(`,"tools":[{"type":"function","name":"read","parameters":{"type":"object","properties":{"file_id":{"type":"string"}}}}]`, ""), true},
 		{"previous_response_id", accountBoundHistoryRequest(`,"previous_response_id":"resp_1"`, ""), false},
@@ -160,4 +159,42 @@ func TestIsOpenAIAccountBoundHistoryError(t *testing.T) {
 	require.False(t, isOpenAIAccountBoundHistoryError(http.StatusInternalServerError, []byte(accountBoundHistoryUpstreamBody)))
 	require.False(t, isOpenAIAccountBoundHistoryError(http.StatusBadRequest, []byte(`{"error":{"message":"invalid value: 'this request contains account-bound history or file references'"}}`)))
 	require.False(t, isOpenAIAccountBoundHistoryError(http.StatusBadRequest, []byte(`{"error":{"message":"model not found"}}`)))
+}
+
+// A compaction item may be the only remaining representation of older turns.
+// Even other visible messages do not prove that its content is redundant.
+func TestBuildOpenAISelfContainedRetryBodyPreservesCompactionHistory(t *testing.T) {
+	for _, itemType := range []string{"compaction", "compaction_summary"} {
+		for _, prefix := range []string{"", `{"role":"assistant","content":"recent visible reply"},`} {
+			name := fmt.Sprintf("%s/visible_prefix=%v", itemType, prefix != "")
+			t.Run(name, func(t *testing.T) {
+				body := []byte(fmt.Sprintf(`{"model":"gpt-5.2","input":[%s{"type":%q,"encrypted_content":"sole-history-summary"},{"role":"user","content":"continue"}]}`, prefix, itemType))
+				original := bytes.Clone(body)
+				retryBody, retry, err := buildOpenAISelfContainedRetryBody(body)
+				require.NoError(t, err)
+				require.False(t, retry, "cannot establish complete history after removing a compaction item")
+				require.Nil(t, retryBody)
+				require.Equal(t, original, body)
+			})
+		}
+	}
+}
+
+func TestOpenAIForward_AccountBoundHistoryDoesNotRetryAfterDroppingCompaction(t *testing.T) {
+	for _, itemType := range []string{"compaction", "compaction_summary"} {
+		for _, passthrough := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/passthrough=%v", itemType, passthrough), func(t *testing.T) {
+				body := fmt.Sprintf(`{"model":"gpt-5.2","stream":false,"store":false,"input":[{"type":%q,"encrypted_content":"sole-history-summary"},{"role":"user","content":"continue"}]}`, itemType)
+				upstream, rec, err := forwardAccountBoundHistory(t, passthrough, body,
+					accountBoundHistoryResponse(http.StatusBadRequest, accountBoundHistoryUpstreamBody),
+					accountBoundHistoryResponse(http.StatusOK, accountBoundHistoryOKBody),
+				)
+				require.Error(t, err)
+				require.Len(t, upstream.bodies, 1, "must return the original error instead of a context-free retry")
+				require.Equal(t, http.StatusBadRequest, rec.Code)
+				require.Contains(t, rec.Body.String(), "account-bound history or file references")
+				require.Contains(t, string(upstream.bodies[0]), "sole-history-summary")
+			})
+		}
+	}
 }
