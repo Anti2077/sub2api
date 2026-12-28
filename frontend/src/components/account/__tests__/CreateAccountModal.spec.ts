@@ -228,6 +228,35 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
 
   afterEach(() => vi.useRealTimers())
 
+  it('requires paired video prices and saves exact mappings only after validation', async () => {
+    authIsSimpleMode.value = false
+    const wrapper = mountModal([{ id: 1, platform: 'openai', subscription_type: 'standard' }])
+    await selectButtonByText(wrapper, 'OpenAI')
+    await selectButtonByText(wrapper, 'API Key')
+    await wrapper.get('[data-tour="account-form-name"]').setValue('Studio')
+    await wrapper.get('input[placeholder="https://api.openai.com"]').setValue('https://video.example/v1')
+    await wrapper.get('input[type="password"]').setValue('synthetic')
+    wrapper.getComponent(GroupSelectorStub).vm.$emit('update:modelValue', [1])
+    await wrapper.get('[data-testid="video-enable"]').setValue(true)
+    await wrapper.get('[data-testid="video-model"]').setValue(' demo ')
+    expect(wrapper.get<HTMLInputElement>('[data-testid="video-price"]').element.value).toBe('')
+    await wrapper.get('[data-testid="video-price"]').setValue('0.25')
+    await wrapper.get('#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="video-cost"]').setValue('0.00000001')
+    await wrapper.get('#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock.mock.calls[0]?.[0]).toMatchObject({
+      group_ids: [1],
+      credentials: { base_url: 'https://video.example/v1', api_key: 'synthetic', model_mapping: { demo: 'demo' } },
+      extra: { video_adapter: { enabled: true, models: [
+        { model: 'demo', format: 'prompt', unit: 'request', prices: { default: 0.25 }, costs: { default: 1e-8 } }
+      ] } }
+    })
+    wrapper.unmount()
+  })
+
   it('includes selected labels when creating an API key account', async () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'OpenAI'); await selectButtonByText(wrapper, 'API Key')

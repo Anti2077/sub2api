@@ -427,6 +427,10 @@
 
           <template #cell-actions="{ row }">
             <div class="key-tools">
+              <button v-if="supportsVideo(row, groups)" type="button" class="key-use" @click="videoKey = row">
+                <Icon name="play" size="sm" />
+                <span class="text-xs">{{ t('video.action') }}</span>
+              </button>
               <!-- Use Key Button -->
               <button
                 @click="openUseKeyModal(row)"
@@ -1182,6 +1186,8 @@
       @cancel="showResetRateLimitDialog = false"
     />
 
+    <VideoDialog v-if="videoKey" :api-key="videoKey" @close="videoKey = null" />
+
     <!-- Use Key Modal -->
     <UseKeyModal
       :show="showUseKeyModal"
@@ -1340,6 +1346,8 @@
 </template>
 
 <script setup lang="ts">
+import { supportsVideo } from '@/features/video/pricing'
+import VideoDialog from '@/features/video/VideoDialog.vue'
 	import { ref, reactive, computed, nextTick, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
 	import { useI18n } from 'vue-i18n'
 	import { useAppStore } from '@/stores/app'
@@ -1503,6 +1511,7 @@ const columns = computed<Column[]>(() =>
   allColumns.value.filter((col) => ALWAYS_VISIBLE_COLUMNS.has(col.key) || !hiddenColumns.has(col.key))
 )
 
+const videoKey = ref<ApiKey | null>(null)
 const apiKeys = ref<ApiKey[]>([])
 const listFailed = ref(false)
 const selectedIds = ref<number[]>([])

@@ -1726,6 +1726,15 @@
           <p v-if="apiKeyHint" class="input-hint">{{ apiKeyHint }}</p>
         </div>
 
+        <VideoAdapterEditor
+          v-if="form.platform === 'openai' && form.type === 'apikey'"
+          ref="videoEditor"
+          v-model="videoDraft"
+          :base="apiKeyBaseUrl"
+          :ids="form.group_ids"
+          :groups="groups"
+        />
+
         <!-- 上游倍率自动探测：全部 API-key 平台可用（所在区块已限定 apikey 类型） -->
         <div
           class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600"
@@ -1755,7 +1764,7 @@
         </div>
 
         <!-- Model Restriction Section (Antigravity 已在上层条件排除) -->
-        <div class="border-t border-gray-200 pt-4 dark:border-dark-600">
+        <div v-if="form.platform !== 'openai' || !videoDraft.enabled" class="border-t border-gray-200 pt-4 dark:border-dark-600">
           <label class="input-label">{{ t('admin.accounts.modelRestriction') }}</label>
 
           <div
@@ -4396,6 +4405,8 @@
 </template>
 
 <script setup lang="ts">
+import VideoAdapterEditor from '@/features/video/VideoAdapterEditor.vue'
+import { applyAdapter, buildAdapter, readAdapter } from '@/features/video/adapter'
 import { isRelayEndpoint, connectionTemplateTags } from '@/utils/relayAccountTemplate'
 import AccountTagsInput from '@/components/account/AccountTagsInput.vue'
 import { withAccountTags } from '@/utils/accountTags'
@@ -4696,6 +4707,8 @@ const step = ref(1)
 const submitting = ref(false)
 const accountCategory = ref<'oauth-based' | 'apikey' | 'bedrock' | 'service_account'>('oauth-based') // UI selection for account category
 const addMethod = ref<AddMethod>('oauth') // For oauth-based: 'oauth' or 'setup-token'
+const videoDraft = ref(readAdapter())
+const videoEditor = ref<InstanceType<typeof VideoAdapterEditor>>()
 const apiKeyBaseUrl = ref('https://api.anthropic.com')
 const apiKeyValue = ref('')
 const connectionTemplate = ref<'auto' | 'relay' | 'direct'>('auto')
@@ -6043,6 +6056,7 @@ const submitCreateAccount = async (payload: CreateAccountRequest) => {
 
 // Methods
 const resetForm = () => {
+  videoDraft.value = readAdapter()
   selectedTags.value = []
   step.value = 1
   form.name = ''
@@ -6589,6 +6603,15 @@ const handleSubmit = async () => {
     return
   }
 
+  const video = form.platform === 'openai' && form.type === 'apikey'
+    ? buildAdapter(videoDraft.value, apiKeyBaseUrl.value, form.group_ids, props.groups)
+    : { adapter: undefined }
+  if ('error' in video) {
+    videoEditor.value?.focusError()
+    appStore.showError(t('video.' + video.error, { n: (video.index ?? 0) + 1 }))
+    return
+  }
+
   // Determine default base URL based on platform
   const defaultBaseUrl =
     form.platform === 'openai'
@@ -6720,7 +6743,7 @@ const handleSubmit = async () => {
   }
 
   form.credentials = credentials
-  const extra = buildAnthropicExtra(buildOpenAIExtra())
+  const extra = applyAdapter(video.adapter, credentials, buildAnthropicExtra(buildOpenAIExtra()))
 
   await doCreateAccount({
     ...form,

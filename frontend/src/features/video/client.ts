@@ -1,0 +1,77 @@
+import { https, validModel, type VideoModel } from './pricing'
+
+export interface Job {
+  id: string
+  status: 'queued' | 'in_progress' | 'completed' | 'failed' | 'unknown'
+  cost: number
+  model: string
+  url?: string
+}
+
+export function validId(id: unknown): id is string {
+  return typeof id === 'string' && /^[a-zA-Z0-9_-]+$/.test(id) && id !== 'models'
+}
+
+export function serialize(model: VideoModel, text: string, seconds: number, ratio: string, resolution: string, image: string) {
+  const base = { model: model.model, ratio, resolution }
+  if (model.format === 'prompt') {
+    return { ...base, prompt: text, duration: String(seconds), ...(image ? { ref_images: [image] } : {}) }
+  }
+  const content = [{ type: 'text', text }, ...(image ? [{ type: 'image_url', image_url: { url: image } }] : [])]
+  return { ...base, content, seconds }
+}
+
+// This endpoint uses the selected API key, never the console login or its retry interceptors.
+export function videoClient(key: string) {
+  async function request(path: string, signal: AbortSignal, post?: { uuid: string; body: string }) {
+    const response = await fetch('/v1/videos' + path, {
+      method: post ? 'POST' : 'GET', signal, mode: 'same-origin', credentials: 'omit',
+      redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
+      headers: {
+        Authorization: 'Bearer ' + key,
+        ...(post ? { 'Content-Type': 'application/json', 'Idempotency-Key': post.uuid } : {})
+      },
+      body: post?.body
+    })
+    if (!response.ok) throw new Error('Video request failed')
+    return response.json()
+  }
+
+  return {
+    async catalog(signal: AbortSignal): Promise<VideoModel[]> {
+      const models = (await request('/models', signal))?.data
+      if (!Array.isArray(models) || !models.every(validModel) ||
+        new Set(models.map(m => m.model)).size !== models.length) throw new Error('Invalid catalog')
+      return models.map(({ model, format, unit, prices }) => ({ model, format, unit, prices }))
+    },
+    async job(signal: AbortSignal, input: string | { uuid: string; body: string }): Promise<Job> {
+      const lookup = typeof input === 'string'
+      if (lookup && (!validId(input) || input.includes(key))) throw new Error('Invalid task ID')
+      const job = lookup ? await request('/' + input, signal) : await request('', signal, input)
+      if (!validId(job?.id) || job.id.includes(key) || (lookup && job.id !== input) || !Number.isFinite(job.cost) || job.cost < 0 ||
+        typeof job.model !== 'string' || !['queued', 'in_progress', 'completed', 'failed', 'unknown'].includes(job.status)) {
+        throw new Error('Invalid job')
+      }
+      const { id, status, model, cost, url } = job
+      return { id, status, model, cost, url: status === 'completed' && https(url) && !url.includes(key) ? url : undefined }
+    }
+  }
+}
+
+// Only opaque references survive a dialog close. Never persist prompts, links or credentials.
+const fallback = new Map<string, string>()
+export function lastSubmission(user: number, key: number) {
+  const scope = 'video:' + user + ':' + key
+  return {
+    read() {
+      try { return sessionStorage.getItem(scope) || '' } catch { return fallback.get(scope) || '' }
+    },
+    save(reference: string) {
+      fallback.set(scope, reference)
+      try {
+        if (reference) sessionStorage.setItem(scope, reference)
+        else sessionStorage.removeItem(scope)
+      } catch { /* Memory only when storage is unavailable. */ }
+    }
+  }
+}
