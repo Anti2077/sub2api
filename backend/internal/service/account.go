@@ -210,6 +210,10 @@ func (a *Account) EffectiveLoadFactor() int {
 }
 
 func (a *Account) IsSchedulable() bool {
+	return !a.IsVideoOnly() && a.schedulableByHealth()
+}
+
+func (a *Account) schedulableByHealth() bool {
 	if !a.IsActive() || !a.Schedulable {
 		return false
 	}

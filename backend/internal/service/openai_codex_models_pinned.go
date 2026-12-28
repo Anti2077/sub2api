@@ -27,7 +27,7 @@ var ErrNoPinnedCodexModelsAccounts = errors.New("no usable pinned codex models m
 // unschedulable cooldowns are ignored, because the pinned mode exists to keep
 // the manifest deterministic regardless of scheduler state.
 func isPinnedCodexModelsAccountUsable(account *Account) bool {
-	if account == nil || !account.IsActive() || !account.Schedulable {
+	if account == nil || account.IsVideoOnly() || !account.IsActive() || !account.Schedulable {
 		return false
 	}
 	if account.AutoPauseOnExpired && account.ExpiresAt != nil && !account.ExpiresAt.After(time.Now()) {

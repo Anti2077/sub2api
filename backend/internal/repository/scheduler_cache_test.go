@@ -237,3 +237,13 @@ func TestSchedulerMetadataAccountDropsInvalidUpstreamBillingProbe(t *testing.T) 
 		require.NotContains(t, metadata.Extra, service.UpstreamBillingProbeExtraKey)
 	}
 }
+
+func TestFilterSchedulerExtraVideoOnlyMarker(t *testing.T) {
+	extra := map[string]any{service.VideoAdapterExtraKey: map[string]any{"enabled": true, "models": []any{"not-for-cache"}}}
+	filtered := filterSchedulerExtra(extra)
+	require.Equal(t, map[string]any{service.VideoAdapterExtraKey: map[string]any{"enabled": true}}, filtered)
+	a := service.Account{Status: service.StatusActive, Schedulable: true, Extra: filtered}
+	require.False(t, a.IsSchedulable())
+	extra[service.VideoAdapterExtraKey] = map[string]any{"enabled": false}
+	require.Empty(t, filterSchedulerExtra(extra))
+}
