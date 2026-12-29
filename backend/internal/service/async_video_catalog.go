@@ -1,0 +1,94 @@
+package service
+
+import (
+	"context"
+	"sort"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/asyncvideo"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
+)
+
+func (k *APIKey) AsyncVideoGroup() bool {
+	return k != nil && !k.IsMultiGroup() && k.GroupID != nil && k.Group != nil &&
+		*k.GroupID > 0 && *k.GroupID == k.Group.ID && k.Group.Platform == PlatformOpenAI && k.Group.SubscriptionType == SubscriptionTypeStandard
+}
+
+type videoOffer struct {
+	account    *Account
+	tariff     asyncvideo.Tariff
+	public     asyncvideo.Model
+	multiplier float64
+}
+
+// Use the identical account selection and pricing policy for listing and submission.
+// A second provider must never silently substitute its price for a duplicate model.
+func (s *OpenAIGatewayService) videoOffers(ctx context.Context, k *APIKey) (map[string]videoOffer, error) {
+	if !k.AsyncVideoGroup() || k.User == nil || k.User.ID != k.UserID || k.ID <= 0 || s == nil || s.accountRepo == nil {
+		return nil, asyncvideo.ErrConfig
+	}
+	accounts, err := s.accountRepo.ListByGroup(ctx, *k.GroupID)
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(accounts, func(i, j int) bool {
+		if accounts[i].Priority != accounts[j].Priority {
+			return accounts[i].Priority < accounts[j].Priority
+		}
+		return accounts[i].ID < accounts[j].ID
+	})
+	now := timezone.Now()
+	offers := make(map[string]videoOffer)
+	for i := range accounts {
+		a := &accounts[i]
+		if !a.IsVideoOnly() || !a.schedulableByHealth() || len(a.GroupIDs) != 1 || !a.matchesSchedulingGroup(k.GroupID) {
+			continue
+		}
+		cfg, e := a.videoConfig()
+		if e != nil || !cfg.Enabled {
+			continue
+		}
+		for _, t := range cfg.Models {
+			m := t.Model.Model
+			if _, ok := offers[m]; ok {
+				continue
+			}
+			if k.Group.ModelAllowlistEnabled() && !k.Group.ModelAllowlist.Allows(m) {
+				continue
+			}
+			if mapping := a.GetModelMapping(); len(mapping) > 0 && mapping[m] != m {
+				continue
+			}
+			rate := s.ResolveUserGroupRateMultiplier(WithRateModel(ctx, m), k.UserID, *k.GroupID, k.Group.rateForModel(m))
+			if s.settingService != nil && s.settingService.incentives != nil {
+				rate = s.settingService.incentives.ApplyRate(ctx, k.User, k.Group, m, rate, now)
+			}
+			rate = resolveVideoRateMultiplier(k, rate)
+			public, e := t.Public(rate)
+			if e != nil {
+				continue
+			}
+			for tier, p := range public.Prices {
+				if p < t.Costs[tier] {
+					delete(public.Prices, tier)
+				}
+			}
+			if len(public.Prices) > 0 {
+				offers[m] = videoOffer{a, t, public, rate}
+			}
+		}
+	}
+	return offers, nil
+}
+
+func (s *OpenAIGatewayService) AsyncVideoModels(ctx context.Context, k *APIKey) ([]asyncvideo.Model, error) {
+	offers, err := s.videoOffers(ctx, k)
+	if err != nil {
+		return nil, err
+	}
+	models := make([]asyncvideo.Model, 0, len(offers))
+	for _, o := range offers {
+		models = append(models, o.public)
+	}
+	sort.Slice(models, func(i, j int) bool { return models[i].Model < models[j].Model })
+	return models, nil
+}
