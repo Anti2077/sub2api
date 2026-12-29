@@ -45,6 +45,47 @@ describe('admin video orders', () => {
     await flushPromises()
     expect(get.mock.calls[3][1]?.params.before).toBe('')
   })
+  it('keeps keyboard focus across repeated status changes, paging and searches', async () => {
+    get.mockImplementation(async (_url, config) => {
+      const { before, status } = config!.params
+      return response(status || 'unknown', before ? '' : 'vid_demo') as Awaited<ReturnType<typeof get>>
+    })
+    await open()
+    const filter = wrapper.get('select')
+    const input = wrapper.get('input')
+    async function choose(status: string) {
+      // A native arrow selection fires change. Do not refocus between changes.
+      await filter.setValue(status)
+      await flushPromises()
+      expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({ status, before: '' })
+      expect(document.activeElement).toBe(filter.element)
+    }
+    async function page(direction: 'next' | 'previous') {
+      const button = wrapper.findAll('button').find(b => b.text() === 'video.' + direction)!
+      button.element.focus()
+      await button.trigger('click')
+      await flushPromises()
+      expect(get.mock.calls.at(-1)?.[1]?.params.before).toBe(direction === 'next' ? 'vid_demo' : '')
+      expect(document.activeElement).toBe(input.element)
+    }
+    filter.element.focus()
+    await choose('unknown')
+    await choose('submitting')
+    await page('next')
+    filter.element.focus()
+    await choose('queued')
+    await choose('in_progress')
+    await page('next')
+    await page('previous')
+    await page('next')
+    await input.setValue('  demo  ')
+    const submit = wrapper.get<HTMLButtonElement>('button[type="submit"]')
+    submit.element.focus()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(document.activeElement).toBe(submit.element)
+    expect(get.mock.calls.at(-1)?.[1]?.params).toEqual({ q: 'demo', status: 'in_progress', before: '' })
+  })
   it('ignores stale results, handles failures and cancels requests when closed', async () => {
     let resolve!: () => void
     get.mockImplementationOnce(() => new Promise(done => { resolve = () => done(response("unknown") as Awaited<ReturnType<typeof get>>) }))

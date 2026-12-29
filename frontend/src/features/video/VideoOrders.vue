@@ -82,7 +82,6 @@ watch(query, () => {
 async function load(before: string, stack: string[] = []) {
   request?.abort()
   const controller = request = new AbortController()
-  if (before !== cursor) panel.value?.querySelector('input')?.focus({ preventScroll: true })
   dirty.value = false
   loading.value = true
   failed.value = false
@@ -105,8 +104,13 @@ async function load(before: string, stack: string[] = []) {
     if (!controller.signal.aborted) loading.value = false
   }
 }
-function forward() { void load(next.value, [...history.value, cursor]) }
-function previous() { void load(history.value[history.value.length - 1], history.value.slice(0, -1)) }
+function changePage(before: string, stack: string[]) {
+  // The pagination controls disappear while loading. Keep filters and search focused otherwise.
+  panel.value?.querySelector('input')?.focus({ preventScroll: true })
+  void load(before, stack)
+}
+function forward() { changePage(next.value, [...history.value, cursor]) }
+function previous() { changePage(history.value[history.value.length - 1], history.value.slice(0, -1)) }
 function trap(event: KeyboardEvent) {
   if (event.key !== 'Tab') return
   const dialog = panel.value?.closest('[role="dialog"]')
