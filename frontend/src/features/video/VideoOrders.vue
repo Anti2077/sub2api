@@ -15,6 +15,7 @@
       </form>
       <p v-if="loading" role="status">{{ t('video.orderLoading') }}</p>
       <p v-else-if="failed" role="alert">{{ t('video.orderError') }}</p>
+      <p v-else-if="dirty" role="status">{{ t('video.searchHint') }}</p>
       <p v-else-if="!items.length" role="status">{{ t('video.noOrders') }}</p>
       <ul v-else class="space-y-3" :aria-label="t('video.orders')">
         <li v-for="o in items" :key="o.id" class="space-y-2 rounded-xl border border-gray-300 p-3 dark:border-dark-600 [overflow-wrap:anywhere]">
@@ -24,7 +25,10 @@
           </div>
           <p>{{ o.account || '—' }} · {{ o.model }} · {{ o.resolution }} · {{ o.seconds }} s</p>
           <code class="block select-all text-xs">{{ o.id }}</code>
-          <p class="text-xs text-gray-700 dark:text-dark-200">{{ t('video.createdCN') }} {{ date(o.created_at) }} · {{ t('video.updatedCN') }} {{ date(o.updated_at) }}</p>
+          <p class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-700 dark:text-dark-200">
+            <span>{{ t('video.createdCN') }} {{ date(o.created_at) }}</span>
+            <span>{{ t('video.updatedCN') }} {{ date(o.updated_at) }}</span>
+          </p>
           <p v-if="o.status === 'unknown'" class="font-medium">{{ t('video.holdNotice') }}</p>
         </li>
       </ul>
@@ -55,6 +59,7 @@ const items = ref<Order[]>([])
 const next = ref('')
 const history = ref<string[]>([])
 const panel = ref<HTMLElement>()
+const dirty = ref(false)
 const loading = ref(false)
 const failed = ref(false)
 let cursor = ''
@@ -65,10 +70,20 @@ function payment(s: State) {
 function date(value: string) {
   return new Date(value).toLocaleString(locale.value, { timeZone: 'Asia/Shanghai', hour12: false })
 }
-watch(query, () => { next.value = ''; history.value = []; request?.abort(); loading.value = false; items.value = []; failed.value = false })
+watch(query, () => {
+  dirty.value = true
+  request?.abort()
+  next.value = ''
+  history.value = []
+  loading.value = false
+  items.value = []
+  failed.value = false
+}, { flush: 'sync' })
 async function load(before: string, stack: string[] = []) {
   request?.abort()
   const controller = request = new AbortController()
+  if (before !== cursor) panel.value?.querySelector('input')?.focus({ preventScroll: true })
+  dirty.value = false
   loading.value = true
   failed.value = false
   items.value = []
@@ -83,7 +98,6 @@ async function load(before: string, stack: string[] = []) {
     next.value = data.next
     history.value = stack
     cursor = before
-    panel.value?.querySelector('input')?.focus({ preventScroll: true })
     panel.value?.closest('.modal-body')?.scrollTo?.(0, 0)
   } catch {
     if (!controller.signal.aborted) failed.value = true

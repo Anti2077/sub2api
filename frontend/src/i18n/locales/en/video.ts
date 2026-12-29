@@ -1,4 +1,5 @@
 export default {
+  searchHint: 'Press Enter or select Search to find matching orders.',
   priceChanged: 'The price changed. No funds were held and no order was placed. Review the updated price.',
   orders: 'Video orders', searchBy: 'Exact username, task ID or request ID', search: 'Search', orderStatus: 'Order status', allOrders: 'All statuses',
   states: { submitting: 'Submitting', queued: 'Queued', in_progress: 'Generating', completed: 'Completed', failed: 'Failed', unknown: 'Needs review' },

@@ -1,4 +1,5 @@
 export default {
+  searchHint: '按回车或点击查询，查找匹配的订单。',
   priceChanged: '价格已变化，本次未冻结或下单。请核对最新费用后重新确认。',
   orders: '视频订单', searchBy: '用户名、任务 ID 或请求编号（精确匹配）', search: '查询', orderStatus: '订单状态', allOrders: '全部状态',
   states: { submitting: '提交中', queued: '排队中', in_progress: '生成中', completed: '已完成', failed: '失败', unknown: '待核账' },
