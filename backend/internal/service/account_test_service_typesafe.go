@@ -39,7 +39,7 @@ func (s *AccountTestService) testTypeSafeAccountConnection(c *gin.Context, accou
 	if state == "" {
 		state = typeSafeTestDefaultState
 	}
-	model := firstNonEmpty(account.GetMappedModel(typesafe.JevLatestModel), typesafe.JevLatestModel)
+	model := resolveTypeSafeAccountTestModel(account)
 	payload, err := json.Marshal(map[string]any{
 		"model": model,
 		"state": state,

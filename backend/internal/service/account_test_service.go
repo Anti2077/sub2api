@@ -904,12 +904,6 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 	ctx := c.Request.Context()
 	mode = normalizeAccountTestMode(mode)
 
-	// Default to openai.DefaultTestModel for OpenAI testing
-	testModelID := strings.TrimSpace(modelID)
-	if testModelID == "" {
-		testModelID = openai.DefaultTestModel
-	}
-
 	// Align test routing with gateway behavior: OpenAI accounts apply normal
 	// account model mapping unless passthrough is enabled (passthrough only
 	// replaces authentication and preserves the request model; filtered
@@ -917,11 +911,7 @@ func (s *AccountTestService) testOpenAIAccountConnection(c *gin.Context, account
 	// compaction v2 rides the ordinary /responses wire and does NOT apply the
 	// legacy compact-only mapping (post-#5641 semantics: compact_model_mapping
 	// is /responses/compact-only).
-	if account != nil && !account.IsOpenAIPassthroughEnabled() {
-		if mapped := strings.TrimSpace(account.GetMappedModel(testModelID)); mapped != "" {
-			testModelID = mapped
-		}
-	}
+	testModelID := resolveOpenAIAccountTestModel(account, modelID)
 	if mode == AccountTestModeCompact {
 		return s.testOpenAICompactConnection(c, account, testModelID)
 	}
