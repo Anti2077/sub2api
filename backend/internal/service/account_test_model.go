@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -36,9 +37,42 @@ func resolveTypeSafeAccountTestModel(account *Account) string {
 	return firstNonEmpty(account.GetMappedModel(typesafe.JevLatestModel), typesafe.JevLatestModel)
 }
 
+// resolveOpenAIAccountTestTextModel preserves the actual credential's outbound
+// normalization. Model mapping and image classification happen before this step.
+func resolveOpenAIAccountTestTextModel(credentialAccount *Account, modelID string) string {
+	if credentialAccount != nil && credentialAccount.IsOAuth() {
+		return normalizeOpenAIModelForUpstream(credentialAccount, modelID)
+	}
+	return modelID
+}
+
+// DescribeAccountTestModel resolves shadow credentials locally, using the same
+// parent validation as the probe. It never sends a request to the upstream.
+func (s *AccountTestService) DescribeAccountTestModel(ctx context.Context, account *Account, modelID string) (AccountTestModel, error) {
+	credentialAccount := account
+	if account != nil && account.IsOpenAI() && account.IsShadow() {
+		if s == nil || s.accountRepo == nil {
+			return AccountTestModel{}, fmt.Errorf("account credential resolver is unavailable")
+		}
+		resolved, err := resolveCredentialAccount(ctx, s.accountRepo, account)
+		if err != nil {
+			return AccountTestModel{}, fmt.Errorf("failed to resolve account credentials")
+		}
+		credentialAccount = resolved
+	}
+	return describeAccountTestModel(account, credentialAccount, modelID)
+}
+
 // DescribeAccountTestModel uses the same resolution as the actual connection
 // test, including wildcard mappings and TypeSafe's existing fixed probe.
 func DescribeAccountTestModel(account *Account, modelID string) (AccountTestModel, error) {
+	if account != nil && account.IsOpenAI() && account.IsShadow() {
+		return AccountTestModel{}, fmt.Errorf("shadow account requires credential resolution")
+	}
+	return describeAccountTestModel(account, account, modelID)
+}
+
+func describeAccountTestModel(account, credentialAccount *Account, modelID string) (AccountTestModel, error) {
 	if account == nil {
 		return AccountTestModel{}, fmt.Errorf("account is required")
 	}
@@ -59,6 +93,8 @@ func DescribeAccountTestModel(account *Account, modelID string) (AccountTestMode
 	kind := "text"
 	if isOpenAIImageModel(resolved) {
 		kind = "image"
+	} else {
+		resolved = resolveOpenAIAccountTestTextModel(credentialAccount, resolved)
 	}
 	return AccountTestModel{
 		ModelID: publicID, ResolvedModelID: resolved, TestKind: kind, SupportsCompact: kind == "text",

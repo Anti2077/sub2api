@@ -4,7 +4,6 @@ import (
 	"strconv"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
-	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -22,7 +21,11 @@ func (h *AccountHandler) GetTestModel(c *gin.Context) {
 		response.NotFound(c, "Account not found")
 		return
 	}
-	model, err := service.DescribeAccountTestModel(account, c.Query("model_id"))
+	if h.accountTestService == nil {
+		response.InternalError(c, "Account test service is not configured")
+		return
+	}
+	model, err := h.accountTestService.DescribeAccountTestModel(c.Request.Context(), account, c.Query("model_id"))
 	if err != nil {
 		response.BadRequest(c, err.Error())
 		return

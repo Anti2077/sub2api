@@ -30,6 +30,7 @@ func TestAccountHandlerGetTestModel(t *testing.T) {
 		Credentials: map[string]any{"model_mapping": map[string]any{"paint": "gpt-image-2"}}}
 	adminSvc := &testModelAdminService{&availableModelsAdminService{stubAdminService: newStubAdminService(), account: account}}
 	handler := NewAccountHandler(adminSvc, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	handler.accountTestService = &service.AccountTestService{}
 	router := gin.New()
 	router.GET("/api/v1/admin/accounts/:id/test-model", handler.GetTestModel)
 	for _, tc := range []struct {
