@@ -4,6 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/asyncvideo"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
@@ -50,6 +54,9 @@ func (r *videoJobs) ReserveVideo(ctx context.Context, j service.VideoJob) (servi
 		}
 		return old, false, nil
 	}
+	if err = lockVideoCapacity(ctx, tx, j); err != nil {
+		return j, false, err
+	}
 	if err = setOperatingLedgerSource(ctx, tx, j.UserID, map[string]any{"kind": "video_hold", "request_id": j.ID}); err != nil {
 		return j, false, err
 	}
@@ -65,4 +72,135 @@ func (r *videoJobs) ReserveVideo(ctx context.Context, j service.VideoJob) (servi
 	}
 	j.Status = "submitting"
 	return j, true, nil
+}
+
+func NewVideoJobs(db *sql.DB) service.VideoJobs { return &videoJobs{db} }
+
+// Acquire owner locks before counting active reservations. Separate READ COMMITTED
+// statements see the previous waiter's commit even on independent connections.
+func lockVideoCapacity(ctx context.Context, tx *sql.Tx, j service.VideoJob) error {
+	var userLimit, accountLimit int
+	var keyID int64
+	err := tx.QueryRowContext(ctx, `SELECT concurrency FROM users WHERE id=$1 AND status='active' AND deleted_at IS NULL FOR UPDATE`, j.UserID).Scan(&userLimit)
+	if err == nil {
+		err = tx.QueryRowContext(ctx, `SELECT id FROM api_keys WHERE id=$1 AND user_id=$2 AND group_id=$3 AND deleted_at IS NULL AND status='active' AND (expires_at IS NULL OR expires_at>now()) FOR UPDATE`, j.KeyID, j.UserID, j.GroupID).Scan(&keyID)
+	}
+	if err == nil {
+		err = tx.QueryRowContext(ctx, `SELECT concurrency FROM accounts WHERE id=$1 AND status='active' AND deleted_at IS NULL AND schedulable AND EXISTS (SELECT 1 FROM account_groups WHERE account_id=$1 AND group_id=$2) FOR UPDATE`, j.AccountID, j.GroupID).Scan(&accountLimit)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return service.ErrVideoUnavailable
+	}
+	if err != nil {
+		return err
+	}
+	var ok bool
+	err = tx.QueryRowContext(ctx, `WITH active AS (
+ SELECT user_id,account_id,api_key_id,charge FROM async_video_jobs
+ WHERE status NOT IN ('completed','failed') AND (user_id=$1 OR account_id=$2)
+ ), pending AS (SELECT SUM(charge) AS amount FROM active WHERE api_key_id=$3)
+ SELECT (SELECT count(*) FROM active WHERE user_id=$1)<=$4 AND (SELECT count(*) FROM active WHERE account_id=$2)<=$5
+ AND (quota<=0 OR quota_used+amount<=quota)
+ AND (rate_limit_5h<=0 OR amount+CASE WHEN window_5h_start+interval '5 hours'<=now() THEN 0 ELSE usage_5h END<=rate_limit_5h)
+ AND (rate_limit_1d<=0 OR amount+CASE WHEN window_1d_start+interval '24 hours'<=now() THEN 0 ELSE usage_1d END<=rate_limit_1d)
+ AND (rate_limit_7d<=0 OR amount+CASE WHEN window_7d_start+interval '7 days'<=now() THEN 0 ELSE usage_7d END<=rate_limit_7d)
+ FROM api_keys,pending WHERE id=$3`, j.UserID, j.AccountID, j.KeyID, userLimit, accountLimit).Scan(&ok)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return service.ErrVideoUnavailable
+	}
+	return nil
+}
+
+// attempts is also a fencing token. A timed-out worker cannot overwrite a newer poll.
+func (r *videoJobs) ClaimVideo(ctx context.Context) (service.VideoJob, error) {
+	return scanVideo(r.db.QueryRowContext(ctx, `UPDATE async_video_jobs SET attempts=attempts+1,poll_after=now()+interval '90 seconds'
+ WHERE id=(SELECT id FROM async_video_jobs WHERE poll_after<=now() AND status NOT IN ('failed','completed','unknown')
+ ORDER BY poll_after,id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING `+videoColumns))
+}
+
+func (r *videoJobs) UpdateVideo(ctx context.Context, claim service.VideoJob, status asyncvideo.State, upstream, ciphertext string) (service.VideoJob, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return claim, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	j, err := scanVideo(tx.QueryRowContext(ctx, `SELECT `+videoColumns+` FROM async_video_jobs WHERE id=$1 FOR UPDATE`, claim.ID))
+	if err != nil {
+		return claim, err
+	}
+	if j.Status == asyncvideo.Completed || j.Status == asyncvideo.Failed || j.Status == asyncvideo.Unknown || j.Attempts != claim.Attempts || j.Status != claim.Status {
+		return j, nil
+	}
+	if j.UpstreamID != "" && upstream != j.UpstreamID {
+		return j, service.ErrVideoConflict
+	}
+	var next any
+	switch status {
+	case asyncvideo.Queued, asyncvideo.Running:
+		next = 2 << min(j.Attempts, 5)
+	case asyncvideo.Completed, asyncvideo.Failed:
+		if err = settleVideo(ctx, tx, j, status == asyncvideo.Completed); err != nil {
+			return j, err
+		}
+	case asyncvideo.Unknown:
+	default:
+		return j, service.ErrVideoConflict
+	}
+	saved, err := scanVideo(tx.QueryRowContext(ctx, `UPDATE async_video_jobs SET status=$2,upstream_id=NULLIF($3,''),result_ciphertext=NULLIF($4,''),updated_at=now(),poll_after=now()+$5::int*interval '1 second' WHERE id=$1 RETURNING `+videoColumns, j.ID, status, upstream, ciphertext, next))
+	if err != nil {
+		return j, err
+	}
+	if err = tx.Commit(); err != nil {
+		return j, err
+	}
+	return saved, nil
+}
+
+// Return the hold inside the same transaction as any successful charge. This
+// keeps existing ledger, wallet and quota semantics without a visible credit gap.
+func settleVideo(ctx context.Context, tx *sql.Tx, j service.VideoJob, success bool) error {
+	source := map[string]any{"kind": "video_release", "request_id": j.ID, "api_key_id": strconv.FormatInt(j.KeyID, 10)}
+	if err := setOperatingLedgerSource(ctx, tx, j.UserID, source); err != nil {
+		return err
+	}
+	var uid int64
+	err := tx.QueryRowContext(ctx, `UPDATE users SET balance=balance+$1,frozen_balance=frozen_balance-$1,updated_at=now() WHERE id=$2 AND frozen_balance>=$1 AND deleted_at IS NULL RETURNING id`, j.Quote.Charge, j.UserID).Scan(&uid)
+	if err != nil || !success {
+		return err
+	}
+	billing := &usageBillingRepository{}
+	cmd := &service.UsageBillingCommand{RequestID: j.ID, RequestFingerprint: j.Hash, APIKeyID: j.KeyID, UserID: j.UserID, AccountID: j.AccountID, AccountType: service.AccountTypeAPIKey, Model: j.Model, MediaType: "video", BalanceCost: j.Quote.Charge, APIKeyQuotaCost: j.Quote.Charge, APIKeyRateLimitCost: j.Quote.Charge, AccountQuotaCost: j.Quote.Purchase, AccountQuotaHasDailyLimit: true, AccountQuotaHasWeeklyLimit: true}
+	cmd.Normalize()
+	ok, err := billing.claimUsageBillingKey(ctx, tx, cmd)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return service.ErrVideoConflict
+	}
+	source["kind"] = "usage"
+	source["balance_charge"] = usageBillingAmount(j.Quote.Charge).String()
+	if err = setOperatingLedgerSource(ctx, tx, j.UserID, source); err != nil {
+		return err
+	}
+	if err = billing.applyUsageBillingEffects(ctx, tx, cmd, &service.UsageBillingApplyResult{}); err != nil {
+		return err
+	}
+	cmds := []*service.UsageBillingCommand{cmd}
+	if err = recordOperatingLedgerBilling(ctx, tx, cmds, cmds, []bool{true}); err != nil {
+		return err
+	}
+	mode, media, endpoint := string(service.BillingModeVideo), "video", "/v1/videos"
+	log := &service.UsageLog{UserID: j.UserID, APIKeyID: j.KeyID, AccountID: j.AccountID, GroupID: &j.GroupID, RequestID: j.ID, Model: j.Model, RequestedModel: j.Model, TotalCost: j.Quote.Base, ActualCost: j.Quote.Charge, AccountStatsCost: &j.Quote.Purchase, RateMultiplier: j.Multiplier, BillingMode: &mode, MediaType: &media, InboundEndpoint: &endpoint, VideoCount: 1, VideoResolution: &j.Resolution, VideoDurationSeconds: &j.Seconds, RequestType: service.RequestTypeSync, CreatedAt: time.Now()}
+	inserted, err := (&usageLogRepository{}).createSingle(ctx, tx, log)
+	if err != nil {
+		return err
+	}
+	if !inserted {
+		return service.ErrVideoConflict
+	}
+	return nil
 }

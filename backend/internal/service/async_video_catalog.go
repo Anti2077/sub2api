@@ -23,7 +23,7 @@ type videoOffer struct {
 // Use the identical account selection and pricing policy for listing and submission.
 // A second provider must never silently substitute its price for a duplicate model.
 func (s *OpenAIGatewayService) videoOffers(ctx context.Context, k *APIKey) (map[string]videoOffer, error) {
-	if !k.AsyncVideoGroup() || k.User == nil || k.User.ID != k.UserID || k.ID <= 0 || s == nil || s.accountRepo == nil {
+	if !k.AsyncVideoGroup() || !GroupAllowsImageGeneration(k.Group) || k.User == nil || k.User.ID != k.UserID || k.ID <= 0 || s == nil || s.accountRepo == nil {
 		return nil, asyncvideo.ErrConfig
 	}
 	accounts, err := s.accountRepo.ListByGroup(ctx, *k.GroupID)
