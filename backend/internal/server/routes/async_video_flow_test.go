@@ -158,3 +158,44 @@ func TestAsyncVideoPGSubmit(t *testing.T) {
 	require.JSONEq(t, fmt.Sprintf(`{"id":%q,"model":"video-test","status":"failed","cost":6}`, id), videoHTTP(router2, key, "GET", "/"+id, "", "").Body.String())
 	t.Logf("requests=%d provider_posts=%d recovered_polls=%d", len(recs), v.posts.Load(), v.gets.Load())
 }
+
+func TestAsyncVideoPGComplete(t *testing.T) {
+	db := videoTestDatabase(t)
+	v := &mockVideoVendor{poll: `{"id":"mock-task","status":"completed","url":"https://cdn.example.org/ok.mp4"}`}
+	router, runtime, _ := newVideoFlow(t, db, v)
+	const key = "sk-mock-first"
+	token := uuid.NewString()
+	const body = `{"model":"video-test","prompt":"sea","duration":"5","resolution":"720p","ratio":"16:9"}`
+	w := videoHTTP(router, key, "POST", "", token, body)
+	require.Equal(t, 202, w.Code, w.Body.String())
+	var j service.VideoReceipt
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &j))
+	videoBalances(t, db, 0, 6, 1)
+	_, err := db.Exec("UPDATE async_video_jobs SET poll_after=now() WHERE id=$1", j.ID)
+	require.NoError(t, err)
+	processed, err := runtime.PollOne(t.Context())
+	require.NoError(t, err)
+	require.True(t, processed)
+	videoBalances(t, db, 0, 0, 1)
+	var ciphertext string
+	var logs, facts int
+	require.NoError(t, db.QueryRow(`SELECT result_ciphertext,
+ (SELECT count(*) FROM usage_logs WHERE request_id=$1 AND actual_cost=6 AND account_stats_cost=2 AND video_count=1),
+ (SELECT count(*) FROM operating_ledger_billing_facts WHERE request_id=$1 AND balance_charge=6)
+ FROM async_video_jobs WHERE id=$1 AND status='completed'`, j.ID).Scan(&ciphertext, &logs, &facts))
+	require.NotEmpty(t, ciphertext)
+	require.NotContains(t, ciphertext, "cdn.example.org")
+	require.Equal(t, 1, logs)
+	require.Equal(t, 1, facts)
+	recovered, worker, keys := newVideoFlow(t, db, v)
+	keys.setBalance(key, 0)
+	read := videoHTTP(recovered, key, "GET", "/"+j.ID, "", "")
+	require.Equal(t, 200, read.Code)
+	require.JSONEq(t, fmt.Sprintf(`{"id":%q,"model":"video-test","status":"completed","url":"https://cdn.example.org/ok.mp4","cost":6}`, j.ID), read.Body.String())
+	processed, err = worker.PollOne(t.Context())
+	require.NoError(t, err)
+	require.False(t, processed)
+	require.EqualValues(t, 1, v.posts.Load())
+	require.EqualValues(t, 1, v.gets.Load())
+	t.Logf("usage_logs=%d billing_facts=%d charge=6 purchase=2 encrypted_result_recovered=true", logs, facts)
+}

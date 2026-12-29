@@ -125,6 +125,10 @@ func RegisterGatewayRoutes(
 		}
 	}
 	videoGenerationHandler := func(c *gin.Context) {
+		if k, _ := middleware.GetAPIKeyFromContext(c); c.FullPath() == "/v1/videos" && k.AsyncVideoGroup() {
+			h.OpenAIGateway.AsyncVideoSubmit(c)
+			return
+		}
 		// Video status/content lookups below already allow Composite groups; keep
 		// task creation aligned so composite keys that route to Grok accounts can
 		// submit video generation jobs.
@@ -141,6 +145,10 @@ func RegisterGatewayRoutes(
 		})
 	}
 	videoStatusHandler := func(c *gin.Context) {
+		if k, _ := middleware.GetAPIKeyFromContext(c); c.FullPath() == "/v1/videos/:request_id" && k.AsyncVideoGroup() {
+			h.OpenAIGateway.AsyncVideoStatus(c)
+			return
+		}
 		// Video status requests do not carry a model, so composite groups cannot
 		// be resolved by compositeTargetPlatformMiddleware. Route them through
 		// the Grok handler and let scheduler/account selection enforce capacity.
