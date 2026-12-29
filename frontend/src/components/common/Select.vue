@@ -70,6 +70,8 @@
               :placeholder="searchPlaceholderText"
               :aria-label="searchPlaceholderText"
               class="select-search-input"
+              @compositionstart="composing = true"
+              @compositionend="composing = false"
               @click.stop
             />
           </div>
@@ -151,6 +153,8 @@ interface Props {
   labelKey?: string
   creatable?: boolean
   creatablePrefix?: string
+  /** Prefer catalog results over creating a new value in local search. */
+  preferExisting?: boolean
   clearable?: boolean
   id?: string
   ariaLabel?: string
@@ -165,6 +169,7 @@ interface Emits {
   (e: 'update:modelValue', value: string | number | boolean | null): void
   (e: 'change', value: string | number | boolean | null, option: SelectOption | null): void
   (e: 'search', query: string): void
+  (e: 'draft-change', pending: boolean): void
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -184,6 +189,13 @@ const emit = defineEmits<Emits>()
 
 const isOpen = ref(false)
 const searchQuery = ref('')
+const composing = ref(false)
+const preferExisting = computed(() => props.preferExisting === true && props.creatable && !props.remote)
+watch(
+  () => preferExisting.value && isOpen.value && (composing.value || searchQuery.value !== ''),
+  pending => emit('draft-change', pending),
+  { flush: 'sync' }
+)
 const focusedIndex = ref(-1)
 const containerRef = ref<HTMLElement | null>(null)
 const triggerRef = ref<HTMLButtonElement | null>(null)
@@ -292,7 +304,9 @@ const filteredOptions = computed(() => {
   let opts = props.options as any[]
   // 远程搜索模式不在本地过滤（选项即服务端搜索结果的一页）。
   if (isSearchable.value && searchQuery.value && !props.remote) {
-    const query = searchQuery.value.toLowerCase()
+    const trimmed = searchQuery.value.trim()
+    if (preferExisting.value && !trimmed) return []
+    const query = (preferExisting.value ? trimmed : searchQuery.value).toLowerCase()
     opts = opts.filter((opt) => {
       // Match label
       if (getOptionLabel(opt).toLowerCase().includes(query)) return true
@@ -303,11 +317,16 @@ const filteredOptions = computed(() => {
       if (opt.description && String(opt.description).toLowerCase().includes(query)) return true
       return false
     })
-    // In creatable mode, always prepend a fuzzy search option
-    if (props.creatable && searchQuery.value.trim()) {
-      const trimmed = searchQuery.value.trim()
+    if (props.creatable && trimmed) {
       const prefix = props.creatablePrefix || t('common.search')
-      opts = [{ [props.valueKey]: trimmed, [props.labelKey]: `${prefix} "${trimmed}"`, _creatable: true }, ...opts]
+      const custom = { [props.valueKey]: trimmed, [props.labelKey]: `${prefix} "${trimmed}"`, _creatable: true }
+      if (!preferExisting.value) return [custom, ...opts]
+
+      // Keep exact matches (including disabled ones) unique. A keyboard user
+      // can explicitly move to the last row to create a partial match.
+      const exact = opts.findIndex(opt => getOptionValue(opt) === trimmed)
+      if (exact < 0) return [...opts, custom]
+      if (exact > 0) opts.unshift(...opts.splice(exact, 1))
     }
   }
   return opts
@@ -405,6 +424,7 @@ watch(isOpen, (open) => {
     window.addEventListener('scroll', updateTriggerRect, { capture: true, passive: true })
     window.addEventListener('resize', calculateDropdownPosition)
   } else {
+    composing.value = false
     searchQuery.value = ''
     focusedIndex.value = -1
     // 关闭时取消仍在排队的远程搜索（避免关闭后尾随 emit 一次 search(''))。
@@ -449,7 +469,10 @@ const onTriggerKeyDown = () => {
 }
 
 const onDropdownKeyDown = (e: KeyboardEvent) => {
-  if (e.isComposing) return
+  if (e.isComposing || (preferExisting.value && composing.value)) {
+    if (preferExisting.value && e.key === 'Escape') e.stopPropagation()
+    return
+  }
   switch (e.key) {
     case 'ArrowDown':
       e.preventDefault()
@@ -469,6 +492,7 @@ const onDropdownKeyDown = (e: KeyboardEvent) => {
       }
       break
     case 'Escape':
+      if (preferExisting.value) e.stopPropagation()
       e.preventDefault()
       isOpen.value = false
       triggerRef.value?.focus()

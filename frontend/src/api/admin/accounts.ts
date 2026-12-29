@@ -618,6 +618,21 @@ export async function getAvailableModels(id: number): Promise<ClaudeModel[]> {
   })) as ClaudeModel[]
 }
 
+export interface AccountTestModel {
+  model_id: string
+  resolved_model_id: string
+  test_kind: 'text' | 'image' | 'typesafe'
+  fixed_model: boolean
+  supports_compact: boolean
+}
+
+export async function getTestModel(id: number, modelId: string): Promise<AccountTestModel> {
+  const { data } = await apiClient.get<AccountTestModel>(`/admin/accounts/${id}/test-model`, {
+    params: { model_id: modelId }
+  })
+  return data
+}
+
 export interface SyncUpstreamModelsResult {
   models: string[]
   metadata?: Record<string, UpstreamModelMetadata>
@@ -1193,6 +1208,7 @@ export const accountsAPI = {
   resetTempUnschedulable,
   setSchedulable,
   getAvailableModels,
+  getTestModel,
   syncUpstreamModels,
   syncUpstreamModelsPreview,
   generateAuthUrl,

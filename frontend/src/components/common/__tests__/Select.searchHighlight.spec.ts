@@ -83,3 +83,53 @@ describe('Select highlight after result changes', () => {
     expect(wrapper.emitted('update:modelValue')).toEqual([['gamma']])
   })
 })
+
+describe('Select directory preference', () => {
+  const props = { creatable: true, preferExisting: true }
+
+  it('prefers an exact ID over partial matches without duplicating it', async () => {
+    await open({ ...props, options: [
+      { value: 'alpha-2', label: 'Alpha two' }, { value: 'alpha', label: 'First' }
+    ] })
+    await search(' alpha ')
+    expect(document.querySelectorAll('[role=option]')).toHaveLength(2)
+    await enter()
+    expect(wrapper.emitted('update:modelValue')).toEqual([['alpha']])
+  })
+
+  it('skips disabled groups and allows explicit manual choice with arrows', async () => {
+    await open({ ...props, options: [
+      { value: 'alpha-group', label: 'Alpha', kind: 'group', disabled: true },
+      { value: 'alpha-off', label: 'Alpha disabled', disabled: true },
+      { value: 'alpha-1', label: 'Alpha one' }
+    ] })
+    await search('alp')
+    expect(document.querySelector('.select-option-focused')?.textContent).toContain('Alpha one')
+    await new DOMWrapper(document.activeElement!).trigger('keydown', { key: 'ArrowDown' })
+    await enter()
+    expect(wrapper.emitted('update:modelValue')).toEqual([['alp']])
+  })
+
+  it('does not recreate a disabled exact ID', async () => {
+    await open({ ...props, options: [{ value: 'blocked', label: 'Blocked', disabled: true }] })
+    await search('blocked')
+    await enter()
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+  })
+
+  it('preserves distinct number, boolean and string values', async () => {
+    await open({ ...props, options: [
+      { value: 1, label: 'one' }, { value: false, label: 'off' }, { value: '1', label: 'string one' }
+    ] })
+    await search('1')
+    await enter()
+    expect(wrapper.emitted('update:modelValue')).toEqual([['1']])
+  })
+
+  it('keeps the fuzzy term first by default', async () => {
+    await open({ creatable: true })
+    await search('alp')
+    await enter()
+    expect(wrapper.emitted('update:modelValue')).toEqual([['alp']])
+  })
+})

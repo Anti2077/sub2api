@@ -61,7 +61,11 @@
           {{ t('admin.accounts.selectTestModel') }}
         </label>
         <Select
+          :key="dialogScope?.revision + '-' + grokTestMode"
           v-model="selectedModelId"
+          prefer-existing
+          :aria-label="t('admin.accounts.selectTestModel')"
+          @draft-change="modelDraft = $event"
           :options="modelOptionsForMode"
           :disabled="loadingModels || status === 'connecting'"
           value-key="id"
@@ -71,12 +75,42 @@
           :creatable-prefix="t('admin.accounts.useCustomTestModel')"
           :placeholder="loadingModels ? t('common.loading') + '...' : t('admin.accounts.selectTestModel')"
         />
-        <p
-          v-if="!loadingModels && modelOptionsForMode.length === 0"
-          class="text-xs text-amber-600 dark:text-amber-400"
-        >
-          {{ t('admin.accounts.emptyTestModelsHint') }}
+        <p v-if="modelDraft" role="status" class="text-xs text-gray-700 dark:text-gray-200">
+          {{ t('admin.accounts.testModelDraft') }}
         </p>
+        <p
+          v-else-if="!loadingModels && !selectedModelId && modelOptionsForMode.length === 0"
+          class="text-xs text-amber-800 dark:text-amber-300"
+        >
+          {{ t(directoryFailed ? 'admin.accounts.testDirectoryFailed' : 'admin.accounts.emptyTestModelsHint') }}
+        </p>
+      </div>
+
+      <div
+        v-if="!modelDraft && (resolving || failed || description)"
+        aria-live="polite"
+        class="space-y-1 break-all text-sm text-gray-700 dark:text-gray-200"
+      >
+        <p v-if="resolving" role="status">{{ t('admin.accounts.resolvingTestModel') }}</p>
+        <div v-else-if="failed" role="alert" class="flex flex-wrap items-center gap-2 text-red-700 dark:text-red-300">
+          <span>{{ t('admin.accounts.testModelUnavailable') }}</span>
+          <button
+            type="button"
+            data-testid="retry-test-model"
+            class="rounded px-2 py-1 font-medium underline focus-visible:ring-2 focus-visible:ring-primary-500"
+            @click="retry"
+          >
+            {{ t('admin.accounts.retry') }}
+          </button>
+        </div>
+        <template v-else-if="description">
+          <p v-if="description.fixed_model">
+            {{ t('admin.accounts.fixedTestModel') }} <code>{{ description.model_id }}</code>
+          </p>
+          <p>
+            {{ t('admin.accounts.resolvedTestModel') }} <code>{{ description.resolved_model_id }}</code>
+          </p>
+        </template>
       </div>
 
       <div v-if="isOpenAIAccount" class="space-y-1.5">
@@ -86,11 +120,15 @@
         <Select
           v-model="testMode"
           :options="openAITestModeOptions"
+          :aria-label="t('admin.accounts.openai.testMode')"
           :disabled="status === 'connecting'"
         />
+        <p v-if="compactConflict && !modelDraft" role="alert" class="text-sm text-amber-800 dark:text-amber-300">
+          {{ t('admin.accounts.compactImageConflict') }}
+        </p>
       </div>
 
-      <div v-if="supportsPromptInput" class="space-y-1.5">
+      <div v-if="supportsPromptInput && !modelDraft" class="space-y-1.5">
         <TextArea
           v-model="testPrompt"
           :label="promptInputLabel"
@@ -186,9 +224,9 @@
           class="max-h-[240px] min-h-[120px] overflow-y-auto rounded-xl border border-gray-700 bg-gray-900 p-4 font-mono text-sm dark:border-gray-800 dark:bg-black"
         >
           <!-- Status Line -->
-          <div v-if="status === 'idle'" class="flex items-center gap-2 text-gray-500">
+          <div v-if="status === 'idle'" class="flex items-center gap-2 text-gray-300">
             <Icon name="play" size="sm" :stroke-width="2" />
-            <span>{{ t('admin.accounts.readyToTest') }}</span>
+            <span>{{ canStartTest ? t('admin.accounts.readyToTest') : t('admin.accounts.testPending') }}</span>
           </div>
           <div v-else-if="status === 'connecting'" class="flex items-center gap-2 text-yellow-400">
             <Icon name="refresh" size="sm" class="animate-spin" :stroke-width="2" />
@@ -313,7 +351,7 @@
       </Teleport>
 
       <!-- Test Info -->
-      <div class="flex items-center justify-between px-1 text-xs text-gray-500 dark:text-gray-400">
+      <div v-if="canStartTest || status === 'connecting'" class="flex items-center justify-between gap-2 px-1 text-xs text-gray-500 dark:text-gray-400">
         <div class="flex items-center gap-3">
           <span class="flex items-center gap-1">
             <Icon name="grid" size="sm" :stroke-width="2" />
@@ -374,7 +412,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, nextTick } from 'vue'
+import { computed, ref, shallowRef, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Select from '@/components/common/Select.vue'
@@ -384,6 +422,7 @@ import { useClipboard } from '@/composables/useClipboard'
 import { buildApiUrl } from '@/api/client'
 import { ADMIN_UI_REQUEST_HEADER } from '@/api/adminUIRequest'
 import { adminAPI } from '@/api/admin'
+import { useTestModelDescription, type TestDialogScope } from './useTestModelDescription'
 import type { Account, ClaudeModel } from '@/types'
 
 const { t } = useI18n()
@@ -417,6 +456,11 @@ const availableModels = ref<ClaudeModel[]>([])
 const selectedModelId = ref('')
 const testPrompt = ref('')
 const loadingModels = ref(false)
+const directoryFailed = ref(false)
+const modelDraft = ref(false)
+let revision = 0
+const dialogScope = shallowRef<TestDialogScope | null>(null)
+const { description, resolving, failed, retry } = useTestModelDescription(dialogScope, selectedModelId)
 let abortController: AbortController | null = null
 const generatedImages = ref<PreviewMedia[]>([])
 const generatedAudios = ref<PreviewMedia[]>([])
@@ -431,6 +475,10 @@ const uploadAudioDataURL = ref('')
 const uploadAudioName = ref('')
 const imageFileInput = ref<HTMLInputElement | null>(null)
 const audioFileInput = ref<HTMLInputElement | null>(null)
+const isTypeSafeAccount = computed(() => props.account?.platform === 'typesafe')
+const compactConflict = computed(() =>
+  testMode.value === 'compact' && description.value?.supports_compact === false
+)
 const isOpenAIAccount = computed(() => props.account?.platform === 'openai')
 const isGrokAccount = computed(() => props.account?.platform === 'grok')
 const openAITestModeOptions = computed(() => [
@@ -454,11 +502,9 @@ const supportsGeminiImageTest = computed(() => {
   return props.account?.platform === 'gemini' || props.account?.platform === 'antigravity'
 })
 
-const supportsOpenAIImageTest = computed(() => {
-  const modelID = selectedModelId.value.toLowerCase()
-  if (!modelID.startsWith('gpt-image-')) return false
-  return props.account?.platform === 'openai'
-})
+const supportsOpenAIImageTest = computed(() =>
+  isOpenAIAccount.value && description.value?.test_kind === 'image' && !compactConflict.value
+)
 
 const isGrokImageModel = (id: string) => {
   const modelID = id.toLowerCase()
@@ -487,6 +533,7 @@ const supportsImageTest = computed(
 
 // Model select only when the mode needs a model.
 const showModelSelect = computed(() => {
+  if (isTypeSafeAccount.value) return false
   if (!isGrokAccount.value) return true
   return grokTestMode.value === 'text' || grokTestMode.value === 'image' || grokTestMode.value === 'video'
 })
@@ -660,6 +707,8 @@ const promptInputHint = computed(() => {
 })
 
 const testModeSummary = computed(() => {
+  if (isTypeSafeAccount.value) return t('admin.accounts.fixedTestModel')
+  if (isOpenAIAccount.value && testMode.value === 'compact') return t('admin.accounts.openai.testModeCompact')
   if (isGrokAccount.value) {
     switch (grokTestMode.value) {
       case 'video':
@@ -683,19 +732,11 @@ const testModeSummary = computed(() => {
 })
 
 const canStartTest = computed(() => {
-  if (status.value === 'connecting') return false
-  if (isGrokAccount.value) {
-    if (
-      grokTestMode.value === 'search' ||
-      grokTestMode.value === 'tts' ||
-      grokTestMode.value === 'stt' ||
-      grokTestMode.value === 'realtime'
-    ) {
-      return true // standalone modes (prompt/model optional)
-    }
-    return Boolean(selectedModelId.value)
-  }
-  return Boolean(selectedModelId.value)
+  const scope = dialogScope.value
+  if (!props.show || !scope || scope.accountId !== props.account?.id || scope.platform !== props.account.platform) return false
+  if (status.value === 'connecting' || modelDraft.value) return false
+  if (isOpenAIAccount.value || isTypeSafeAccount.value) return !!description.value && !compactConflict.value
+  return !showModelSelect.value || !!selectedModelId.value
 })
 
 const sortTestModels = (models: ClaudeModel[]) => {
@@ -742,26 +783,8 @@ const pickDefaultModelForMode = () => {
   selectedModelId.value = opts[0].id
 }
 
-watch(
-  () => props.show,
-  async (newVal) => {
-    if (newVal && props.account) {
-      testPrompt.value = ''
-      testMode.value = 'default'
-      grokTestMode.value = 'text'
-      resetState()
-      await loadAvailableModels()
-      if (isGrokAccount.value) {
-        pickDefaultModelForMode()
-        applyDefaultPromptForMode()
-      }
-    } else {
-      abortStream()
-    }
-  }
-)
-
 watch(grokTestMode, () => {
+  modelDraft.value = false
   if (!isGrokAccount.value) return
   testPrompt.value = ''
   clearMediaUploads()
@@ -769,33 +792,26 @@ watch(grokTestMode, () => {
   applyDefaultPromptForMode()
 })
 
-const loadAvailableModels = async () => {
-  if (!props.account) return
-
+const loadAvailableModels = async (scope: TestDialogScope) => {
   loadingModels.value = true
-  selectedModelId.value = '' // Reset selection before loading
   try {
-    const models = await adminAPI.accounts.getAvailableModels(props.account.id)
-    availableModels.value = props.account.platform === 'gemini' || props.account.platform === 'antigravity'
+    const models = await adminAPI.accounts.getAvailableModels(scope.accountId)
+    if (dialogScope.value !== scope) return
+    availableModels.value = scope.platform === 'gemini' || scope.platform === 'antigravity'
       ? sortTestModels(models)
       : models
-    // Default selection by platform
-    if (availableModels.value.length > 0) {
-      if (props.account.platform === 'gemini') {
-        selectedModelId.value = availableModels.value[0].id
-      } else {
-        // Try to select Sonnet as default, otherwise use first model
-        const sonnetModel = availableModels.value.find((m) => m.id.includes('sonnet'))
-        selectedModelId.value = sonnetModel?.id || availableModels.value[0].id
-      }
+    if (isGrokAccount.value) {
+      pickDefaultModelForMode()
+      applyDefaultPromptForMode()
+    } else if (availableModels.value.length > 0) {
+      const sonnet = scope.platform !== 'gemini' && availableModels.value.find(m => m.id.includes('sonnet'))
+      selectedModelId.value = (sonnet || availableModels.value[0]).id
     }
-  } catch (error) {
-    console.error('Failed to load available models:', error)
-    // Fallback to empty list
-    availableModels.value = []
-    selectedModelId.value = ''
+  } catch {
+    if (dialogScope.value !== scope) return
+    directoryFailed.value = true
   } finally {
-    loadingModels.value = false
+    if (dialogScope.value === scope) loadingModels.value = false
   }
 }
 
@@ -810,8 +826,13 @@ const resetState = () => {
   previewImageUrl.value = ''
 }
 
-const handleClose = () => {
+const invalidateDialog = () => {
+  dialogScope.value = null
   abortStream()
+}
+
+const handleClose = () => {
+  invalidateDialog()
   emit('close')
 }
 
@@ -821,6 +842,30 @@ const abortStream = () => {
     abortController = null
   }
 }
+
+watch(
+  [() => props.show, () => props.account?.id, () => props.account?.platform],
+  ([show, accountId, platform]) => {
+    invalidateDialog()
+    loadingModels.value = false
+    directoryFailed.value = false
+    modelDraft.value = false
+    selectedModelId.value = ''
+    availableModels.value = []
+    if (!show || accountId == null || !platform) return
+
+    testPrompt.value = ''
+    testMode.value = 'default'
+    grokTestMode.value = 'text'
+    clearMediaUploads()
+    resetState()
+    const scope = { accountId, platform, revision: ++revision }
+    dialogScope.value = scope
+    if (platform !== 'typesafe') void loadAvailableModels(scope)
+  },
+  { immediate: true }
+)
+onBeforeUnmount(invalidateDialog)
 
 const addLine = (text: string, className: string = 'text-gray-300') => {
   outputLines.value.push({ text, class: className })
@@ -850,7 +895,8 @@ const startTest = async () => {
 
   abortStream()
 
-  abortController = new AbortController()
+  const controller = new AbortController()
+  abortController = controller
 
   try {
     const requestBody: {
@@ -860,7 +906,7 @@ const startTest = async () => {
       image_data_url?: string
       audio_data_url?: string
     } = {
-      model_id: showModelSelect.value ? selectedModelId.value : '',
+      model_id: description.value?.model_id ?? (showModelSelect.value ? selectedModelId.value : ''),
       prompt: supportsPromptInput.value ? testPrompt.value.trim() : ''
     }
     if (isOpenAIAccount.value) {
@@ -898,9 +944,10 @@ const startTest = async () => {
         [ADMIN_UI_REQUEST_HEADER]: '1'
       },
       body: JSON.stringify(requestBody),
-      signal: abortController.signal
+      signal: controller.signal
     })
 
+    if (controller.signal.aborted) return
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`)
     }
@@ -915,6 +962,7 @@ const startTest = async () => {
 
     while (true) {
       const { done, value } = await reader.read()
+      if (controller.signal.aborted) return
       if (done) break
 
       buffer += decoder.decode(value, { stream: true })
@@ -936,6 +984,7 @@ const startTest = async () => {
       }
     }
   } catch (error: unknown) {
+    if (controller.signal.aborted) return
     if (error instanceof DOMException && error.name === 'AbortError') {
       status.value = 'idle'
       return
@@ -979,9 +1028,11 @@ const handleEvent = (event: {
                     : grokTestMode.value === 'realtime'
                       ? t('admin.accounts.grok.sendingRealtimeRequest')
                       : t('admin.accounts.sendingTestMessage')
-          : supportsImageTest.value
-            ? t('admin.accounts.sendingImageRequest')
-            : t('admin.accounts.sendingTestMessage'),
+          : isTypeSafeAccount.value || (isOpenAIAccount.value && testMode.value === 'compact')
+            ? testModeSummary.value
+            : supportsImageTest.value
+              ? t('admin.accounts.sendingImageRequest')
+              : t('admin.accounts.sendingTestMessage'),
         'text-gray-400'
       )
       addLine('', 'text-gray-300')

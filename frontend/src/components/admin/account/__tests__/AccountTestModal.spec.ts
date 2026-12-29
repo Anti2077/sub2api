@@ -11,7 +11,17 @@ const { getAvailableModels, copyToClipboard } = vi.hoisted(() => ({
 vi.mock('@/api/admin', () => ({
   adminAPI: {
     accounts: {
-      getAvailableModels
+      getAvailableModels,
+      getTestModel: async (_accountId: number, id: string) => {
+        const image = id === 'gpt-image-2.6-sunburst'
+        return {
+          model_id: id,
+          resolved_model_id: id,
+          test_kind: image ? 'image' : 'text',
+          fixed_model: false,
+          supports_compact: !image
+        }
+      }
     }
   }
 }))
