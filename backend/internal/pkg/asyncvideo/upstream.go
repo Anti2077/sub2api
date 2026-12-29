@@ -81,7 +81,7 @@ func Exchange(ctx context.Context, do Transport, base, key, id string, input *Re
 	if err != nil || resp == nil || resp.Body == nil {
 		return Result{Status: Unknown}, ErrUncertain
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		// Only definite validation/auth refusals release a hold. In particular
 		// a 408, 409, 429, gateway error or failed poll is not a failed job.

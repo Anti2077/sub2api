@@ -70,7 +70,7 @@ func Parse(raw any) (Config, error) {
 		}
 		seen[name] = true
 		for tier, p := range t.Prices {
-			if !(validResolution(tier) || (tier == "default" && len(t.Prices) == 1)) || !validRate(p) || !validRate(t.Costs[tier]) {
+			if (!validResolution(tier) && (tier != "default" || len(t.Prices) != 1)) || !validRate(p) || !validRate(t.Costs[tier]) {
 				return Config{}, ErrConfig
 			}
 		}
