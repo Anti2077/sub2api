@@ -199,3 +199,43 @@ func TestAsyncVideoPGComplete(t *testing.T) {
 	require.EqualValues(t, 1, v.gets.Load())
 	t.Logf("usage_logs=%d billing_facts=%d charge=6 purchase=2 encrypted_result_recovered=true", logs, facts)
 }
+
+// A failure late in settlement must roll back every side effect. A new worker
+// can then poll the original provider order without a second submission.
+func TestAsyncVideoPGSettlementRollback(t *testing.T) {
+	db := videoTestDatabase(t)
+	v := &mockVideoVendor{poll: `{"id":"mock-task","status":"completed","url":"https://cdn.example.org/ok.mp4"}`}
+	router, worker, _ := newVideoFlow(t, db, v)
+	w := videoHTTP(router, "sk-mock-first", "POST", "", uuid.NewString(), `{"model":"video-test","prompt":"sea","duration":"5","resolution":"720p","ratio":"16:9"}`)
+	require.Equal(t, 202, w.Code, w.Body.String())
+	var j service.VideoReceipt
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &j))
+	_, err := db.Exec("ALTER TABLE usage_logs ADD CONSTRAINT video_test_failure CHECK (video_count=0)")
+	require.NoError(t, err)
+	due := func() {
+		t.Helper()
+		_, e := db.Exec("UPDATE async_video_jobs SET poll_after=now() WHERE id=$1", j.ID)
+		require.NoError(t, e)
+	}
+	due()
+	processed, err := worker.PollOne(t.Context())
+	require.True(t, processed)
+	require.ErrorContains(t, err, "video_test_failure")
+	videoBalances(t, db, 0, 6, 1)
+	var facts int
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM operating_ledger_billing_facts WHERE request_id=$1", j.ID).Scan(&facts))
+	require.Zero(t, facts)
+	_, err = db.Exec("ALTER TABLE usage_logs DROP CONSTRAINT video_test_failure")
+	require.NoError(t, err)
+	_, recovered, _ := newVideoFlow(t, db, v)
+	due()
+	processed, err = recovered.PollOne(t.Context())
+	require.NoError(t, err)
+	require.True(t, processed)
+	videoBalances(t, db, 0, 0, 1)
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM operating_ledger_billing_facts WHERE request_id=$1 AND balance_charge=6", j.ID).Scan(&facts))
+	require.Equal(t, 1, facts)
+	require.EqualValues(t, 1, v.posts.Load())
+	require.EqualValues(t, 2, v.gets.Load())
+	t.Log("injected usage insert failure: hold preserved, facts 0 -> 1 on retry, provider_posts=1")
+}
