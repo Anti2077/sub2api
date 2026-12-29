@@ -7,9 +7,10 @@ import (
 )
 
 var (
-	ErrVideoConflict    = errors.New("video idempotency conflict")
-	ErrVideoUnavailable = errors.New("video capacity or funds unavailable")
-	ErrVideoNotFound    = errors.New("video not found")
+	ErrVideoPriceChanged = errors.New("video price changed")
+	ErrVideoConflict     = errors.New("video idempotency conflict")
+	ErrVideoUnavailable  = errors.New("video capacity or funds unavailable")
+	ErrVideoNotFound     = errors.New("video not found")
 )
 
 type VideoJob struct {
@@ -23,6 +24,7 @@ type VideoJob struct {
 }
 
 type VideoJobs interface {
+	ListVideoOrders(ctx context.Context, q, status, before string) (VideoOrderPage, error)
 	FindVideo(ctx context.Context, user, key, group int64, id, token string) (VideoJob, error)
 	ReserveVideo(ctx context.Context, j VideoJob) (VideoJob, bool, error)
 	ClaimVideo(ctx context.Context) (VideoJob, error)

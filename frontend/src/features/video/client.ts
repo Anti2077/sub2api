@@ -1,5 +1,8 @@
 import { https, validModel, type VideoModel } from './pricing'
 
+export class VideoPriceChanged extends Error {}
+export interface Submission { uuid: string; body: string; expected: string }
+
 export interface Job {
   id: string
   status: 'queued' | 'in_progress' | 'completed' | 'failed' | 'unknown'
@@ -23,16 +26,19 @@ export function serialize(model: VideoModel, text: string, seconds: number, rati
 
 // This endpoint uses the selected API key, never the console login or its retry interceptors.
 export function videoClient(key: string) {
-  async function request(path: string, signal: AbortSignal, post?: { uuid: string; body: string }) {
+  async function request(path: string, signal: AbortSignal, post?: Submission) {
     const response = await fetch('/v1/videos' + path, {
       method: post ? 'POST' : 'GET', signal, mode: 'same-origin', credentials: 'omit',
       redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
       headers: {
         Authorization: 'Bearer ' + key,
-        ...(post ? { 'Content-Type': 'application/json', 'Idempotency-Key': post.uuid } : {})
+        ...(post ? { 'Content-Type': 'application/json', 'Idempotency-Key': post.uuid, 'X-Video-Expected-Cost': post.expected } : {})
       },
       body: post?.body
     })
+    if (post && response.status === 412 && (await response.json())?.error?.code === 'video_price_changed') {
+      throw new VideoPriceChanged()
+    }
     if (!response.ok) throw new Error('Video request failed')
     return response.json()
   }
@@ -44,7 +50,7 @@ export function videoClient(key: string) {
         new Set(models.map(m => m.model)).size !== models.length) throw new Error('Invalid catalog')
       return models.map(({ model, format, unit, prices }) => ({ model, format, unit, prices }))
     },
-    async job(signal: AbortSignal, input: string | { uuid: string; body: string }): Promise<Job> {
+    async job(signal: AbortSignal, input: string | Submission): Promise<Job> {
       const lookup = typeof input === 'string'
       if (lookup && (!validId(input) || input.includes(key))) throw new Error('Invalid task ID')
       const job = lookup ? await request('/' + input, signal) : await request('', signal, input)

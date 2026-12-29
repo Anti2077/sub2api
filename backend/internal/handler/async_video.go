@@ -5,7 +5,9 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/asyncvideo"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -34,6 +36,8 @@ func writeVideoReceipt(c *gin.Context, code int, receipt service.VideoReceipt, e
 	switch {
 	case err == nil:
 		c.JSON(code, receipt)
+	case errors.Is(err, service.ErrVideoPriceChanged):
+		c.JSON(http.StatusPreconditionFailed, gin.H{"error": gin.H{"code": "video_price_changed", "message": "Refresh the video price before submitting"}})
 	case errors.Is(err, service.ErrVideoConflict):
 		videoError(c, 409, "Idempotency key conflicts with a previous request")
 	case errors.Is(err, service.ErrVideoNotFound):
@@ -58,6 +62,11 @@ func (h *OpenAIGatewayHandler) AsyncVideoSubmit(c *gin.Context) {
 	tokens := c.Request.Header.Values("Idempotency-Key")
 	if len(tokens) != 1 {
 		videoError(c, 400, "One Idempotency-Key is required")
+		return
+	}
+	prices := c.Request.Header.Values("X-Video-Expected-Cost")
+	if len(prices) > 1 || (len(prices) == 1 && (prices[0] == "" || len(prices[0]) > 32)) {
+		videoError(c, 400, "Invalid expected cost")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, (128<<10)+1))
@@ -88,7 +97,7 @@ func (h *OpenAIGatewayHandler) AsyncVideoSubmit(c *gin.Context) {
 	if release != nil {
 		defer release()
 	}
-	receipt, err := h.gatewayService.SubmitVideo(c.Request.Context(), k, tokens[0], input, func(id int64) bool {
+	receipt, err := h.gatewayService.SubmitVideo(c.Request.Context(), k, tokens[0], c.GetHeader("X-Video-Expected-Cost"), input, func(id int64) bool {
 		if d := checkSelectedAccountModeration(c, id); d != nil && !d.AllowNextStage {
 			h.openAISecurityAuditError(c, d)
 			return false
@@ -105,4 +114,22 @@ func (h *OpenAIGatewayHandler) AsyncVideoStatus(c *gin.Context) {
 	k, _ := middleware.GetAPIKeyFromContext(c)
 	receipt, err := h.gatewayService.VideoStatus(c.Request.Context(), k, c.Param("request_id"))
 	writeVideoReceipt(c, http.StatusOK, receipt, err)
+}
+
+func (h *OpenAIGatewayHandler) AdminVideoOrders(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	role, ok := middleware.GetUserRoleFromContext(c)
+	if !ok || role != service.RoleAdmin || adminaccess.RestrictedFromContext(c.Request.Context()) != nil {
+		response.Forbidden(c, "Admin access required")
+		return
+	}
+	page, err := h.gatewayService.VideoOrders(c.Request.Context(), c.Query("q"), c.Query("status"), c.Query("before"))
+	switch {
+	case errors.Is(err, asyncvideo.ErrRequest):
+		response.BadRequest(c, "Invalid video order filter")
+	case err != nil:
+		response.InternalError(c, "Unable to load video orders")
+	default:
+		response.Success(c, page)
+	}
 }

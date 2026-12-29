@@ -204,3 +204,33 @@ func settleVideo(ctx context.Context, tx *sql.Tx, j service.VideoJob, success bo
 	}
 	return nil
 }
+
+// The request reference on a lost client receipt is searchable but never returned.
+// A stable (created_at,id) cursor avoids duplicates if new orders arrive mid-page.
+func (r *videoJobs) ListVideoOrders(ctx context.Context, q, status, before string) (service.VideoOrderPage, error) {
+	page := service.VideoOrderPage{Items: make([]service.VideoOrder, 0, service.VideoOrderLimit)}
+	rows, err := r.db.QueryContext(ctx, `
+ SELECT j.id,COALESCE(u.username,''),COALESCE(a.name,''),j.model,j.resolution,j.seconds,
+        j.charge::text,j.status,j.created_at,j.updated_at
+ FROM async_video_jobs j LEFT JOIN users u ON u.id=j.user_id LEFT JOIN accounts a ON a.id=j.account_id
+ WHERE ($1::text='' OR j.id=$1 OR j.idempotency_key=$1 OR u.username=$1)
+ AND ($2::text='' OR j.status=$2)
+ AND ($3::text='' OR (j.created_at,j.id)<(SELECT created_at,id FROM async_video_jobs WHERE id=$3))
+ ORDER BY j.created_at DESC,j.id DESC LIMIT $4`, q, status, before, service.VideoOrderLimit+1)
+	if err != nil {
+		return page, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		if len(page.Items) == service.VideoOrderLimit {
+			page.Next = page.Items[len(page.Items)-1].ID
+			break
+		}
+		var item service.VideoOrder
+		if err = rows.Scan(&item.ID, &item.Username, &item.Account, &item.Model, &item.Resolution, &item.Seconds, &item.Charge, &item.Status, &item.Created, &item.Updated); err != nil {
+			return page, err
+		}
+		page.Items = append(page.Items, item)
+	}
+	return page, rows.Err()
+}

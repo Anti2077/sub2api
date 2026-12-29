@@ -1,4 +1,4 @@
-//go:build unit
+//go:build integration
 
 package routes
 
@@ -17,6 +17,8 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
+	adminhandler "github.com/Wei-Shaw/sub2api/internal/handler/admin"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/asyncvideo"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -48,6 +50,9 @@ type mockVideoVendor struct {
 	service.HTTPUpstream
 	posts, gets atomic.Int32
 	poll        string
+	postError   error
+	postCode    int
+	onPost      func()
 }
 
 func (v *mockVideoVendor) Do(req *http.Request, proxy string, account int64, n int) (*http.Response, error) {
@@ -58,6 +63,15 @@ func (v *mockVideoVendor) Do(req *http.Request, proxy string, account int64, n i
 	switch {
 	case req.Method == "POST" && req.URL.Path == "/v1/videos":
 		v.posts.Add(1)
+		if v.onPost != nil {
+			v.onPost()
+		}
+		if v.postError != nil {
+			return nil, v.postError
+		}
+		if v.postCode != 0 {
+			return &http.Response{StatusCode: v.postCode, Body: http.NoBody}, nil
+		}
 		reply = `{"id":"mock-task","status":"queued"}`
 	case req.Method == "GET" && req.URL.Path == "/v1/videos/mock-task":
 		v.gets.Add(1)
@@ -91,6 +105,20 @@ func newVideoFlow(t *testing.T, db *sql.DB, v *mockVideoVendor) (*gin.Engine, *s
 	h := &handler.Handlers{Gateway: &handler.GatewayHandler{}, OpenAIGateway: handler.NewOpenAIGatewayHandler(gateway, nil, nil, auth, nil, nil, nil, nil, cfg), AsyncImage: handler.NewAsyncImageHandler(nil, nil)}
 	router := gin.New()
 	RegisterGatewayRoutes(router, h, middleware.NewAPIKeyAuthMiddleware(auth, nil, cfg), nil, nil, nil, nil, nil, cfg)
+	h.Admin = &handler.AdminHandlers{Account: &adminhandler.AccountHandler{}}
+	authAdmin := middleware.AdminAuthMiddleware(func(c *gin.Context) {
+		role := c.GetHeader("Test-Role")
+		if role == "" {
+			c.AbortWithStatus(401)
+			return
+		}
+		c.Set(string(middleware.ContextKeyUserRole), role)
+		if c.GetHeader("Test-Scope") != "" {
+			c.Request = c.Request.WithContext(adminaccess.WithPrincipal(c.Request.Context(), &adminaccess.Principal{}))
+		}
+		c.Next()
+	})
+	RegisterAdminRoutes(router.Group("/api/v1"), h, authAdmin, middleware.AuditLogMiddleware(func(c *gin.Context) { c.Next() }), middleware.StepUpAuthMiddleware(func(c *gin.Context) { c.Next() }), nil, nil)
 	return router, runtime, keys
 }
 
@@ -106,8 +134,7 @@ func videoHTTP(r *gin.Engine, key, method, path, token, body string) *httptest.R
 	return w
 }
 
-func TestAsyncVideoPGSubmit(t *testing.T) {
-	db := videoTestDatabase(t)
+func checkVideoSubmit(t *testing.T, db *sql.DB) {
 	v := &mockVideoVendor{poll: `{"id":"mock-task","status":"failed"}`}
 	router, _, _ := newVideoFlow(t, db, v)
 	const key = "sk-mock-first"
@@ -159,8 +186,7 @@ func TestAsyncVideoPGSubmit(t *testing.T) {
 	t.Logf("requests=%d provider_posts=%d recovered_polls=%d", len(recs), v.posts.Load(), v.gets.Load())
 }
 
-func TestAsyncVideoPGComplete(t *testing.T) {
-	db := videoTestDatabase(t)
+func checkVideoComplete(t *testing.T, db *sql.DB) {
 	v := &mockVideoVendor{poll: `{"id":"mock-task","status":"completed","url":"https://cdn.example.org/ok.mp4"}`}
 	router, runtime, _ := newVideoFlow(t, db, v)
 	const key = "sk-mock-first"
@@ -202,8 +228,7 @@ func TestAsyncVideoPGComplete(t *testing.T) {
 
 // A failure late in settlement must roll back every side effect. A new worker
 // can then poll the original provider order without a second submission.
-func TestAsyncVideoPGSettlementRollback(t *testing.T) {
-	db := videoTestDatabase(t)
+func checkVideoSettlementRollback(t *testing.T, db *sql.DB) {
 	v := &mockVideoVendor{poll: `{"id":"mock-task","status":"completed","url":"https://cdn.example.org/ok.mp4"}`}
 	router, worker, _ := newVideoFlow(t, db, v)
 	w := videoHTTP(router, "sk-mock-first", "POST", "", uuid.NewString(), `{"model":"video-test","prompt":"sea","duration":"5","resolution":"720p","ratio":"16:9"}`)
@@ -238,4 +263,123 @@ func TestAsyncVideoPGSettlementRollback(t *testing.T) {
 	require.EqualValues(t, 1, v.posts.Load())
 	require.EqualValues(t, 2, v.gets.Load())
 	t.Log("injected usage insert failure: hold preserved, facts 0 -> 1 on retry, provider_posts=1")
+}
+
+const testVideoInput = `{"model":"video-test","prompt":"ocean-privacy","duration":"5","resolution":"720p","ratio":"16:9"}`
+
+func checkVideoLostReceiptAdmin(t *testing.T, db *sql.DB) {
+	_, err := db.Exec("UPDATE users SET username='video-tester' WHERE id=700")
+	require.NoError(t, err)
+	v := &mockVideoVendor{postError: io.ErrUnexpectedEOF}
+	router, worker, _ := newVideoFlow(t, db, v)
+	token := uuid.NewString()
+	for range 2 {
+		w := videoHTTP(router, "sk-mock-first", "POST", "", token, testVideoInput)
+		require.Equal(t, 202, w.Code, w.Body.String())
+		require.Contains(t, w.Body.String(), `"status":"unknown"`)
+	}
+	videoBalances(t, db, 0, 6, 1)
+	require.EqualValues(t, 1, v.posts.Load())
+	_, err = db.Exec("UPDATE async_video_jobs SET poll_after=now()")
+	require.NoError(t, err)
+	did, err := worker.PollOne(t.Context())
+	require.NoError(t, err)
+	require.False(t, did)
+	require.Zero(t, v.gets.Load())
+	list := func(role, scope, query string, code int) service.VideoOrderPage {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/api/v1/admin/video-orders?"+query, nil)
+		req.Header.Set("Test-Role", role)
+		req.Header.Set("Test-Scope", scope)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		require.Equal(t, code, w.Code, w.Body.String())
+		var result struct {
+			Data service.VideoOrderPage `json:"data"`
+		}
+		if code == 200 {
+			require.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+			for _, s := range []string{"mock-upstream", "ocean-privacy", token, "api_key", "ciphertext", "fingerprint", "request_hash", "example.invalid", "upstream_id"} {
+				require.NotContains(t, w.Body.String(), s)
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
+		}
+		return result.Data
+	}
+	list("", "", "", 401)
+	list("user", "", "", 403)
+	list("admin", "limited", "", 403)
+	list("admin", "", "status=oops", 400)
+	list("admin", "", "before=oops", 400)
+	page := list("admin", "", "q="+token+"&status=unknown", 200)
+	require.Len(t, page.Items, 1)
+	j := page.Items[0]
+	require.Equal(t, "Mock video", j.Account)
+	require.Equal(t, "video-tester", j.Username)
+	require.Equal(t, "6.00000000", j.Charge)
+	require.Equal(t, asyncvideo.Unknown, j.Status)
+	require.Len(t, list("admin", "", "q="+j.ID, 200).Items, 1)
+	require.Len(t, list("admin", "", "q=video-tester", 200).Items, 1)
+	require.Empty(t, list("admin", "", "status=failed", 200).Items)
+	require.Empty(t, list("admin", "", "before="+j.ID, 200).Items)
+	t.Log("lost receipt retained one hold, no automatic resubmission; restricted reads denied")
+}
+
+func checkVideoDefiniteRejection(t *testing.T, db *sql.DB) {
+	v := &mockVideoVendor{postCode: 422}
+	router, _, _ := newVideoFlow(t, db, v)
+	req := httptest.NewRequest("POST", "/v1/videos", strings.NewReader(testVideoInput))
+	req.Header.Set("Authorization", "Bearer sk-mock-first")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Idempotency-Key", uuid.NewString())
+	req.Header.Set("X-Video-Expected-Cost", "5.99")
+	denied := httptest.NewRecorder()
+	router.ServeHTTP(denied, req)
+	require.Equal(t, 412, denied.Code, denied.Body.String())
+	require.Contains(t, denied.Body.String(), "video_price_changed")
+	require.Zero(t, v.posts.Load())
+	videoBalances(t, db, 6, 0, 0)
+	token := uuid.NewString()
+	for range 2 {
+		w := videoHTTP(router, "sk-mock-first", "POST", "", token, testVideoInput)
+		require.Equal(t, 202, w.Code, w.Body.String())
+		require.Contains(t, w.Body.String(), `"status":"failed"`)
+	}
+	require.EqualValues(t, 1, v.posts.Load())
+	videoBalances(t, db, 6, 0, 1)
+	var releases, facts, logs int
+	require.NoError(t, db.QueryRow(`SELECT count(*),(SELECT count(*) FROM operating_ledger_billing_facts),(SELECT count(*) FROM usage_logs) FROM operating_ledger_events WHERE source->>'kind'='video_release'`).Scan(&releases, &facts, &logs))
+	require.Equal(t, 1, releases)
+	require.Zero(t, facts)
+	require.Zero(t, logs)
+}
+
+func checkVideoExpiredLease(t *testing.T, db *sql.DB) {
+	v := &mockVideoVendor{poll: `{"id":"mock-task","status":"failed"}`}
+	router, first, _ := newVideoFlow(t, db, v)
+	_, second, _ := newVideoFlow(t, db, v)
+	w := videoHTTP(router, "sk-mock-first", "POST", "", uuid.NewString(), testVideoInput)
+	require.Equal(t, 202, w.Code, w.Body.String())
+	due := func() { _, err := db.Exec("UPDATE async_video_jobs SET poll_after=now()"); require.NoError(t, err) }
+	due()
+	store := repository.NewVideoJobs(db)
+	stale, err := store.ClaimVideo(t.Context())
+	require.NoError(t, err)
+	due()
+	var wg sync.WaitGroup
+	var results [2]bool
+	var errs [2]error
+	for i, worker := range []*service.VideoRuntime{first, second} {
+		wg.Go(func() { results[i], errs[i] = worker.PollOne(t.Context()) })
+	}
+	wg.Wait()
+	require.NoError(t, errs[0])
+	require.NoError(t, errs[1])
+	require.NotEqual(t, results[0], results[1])
+	saved, err := store.UpdateVideo(t.Context(), stale, asyncvideo.Completed, stale.UpstreamID, "stale")
+	require.NoError(t, err)
+	require.Equal(t, asyncvideo.Failed, saved.Status)
+	videoBalances(t, db, 6, 0, 1)
+	require.EqualValues(t, 1, v.gets.Load())
+	require.EqualValues(t, 1, v.posts.Load())
 }

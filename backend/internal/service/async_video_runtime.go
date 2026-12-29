@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -111,7 +112,7 @@ func (s *OpenAIGatewayService) VideoStatus(ctx context.Context, k *APIKey, id st
 	return s.video.receipt(j)
 }
 
-func (s *OpenAIGatewayService) SubmitVideo(ctx context.Context, k *APIKey, token string, input asyncvideo.Request, allowAccount func(int64) bool) (VideoReceipt, error) {
+func (s *OpenAIGatewayService) SubmitVideo(ctx context.Context, k *APIKey, token, expectedCost string, input asyncvideo.Request, allowAccount func(int64) bool) (VideoReceipt, error) {
 	if s == nil || s.video == nil || !k.AsyncVideoGroup() || !GroupAllowsImageGeneration(k.Group) {
 		return VideoReceipt{}, ErrVideoNotFound
 	}
@@ -149,6 +150,14 @@ func (s *OpenAIGatewayService) SubmitVideo(ctx context.Context, k *APIKey, token
 	quote, err := o.tariff.Quote(input, o.multiplier)
 	if err != nil || quote.Charge < quote.Purchase {
 		return VideoReceipt{}, asyncvideo.ErrRequest
+	}
+	// A UI confirmation authorizes only the displayed total. Resolve old
+	// idempotent submissions first so repricing cannot hide an existing order.
+	if expectedCost != "" {
+		expected, parseErr := strconv.ParseFloat(expectedCost, 64)
+		if parseErr != nil || expected != quote.Charge {
+			return VideoReceipt{}, ErrVideoPriceChanged
+		}
 	}
 	if _, err = s.validateUpstreamBaseURL(o.account.GetCredential("base_url")); err != nil {
 		return VideoReceipt{}, asyncvideo.ErrConfig

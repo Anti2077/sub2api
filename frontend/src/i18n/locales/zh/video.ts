@@ -1,4 +1,11 @@
 export default {
+  priceChanged: '价格已变化，本次未冻结或下单。请核对最新费用后重新确认。',
+  orders: '视频订单', searchBy: '用户名、任务 ID 或请求编号（精确匹配）', search: '查询', orderStatus: '订单状态', allOrders: '全部状态',
+  states: { submitting: '提交中', queued: '排队中', in_progress: '生成中', completed: '已完成', failed: '失败', unknown: '待核账' },
+  held: '已冻结 {price} 余额', charged: '已扣除 {price} 余额', returned: '已退回 {price} 余额',
+  orderLoading: '正在查询视频订单…', orderError: '查询失败，请检查权限后重新查询。', noOrders: '没有匹配的视频订单。',
+  createdCN: '创建（北京时间）', updatedCN: '更新（北京时间）', previous: '上一页', next: '下一页',
+  holdNotice: '上游结果尚未确认，余额保持冻结。请先核对上游账单，勿重复提交。',
   enable: '启用异步视频适配器',
   exclusive: '启用后该账号仅处理视频。请绑定独立的视频按量分组，保存将用下列模型 ID 覆盖原模型白名单和映射。关闭后请复核普通模型限制。',
   billing: '请核实可调用的模型 ID。按站内余额单位填写，基础售价另乘有效分组倍率，采购成本独立计算。',

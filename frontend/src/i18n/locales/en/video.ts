@@ -1,4 +1,11 @@
 export default {
+  priceChanged: 'The price changed. No funds were held and no order was placed. Review the updated price.',
+  orders: 'Video orders', searchBy: 'Exact username, task ID or request ID', search: 'Search', orderStatus: 'Order status', allOrders: 'All statuses',
+  states: { submitting: 'Submitting', queued: 'Queued', in_progress: 'Generating', completed: 'Completed', failed: 'Failed', unknown: 'Needs review' },
+  held: '{price} credits on hold', charged: '{price} credits charged', returned: '{price} credits returned',
+  orderLoading: 'Loading orders…', orderError: 'Could not load orders. Check access and search again.', noOrders: 'No matching video orders.',
+  createdCN: 'Created (UTC+8)', updatedCN: 'Updated (UTC+8)', previous: 'Previous', next: 'Next',
+  holdNotice: 'The outcome is unconfirmed. Funds remain on hold. Check the provider bill before resubmitting.',
   enable: 'Enable asynchronous video',
   exclusive: 'This account will handle video only. Assign a dedicated pay-as-you-go group. Saving replaces the allowlist and mappings with these exact model IDs. Review model restrictions after disabling.',
   billing: 'Verify each callable ID. Enter balance units. The effective group multiplier applies to base prices only. Purchase costs are calculated separately.',

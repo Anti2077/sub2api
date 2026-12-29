@@ -6,6 +6,7 @@
         {{ t('video.uncertain') }} <code class="block select-all">{{ pending }}</code>
       </p>
       <template v-if="phase === 'edit'">
+        <p v-if="priceChanged" class="warning" role="alert">{{ t('video.priceChanged') }}</p>
         <p v-if="loading" role="status">{{ t('video.loading') }}</p>
         <div v-else-if="!models.length" class="space-y-2">
           <p role="status">{{ t(catalogError ? 'video.catalogError' : 'video.empty') }}</p>
@@ -63,7 +64,7 @@
         <p v-if="lookupError" role="alert" class="warning">{{ t('video.lookupError') }}</p>
         <div v-if="job" class="space-y-3">
           <p role="status" class="quote">{{ t('video.' + job.status) }}</p>
-          <p>{{ job.model }} · {{ t('video.cost', { price: credits(job.cost) }) }}</p>
+          <p>{{ job.model }} · {{ t(job.status === 'completed' ? 'video.charged' : job.status === 'failed' ? 'video.returned' : 'video.held', { price: credits(job.cost) }) }}</p>
           <p>{{ t('video.id') }} <code class="select-all">{{ job.id }}</code></p>
           <p v-if="running">{{ t('video.tracking') }}</p>
           <template v-if="job.status === 'completed'">
@@ -95,7 +96,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import type { ApiKey } from '@/types'
-import { lastSubmission, serialize, validId, videoClient, type Job } from './client'
+import { lastSubmission, serialize, validId, videoClient, type Job, type Submission, VideoPriceChanged } from './client'
 import { credits, https, resolutions, type VideoModel } from './pricing'
 
 const props = defineProps<{ apiKey: ApiKey }>()
@@ -140,6 +141,7 @@ const busy = ref(false)
 const posting = ref(false)
 const lookupError = ref(false)
 const running = computed(() => !lookupError.value && (job.value?.status === 'queued' || job.value?.status === 'in_progress'))
+const priceChanged = ref(false)
 const uuidError = ref(false)
 const resetting = ref(false)
 let timer: ReturnType<typeof setTimeout>
@@ -166,7 +168,7 @@ async function load() {
     const data = await client.catalog(controller.signal)
     if (controller !== request) return
     models.value = data
-    selected.value = data[0]?.model ?? ''
+    if (!data.some(m => m.model === selected.value)) selected.value = data[0]?.model ?? ''
   } catch {
     if (controller === request) catalogError.value = true
   } finally {
@@ -176,10 +178,11 @@ async function load() {
 function review() {
   if (phase.value !== 'edit' || !canReview.value || !current.value) return
   body = JSON.stringify(serialize(current.value, prompt.value.trim(), +seconds.value, ratio.value, resolution.value, image.value.trim()))
+  priceChanged.value = false
   change('review')
 }
 function submit() {
-  if (phase.value !== 'review' || busy.value || pending.value || !body) return
+  if (phase.value !== 'review' || busy.value || pending.value || !body || !current.value || !rate.value) return
   if (!window.crypto?.randomUUID) {
     uuidError.value = true
     return
@@ -187,9 +190,9 @@ function submit() {
   pending.value = window.crypto.randomUUID()
   history.save('request:' + pending.value)
   change('result')
-  void run({ uuid: pending.value, body })
+  void run({ uuid: pending.value, body, expected: credits(rate.value, current.value.unit === 'second' ? +seconds.value : 1) })
 }
-async function run(input: string | { uuid: string; body: string }, delay = 2000) {
+async function run(input: string | Submission, delay = 2000) {
   stop()
   const controller = request = new AbortController()
   busy.value = true
@@ -204,7 +207,16 @@ async function run(input: string | { uuid: string; body: string }, delay = 2000)
     if (!pending.value) history.save(result.id)
     if (posting.value || !task.value) task.value = result.id
     if (running.value) timer = setTimeout(() => run(result.id, Math.min(delay * 2, 30000)), delay)
-  } catch {
+  } catch (error) {
+    if (controller === request && posting.value && error instanceof VideoPriceChanged) {
+      pending.value = ''
+      history.save('')
+      posting.value = false
+      priceChanged.value = true
+      change('edit')
+      void load()
+      return
+    }
     if (controller === request && !posting.value) lookupError.value = true
   } finally {
     clearTimeout(timeout)

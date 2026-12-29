@@ -81,6 +81,10 @@
                           {{ t('admin.accounts.dataActions') }}
                         </div>
                       </div>
+                      <button class="account-tools-menu-item" @click="openVideoOrders">
+                        <span class="account-tools-menu-icon"><Icon name="search" size="sm" /></span>
+                        <span class="flex-1 text-left">{{ t('video.orders') }}</span>
+                      </button>
                       <button class="account-tools-menu-item" @click="openSyncFromCrs">
                         <span class="account-tools-menu-icon bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-300">
                           <Icon name="sync" size="sm" />
@@ -485,6 +489,7 @@
       @cancel="batchTarget = null" @confirm="confirmBatch">
       <p v-if="batchTarget" class="max-h-36 overflow-auto break-words text-sm">{{ t('admin.workbench.checkTargets', { ids: batchTarget.ids.join(', ') }) }}</p>
     </ConfirmDialog>
+    <VideoOrders v-if="showVideoOrders" @close="showVideoOrders = false; accountToolsTriggerRef?.focus()" />
     <CreateAccountModal :show="showCreate" :proxies="proxies" :groups="groups" @close="showCreate = false" @created="handleAccountsCreated" />
     <EditAccountModal :show="showEdit" :account="edAcc" :proxies="proxies" :groups="groups" @close="showEdit = false" @updated="handleAccountUpdated" />
     <ReAuthAccountModal :show="showReAuth" :account="reAuthAcc" @close="closeReAuthModal" @reauthorized="handleAccountUpdated" />
@@ -548,6 +553,7 @@ import AccountFolderSidebar from '@/components/admin/account/AccountFolderSideba
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
 import AccountBulkActionsBar from '@/components/admin/account/AccountBulkActionsBar.vue'
 import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
+import VideoOrders from '@/features/video/VideoOrders.vue'
 import ImportDataModal from '@/components/admin/account/ImportDataModal.vue'
 import ReAuthAccountModal from '@/components/admin/account/ReAuthAccountModal.vue'
 import AccountTestModal from '@/components/admin/account/AccountTestModal.vue'
@@ -632,6 +638,11 @@ const selTypes = computed<AccountType[]>(() => {
   return [...types]
 })
 const showCreate = ref(false)
+const showVideoOrders = ref(false)
+function openVideoOrders() {
+  showAccountToolsDropdown.value = false
+  showVideoOrders.value = true
+}
 const showEdit = ref(false)
 const showSync = ref(false)
 const showImportData = ref(false)
