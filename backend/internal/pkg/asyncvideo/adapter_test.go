@@ -174,3 +174,21 @@ func TestResultSafety(t *testing.T) {
 		}
 	}
 }
+
+func TestTerminalFailureAliases(t *testing.T) {
+	for status, want := range map[string]State{
+		"failed": Failed, "cancelled": Failed, "canceled": Failed,
+		"failure": Failed, "expired": Failed, "rejected": Failed,
+		"": Running, "unrecognized": Running, "not_failed": Running, "failure_pending": Running,
+	} {
+		for _, raw := range []string{status, " \t" + strings.ToUpper(status) + "\r\n"} {
+			t.Run(raw, func(t *testing.T) {
+				body, err := json.Marshal(map[string]string{"status": raw, "id": "up-1"})
+				require.NoError(t, err)
+				result, err := parseResult(body, "up-1")
+				require.NoError(t, err)
+				require.Equal(t, Result{ID: "up-1", Status: want}, result)
+			})
+		}
+	}
+}

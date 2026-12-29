@@ -131,7 +131,7 @@ func parseResult(data []byte, expected string) (Result, error) {
 		r.Status = Queued
 	case "processing", "running", "in_progress":
 		r.Status = Running
-	case "failed", "cancelled", "canceled":
+	case "failed", "cancelled", "canceled", "failure", "expired", "rejected":
 		r.Status = Failed
 	case "completed":
 		if wire.URL == "" {

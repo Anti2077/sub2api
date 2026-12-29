@@ -70,7 +70,7 @@ func TestAsyncVideoPG(t *testing.T) {
 		name string
 		run  func(*testing.T, *sql.DB)
 	}{
-		{"Schema", checkVideoSchema}, {"Reserve", checkVideoReserve}, {"Submit", checkVideoSubmit},
+		{"Schema", checkVideoSchema}, {"Reserve", checkVideoReserve},
 		{"Complete", checkVideoComplete}, {"SettlementRollback", checkVideoSettlementRollback},
 		{"LostReceiptAdmin", checkVideoLostReceiptAdmin}, {"DefiniteRejection", checkVideoDefiniteRejection},
 		{"ExpiredLease", checkVideoExpiredLease},
@@ -81,6 +81,13 @@ func TestAsyncVideoPG(t *testing.T) {
 		require.NoError(t, db.QueryRow("SELECT current_database()").Scan(&name))
 		checkVideoKilledDuringPost(t, db, dsnFor(name))
 	})
+	for _, tc := range []struct{ name, status string }{
+		{"Submit", "failed"}, {"Failure", "failure"}, {"Expired", "expired"}, {"Rejected", "rejected"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkVideoSubmit(t, videoTestDatabase(t, dsnFor), tc.status)
+		})
+	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) { tc.run(t, videoTestDatabase(t, dsnFor)) })
 	}

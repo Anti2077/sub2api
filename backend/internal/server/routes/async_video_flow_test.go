@@ -134,8 +134,8 @@ func videoHTTP(r *gin.Engine, key, method, path, token, body string) *httptest.R
 	return w
 }
 
-func checkVideoSubmit(t *testing.T, db *sql.DB) {
-	v := &mockVideoVendor{poll: `{"id":"mock-task","status":"failed"}`}
+func checkVideoSubmit(t *testing.T, db *sql.DB, status string) {
+	v := &mockVideoVendor{poll: fmt.Sprintf(`{"id":"mock-task","status":%q}`, status)}
 	router, _, _ := newVideoFlow(t, db, v)
 	const key = "sk-mock-first"
 	catalog := videoHTTP(router, key, "GET", "/models", "", "")
@@ -183,6 +183,17 @@ func checkVideoSubmit(t *testing.T, db *sql.DB) {
 	require.EqualValues(t, 1, v.gets.Load())
 	require.EqualValues(t, 1, v.posts.Load())
 	require.JSONEq(t, fmt.Sprintf(`{"id":%q,"model":"video-test","status":"failed","cost":6}`, id), videoHTTP(router2, key, "GET", "/"+id, "", "").Body.String())
+	var releases, logs, dedup, facts int
+	require.NoError(t, db.QueryRow(`SELECT
+ (SELECT count(*) FROM operating_ledger_events WHERE source->>'kind'='video_release' AND source->>'request_id'=$1),
+ (SELECT count(*) FROM usage_logs WHERE request_id=$1),
+ (SELECT count(*) FROM usage_billing_dedup WHERE request_id=$1),
+ (SELECT count(*) FROM operating_ledger_billing_facts WHERE request_id=$1)`, id).Scan(&releases, &logs, &dedup, &facts))
+	require.Equal(t, 1, releases)
+	require.Zero(t, logs)
+	require.Zero(t, dedup)
+	require.Zero(t, facts)
+	t.Logf("vendor_status=%s releases=%d usage=%d dedup=%d facts=%d", status, releases, logs, dedup, facts)
 	t.Logf("requests=%d provider_posts=%d recovered_polls=%d", len(recs), v.posts.Load(), v.gets.Load())
 }
 
