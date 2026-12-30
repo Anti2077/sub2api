@@ -32,7 +32,7 @@
       </template>
       <template #tools>
         <button type="button" class="btn btn-secondary" @click="loadCodes" :disabled="loading || deleting || batchUpdating" :aria-label="t('common.refresh')"><Icon name="refresh" size="md" :class="{ 'motion-safe:animate-spin': loading }" /></button>
-        <button type="button" class="btn btn-primary" @click="showGenerateDialog = true">{{ uncertainBatch ? (locale.startsWith('zh') ? '查看待确认批次' : 'Review batch') : t('admin.redeem.generateCodes') }}</button>
+        <button ref="issueTrigger" type="button" class="btn btn-primary" @click="showGenerateDialog = true">{{ uncertainBatch ? (locale.startsWith('zh') ? '查看待确认批次' : 'Review batch') : t('admin.redeem.generateCodes') }}</button>
         <RowActions :label="t('admin.redeem.title')">
           <button type="button" class="btn" :disabled="loading || failed" @click="handleExportCodes">{{ t('admin.redeem.exportCsv') }}</button>
         </RowActions>
@@ -212,9 +212,10 @@
       <div v-if="showGenerateDialog" class="fixed inset-0 z-50 flex items-center justify-center p-3">
         <div class="fixed inset-0 bg-black/50" @click="closeGenerator"></div>
         <div
+          role="dialog" aria-modal="true" aria-labelledby="issue-title" ref="issueDialog" tabindex="-1"
           class="relative z-10 max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-xl bg-white p-5 shadow-xl dark:bg-dark-800"
         >
-          <h2 class="mb-4 text-lg font-semibold text-gray-900 dark:text-white">
+          <h2 id="issue-title" class="mb-4 text-lg font-semibold text-gray-900 dark:text-white">
             {{ t('admin.redeem.generateCodesTitle') }}
           </h2>
           <form @submit.prevent="handleGenerateCodes" class="space-y-4" data-test="generate-codes">
@@ -332,6 +333,38 @@
                 class="input"
               />
             </div>
+            <template v-if="balancePricing && pricing === 'estimate'">
+              <label class="block text-sm">
+                {{ isZh ? '本批实收人民币（元）' : 'Cash received for this batch (CNY)' }}
+                <input v-model.trim="price" class="input mt-1" inputmode="decimal" autocomplete="off"
+                  :placeholder="isZh ? '留空表示未收款' : 'Leave blank if unpaid'"
+                  :aria-invalid="invalidPrice" aria-describedby="receipt-hint" />
+              </label>
+              <p id="receipt-hint" class="text-sm" :role="invalidPrice ? 'alert' : undefined">
+                {{ invalidPrice ? (isZh ? '请输入非负金额，最多两位小数。' : 'Enter a non-negative amount with up to two decimals.')
+                  : (isZh ? '留空为未收款，填 0 表示确认零元。' : 'Blank means unpaid. Enter 0 for a confirmed zero payment.') }}
+              </p>
+              <p v-if="quoting" role="status">{{ isZh ? '正在估算…' : 'Calculating…' }}</p>
+              <p v-if="quoteFailed" role="alert">{{ isZh ? '估算失败，请核对输入并重试。' : 'Preview failed. Check the inputs and retry.' }}</p>
+              <p v-if="quoteExpired" role="alert">{{ isZh ? '预览已过期，请重新预览。' : 'Preview expired. Preview again.' }}</p>
+              <CodeBatchEstimate v-if="quote" :count="generateForm.count" :face="quote.face_value_cny" :credit="quote.face_value_credit"
+                :received="quote.received_amount_cny" :unpaid="!price" :cost="quote.estimated_cost_cny"
+                :margin="quote.gross_margin_cny" :loss-warning="quote.loss_warning"
+                :basis="quote.report_version === 'redeem-estimate-v1-pending-basis'
+                  ? (isZh ? '面值按站内额度显示。缺少成本换算依据，暂时无法判断盈亏。' : 'Face value is in site credits. Cost data is missing, so profit or loss is unknown.')
+                  : quote.warning || (isZh ? '成本与毛利仅为预估，不计入凭证成本。' : 'Cost and profit are estimates only.')" />
+              <details v-if="quote && quote.allocations.length > 1" class="text-sm">
+                <summary class="cursor-pointer">{{ isZh ? '查看逐码分摊' : 'Per-code allocation' }}</summary>
+                <table class="mt-2 w-full table-fixed text-right tabular-nums">
+                  <thead><tr><th scope="col">#</th><th scope="col">{{ isZh ? '面值' : 'Face value' }}</th><th scope="col">{{ isZh ? '实收' : 'Received' }}</th></tr></thead>
+                  <tbody><tr v-for="(item,i) in quote.allocations" :key="i" class="break-all">
+                    <th scope="row">{{ i + 1 }}</th>
+                    <td>{{ displayAmount(item.face_value_cny) ?? displayCredit(quote.payload?.credit, isZh) ?? (isZh ? '待核' : 'Pending') }}</td>
+                    <td>{{ displayAmount(item.received_amount_cny) ?? (isZh ? '未收款' : 'Unpaid') }}</td>
+                  </tr></tbody>
+                </table>
+              </details>
+            </template>
             <CodePriceField v-if="balancePricing && pricing === 'on'" v-model:price="price"
               v-model:mode="mode" :count="generateForm.count" />
             </fieldset>
@@ -348,7 +381,7 @@
                 {{ uncertainBatch ? (locale.startsWith('zh') ? '暂时收起' : 'Minimize') : t('common.cancel') }}
               </button>
               <button type="submit" :disabled="!canGenerate" class="btn btn-primary">
-                {{ generating ? t('admin.redeem.generating') : uncertainBatch ? (locale.startsWith('zh') ? '原单重试' : 'Retry batch') : t('admin.redeem.generate') }}
+                {{ generating ? t('admin.redeem.generating') : uncertainBatch ? (locale.startsWith('zh') ? '原单重试' : 'Retry batch') : needsPreview ? (isZh ? '预览核算' : 'Preview batch') : t('admin.redeem.generate') }}
               </button>
             </div>
           </form>
@@ -463,7 +496,8 @@
     <Teleport to="body">
       <div v-if="showResultDialog" class="fixed inset-0 z-50 flex items-center justify-center p-4">
         <div class="fixed inset-0 bg-black/50" @click="closeResultDialog"></div>
-        <div class="relative z-10 w-full max-w-lg rounded-xl bg-white shadow-xl dark:bg-dark-800">
+        <div ref="resultDialog" role="dialog" aria-modal="true" aria-labelledby="issued-title" tabindex="-1"
+          class="relative z-10 w-full max-w-lg rounded-xl bg-white shadow-xl dark:bg-dark-800">
           <!-- Header -->
           <div
             class="flex items-center justify-between border-b border-gray-200 px-5 py-4 dark:border-dark-600"
@@ -487,7 +521,7 @@
                 </svg>
               </div>
               <div>
-                <h2 class="text-base font-semibold text-gray-900 dark:text-white">
+                <h2 id="issued-title" class="text-base font-semibold text-gray-900 dark:text-white">
                   {{ t('admin.redeem.generatedSuccessfully') }}
                 </h2>
                 <p class="text-sm text-gray-500 dark:text-gray-400">
@@ -497,6 +531,7 @@
             </div>
             <button
               @click="closeResultDialog"
+              :aria-label="t('common.close')"
               class="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-dark-700 dark:hover:text-gray-300"
             >
               <Icon name="x" size="md" :stroke-width="2" />
@@ -580,10 +615,13 @@ import GroupBadge from '@/components/common/GroupBadge.vue'
 import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
 import Icon from '@/components/icons/Icon.vue'
 
+import CodeBatchEstimate from './CodeBatchEstimate.vue'
+import { batchDraft, previewBatch, generateBatch, batchReceipt, validUntil, type BatchQuote } from '@/api/admin/redeemEstimate'
+import { displayAmount, displayCredit } from '@/api/admin/costEstimate'
 import CodePriceField from './CodePriceField.vue'
 import StockReceipt from './StockReceipt.vue'
 import {
-  stockTargets, type StockTarget, unitCents, pricingEnabled, stockReceiptEnabled, issuePricedCodes, operationKey,
+  stockTargets, type StockTarget, unitCents, pricingMode, stockReceiptEnabled, issuePricedCodes, operationKey,
   type PriceMode, batchStorageKey, confirmedCodes, lookupOperation, unresolvedWrite, keyConflict
 } from '@/api/admin/ownerLedger'
 
@@ -603,6 +641,48 @@ interface GroupOption {
 
 const showGenerateDialog = ref(false)
 const showResultDialog = ref(false)
+const issueTrigger = ref<HTMLButtonElement>()
+const issueDialog = ref<HTMLElement>()
+const resultDialog = ref<HTMLElement>()
+
+function dialogControls(dialog: HTMLElement) {
+  return Array.from(dialog.querySelectorAll<HTMLElement>(
+    'button, input, select, textarea, a[href], summary, [tabindex]'
+  )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled, input[type="hidden"]') &&
+    !el.closest('[inert], [hidden]') && getComputedStyle(el).display !== 'none' &&
+    getComputedStyle(el).visibility !== 'hidden')
+}
+
+watch([showGenerateDialog, showResultDialog], ([issuing, issued], _, onCleanup) => {
+  const dialog = issued ? resultDialog.value : issuing ? issueDialog.value : undefined
+  if (!dialog) {
+    issueTrigger.value?.focus()
+    return
+  }
+  const initial = dialogControls(dialog)[0] ?? dialog
+  initial.focus()
+  function handleKey(event: KeyboardEvent) {
+    // A teleported select handles its own Escape. Disabled controls may drop focus to body.
+    if (event.defaultPrevented || !dialog) return
+    if (event.key === 'Escape' && !event.isComposing) {
+      if (event.target !== document.body && !dialog.contains(event.target as Node)) return
+      event.preventDefault()
+      if (issued) closeResultDialog()
+      else closeGenerator()
+    } else if (event.key === 'Tab') {
+      const controls = dialogControls(dialog)
+      const index = controls.findIndex(el => el === document.activeElement)
+      if (index < 0 || (event.shiftKey ? index === 0 : index === controls.length - 1)) {
+        event.preventDefault()
+        const target = controls[event.shiftKey ? controls.length - 1 : 0] ?? dialog
+        target.focus()
+      }
+    }
+  }
+  document.addEventListener('keydown', handleKey)
+  onCleanup(() => document.removeEventListener('keydown', handleKey))
+}, { flush: 'post' })
+
 const generatedCodes = ref<RedeemCode[]>([])
 const subscriptionGroups = ref<Group[]>([])
 
@@ -825,19 +905,55 @@ const generateForm = reactive({
 const balancePricing = computed(() => generateForm.type === 'balance')
 const price = ref('')
 const mode = ref<PriceMode>('paid')
-const pricing = ref<'loading' | 'on' | 'off' | 'failed'>('loading')
+const pricing = ref<'loading' | 'on' | 'off' | 'estimate' | 'failed'>('loading')
 const uncertainBatch = ref(false)
 const conflictingBatch = ref(false)
 let priceRequest: AbortController | undefined
 let batchKey = ''
 let storageKey = ''
 
-function restoreBatch() {
+const isZh = computed(() => locale.value.startsWith('zh'))
+const quote = ref<BatchQuote>()
+const quoting = ref(false)
+const quoteFailed = ref(false)
+const quoteExpired = ref(false)
+let quoteRequest: AbortController | undefined
+const invalidPrice = computed(() => !!price.value && !/^\d+(\.\d{1,2})?$/.test(price.value))
+const draft = computed(() => batchDraft(generateForm.count, generateForm.value, getRedeemCodeExpiresInDays(), price.value))
+const needsPreview = computed(() => balancePricing.value && pricing.value === 'estimate' && !quote.value && !uncertainBatch.value)
+
+watch([showGenerateDialog, balancePricing, pricing, price, () => generateForm.count, () => generateForm.value,
+  () => generateForm.expiry_option, () => generateForm.custom_expiry_days], () => {
+  quoteRequest?.abort()
+  if (!uncertainBatch.value) quote.value = undefined
+  quoteExpired.value = false
+  quoting.value = false
+  quoteFailed.value = false
+}, { flush: 'sync' })
+
+async function loadPreview() {
+  if (!draft.value || quoting.value) return
+  quoteFailed.value = false
+  quoteExpired.value = false
+  quoting.value = true
+  const request = new AbortController()
+  quoteRequest = request
+  try {
+    const result = await previewBatch(draft.value, request.signal)
+    if (!request.signal.aborted) quote.value = result
+  } catch {
+    if (!request.signal.aborted) quoteFailed.value = true
+  } finally {
+    if (!request.signal.aborted) quoting.value = false
+  }
+}
+
+function restoreBatch(protocol: 'on' | 'estimate') {
   storageKey = batchStorageKey()
   const raw = sessionStorage.getItem(storageKey)
   if (!raw) return
   const saved = JSON.parse(raw)
-  if (!/^[a-f0-9]{32}$/.test(saved.key) || !['gift','stock','paid'].includes(saved.mode) ||
+  if ((saved.protocol ?? 'on') !== protocol || !/^[a-f0-9]{32}$/.test(saved.key) || !['gift','stock','paid'].includes(saved.mode) ||
     !Number.isInteger(saved.count) || saved.count < 1 || saved.count > 100 || !Number.isFinite(saved.value) || saved.value <= 0 ||
     typeof saved.price !== 'string' || (saved.days != null && (!Number.isInteger(saved.days) || saved.days < 1 || saved.days > 3650))) {
     throw new Error('Invalid pending batch')
@@ -852,7 +968,8 @@ function restoreBatch() {
   generateForm.custom_expiry_days = saved.days ?? 7
   uncertainBatch.value = true
 }
-const canGenerate = computed(() => !generating.value && !conflictingBatch.value && (!balancePricing.value || pricing.value === 'off' ||
+const canGenerate = computed(() => !generating.value && !quoting.value && !conflictingBatch.value &&
+  (!balancePricing.value || pricing.value === 'off' || (pricing.value === 'estimate' && !!draft.value) ||
   (pricing.value === 'on' && (mode.value === 'gift' || (mode.value === 'stock' && !price.value) || !!unitCents(price.value)))))
 
 function closeGenerator() {
@@ -867,13 +984,13 @@ async function checkPricing() {
   let pending = false
   try {
     pending = !!localStorage.getItem('auth_user') && !!sessionStorage.getItem(batchStorageKey())
-    const enabled = await pricingEnabled(request.signal)
+    const protocol = await pricingMode(request.signal)
     if (request.signal.aborted) return
-    if (enabled) restoreBatch()
+    if (protocol !== 'off') restoreBatch(protocol)
     else if (pending) {
       throw new Error('Pending batch requires delivery permission')
     }
-    pricing.value = enabled ? 'on' : 'off'
+    pricing.value = protocol
   } catch (error) {
     if (!request.signal.aborted) pricing.value = !pending && (error as {status?:number}).status === 403 ? 'off' : 'failed'
   }
@@ -887,7 +1004,7 @@ watch([showGenerateDialog, balancePricing], ([open, balance]) => {
   batchKey = ''
   if (open && balance) void checkPricing()
 })
-onUnmounted(() => { priceRequest?.abort(); stockRequest?.abort() })
+onUnmounted(() => { quoteRequest?.abort(); priceRequest?.abort(); stockRequest?.abort() })
 
 // 监听类型变化，邀请码类型时自动设置 value 为 0
 watch(
@@ -1098,21 +1215,41 @@ const handleGenerateCodes = async () => {
     return
   }
 
+  if (needsPreview.value) return loadPreview()
+  if (!uncertainBatch.value && quote.value && !validUntil(quote.value)) {
+    quote.value = undefined
+    quoteExpired.value = true
+    return
+  }
   generating.value = true
   try {
-    const priced = balancePricing.value && pricing.value === 'on'
+    const estimated = balancePricing.value && pricing.value === 'estimate'
+    const priced = estimated || (balancePricing.value && pricing.value === 'on')
     if (priced && storageKey !== batchStorageKey()) throw new Error('Actor changed')
     if (priced && !batchKey) {
       const key = operationKey()
       if (sessionStorage.getItem(storageKey)) throw new Error('Pending batch')
       sessionStorage.setItem(storageKey, JSON.stringify({
-        key, mode: mode.value, price: price.value, count: generateForm.count, value: generateForm.value, days: expiresInDays
+        key, protocol: pricing.value, mode: mode.value, price: price.value, count: generateForm.count, value: generateForm.value, days: expiresInDays
       }))
       batchKey = key
     }
-    const previous = uncertainBatch.value ? await lookupOperation('owner-codes', batchKey) : null
+    const previous = uncertainBatch.value ? await lookupOperation(estimated ? 'redeem-batches' : 'owner-codes', batchKey) : null
     if (priced && storageKey !== batchStorageKey()) throw new Error('Actor changed')
-    const result = previous ? confirmedCodes(previous, generateForm.count, generateForm.value)
+    if (estimated && !previous && (!quote.value || !validUntil(quote.value))) {
+      // Only an explicit not_found permits returning to preview after reload or expiry.
+      if (uncertainBatch.value) {
+        sessionStorage.removeItem(storageKey)
+        uncertainBatch.value = false
+        batchKey = ''
+      }
+      quote.value = undefined
+      quoteExpired.value = true
+      return
+    }
+    const result = previous
+      ? estimated ? batchReceipt(previous, draft.value!, quote.value) : confirmedCodes(previous, generateForm.count, generateForm.value)
+      : estimated ? await generateBatch(draft.value!, batchKey, quote.value!)
       : priced ? await issuePricedCodes(generateForm.count, generateForm.value, expiresInDays, {
       mode: mode.value,
       unit_cny: mode.value === 'gift' ? '0.00' : price.value ? (unitCents(price.value)! / 100).toFixed(2) : null
@@ -1127,6 +1264,7 @@ const handleGenerateCodes = async () => {
     if (priced) sessionStorage.removeItem(storageKey)
     batchKey = ''
     uncertainBatch.value = false
+    quote.value = undefined
     showGenerateDialog.value = false
     generatedCodes.value = result
     showResultDialog.value = true
@@ -1146,6 +1284,7 @@ const handleGenerateCodes = async () => {
       }
     } else {
       if (batchKey) sessionStorage.removeItem(storageKey)
+      quote.value = undefined
       uncertainBatch.value = false
       batchKey = ''
       appStore.showError(error.response?.data?.detail || t('admin.redeem.failedToGenerate'))

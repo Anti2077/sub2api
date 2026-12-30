@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import LedgerFinancial from './LedgerFinancial.vue'
 import LedgerHistory from './LedgerHistory.vue'
 import LedgerWrite from './LedgerWrite.vue'
+import LedgerCostEstimate from './LedgerCostEstimate.vue'
 import LedgerOverview from './LedgerOverview.vue'
 import LunaPool from './LunaPool.vue'
 import OwnerRules from './OwnerRules.vue'
@@ -133,6 +134,8 @@ watch([month, refresh, version], async ([selected], _, cleanup) => {
           </div>
         </template>
       </section>
+      <LedgerCostEstimate v-if="result?.monthlyEstimates" :estimate="result.monthlyEstimates" monthly />
+      <LedgerCostEstimate v-if="result?.summaryEstimates" :estimate="result.summaryEstimates" />
       <LedgerOverview v-if="result && !version" :report="result">
       <div class="flex flex-wrap gap-2">
         <a v-if="result.cap?.permissions.includes('ledger:batches') && !locked" class="btn btn-primary" href="/admin/redeem#generate">

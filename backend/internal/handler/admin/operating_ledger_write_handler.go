@@ -71,6 +71,9 @@ func (h *OperatingLedgerHandler) PreviewOperation(op string) gin.HandlerFunc {
 			ledgerFailure(c, errors.New("ledger unavailable"))
 			return
 		}
+		if op == "redeem-batches" && !requireLedgerBatchGrants(c) {
+			return
+		}
 		var p operatingledger.Payload
 		if ledgerDecode(c, &p) != nil {
 			response.ErrorWithDetails(c, 400, "Invalid command JSON", "LEDGER_INVALID_INPUT", nil)
@@ -100,6 +103,9 @@ func (h *OperatingLedgerHandler) CommitOperation(op string) gin.HandlerFunc {
 			ledgerFailure(c, errors.New("ledger unavailable"))
 			return
 		}
+		if op == "redeem-batches" && !requireLedgerBatchGrants(c) {
+			return
+		}
 		var p operatingledger.CommitInput
 		if ledgerDecode(c, &p) != nil {
 			response.ErrorWithDetails(c, 400, "Invalid commit JSON", "LEDGER_INVALID_INPUT", nil)
@@ -108,6 +114,15 @@ func (h *OperatingLedgerHandler) CommitOperation(op string) gin.HandlerFunc {
 		r, e := h.store.CommitTarget(c.Request.Context(), ledgerActor(c), op, p, c.Param("id"))
 		if e != nil {
 			ledgerFailure(c, e)
+			return
+		}
+		if op == "redeem-batches" {
+			delivery, err := h.store.DeliverBatch(c.Request.Context(), ledgerActor(c), p.IdempotencyKey)
+			if err != nil {
+				ledgerFailure(c, err)
+				return
+			}
+			ledgerSuccess(c, delivery)
 			return
 		}
 		ledgerSuccess(c, r)
@@ -123,6 +138,18 @@ func (h *OperatingLedgerHandler) Operation(c *gin.Context) {
 	}
 	op := c.Query("operation")
 	if !ledgerOperationPermission(c, op) {
+		return
+	}
+	if op == "redeem-batches" {
+		if !requireLedgerBatchGrants(c) {
+			return
+		}
+		r, e := h.store.DeliverBatch(c.Request.Context(), ledgerActor(c), c.Param("key"))
+		if e != nil {
+			ledgerFailure(c, e)
+			return
+		}
+		ledgerSuccess(c, r)
 		return
 	}
 	r, e := h.store.Operation(c.Request.Context(), ledgerActor(c), op, c.Param("key"))

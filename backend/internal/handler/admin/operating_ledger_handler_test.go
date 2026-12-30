@@ -146,6 +146,8 @@ func TestOperatingLedgerSummarySQLToHTTP(t *testing.T) {
 	require.NoError(t, err)
 	mock.ExpectQuery("SELECT \\(SELECT COALESCE\\(SUM\\(amount\\),0\\)::text FROM operating_ledger_cash").WithArgs(from.In(loc), to.In(loc)).WillReturnRows(sqlmock.NewRows([]string{"cash_in", "cash_out", "expenses"}).AddRow("12.50", "0", "0"))
 	mock.ExpectQuery("SELECT r.status,v.version::text").WillReturnRows(sqlmock.NewRows([]string{"status", "version", "activation_id", "activated_at", "policy", "snapshot_wallets", "pending_wallets", "pending_events", "failed_wallets", "last_attempt_at", "last_success_at"}).AddRow("active", "2", nil, nil, "shadow_fifo_v1", "0", "0", "0", "0", nil, time.Date(2026, 12, 20, 13, 0, 0, 0, time.UTC)))
+	mock.ExpectQuery("SELECT COALESCE.*FROM usage_logs WHERE created_at").WithArgs(from, to).WillReturnRows(sqlmock.NewRows([]string{"amount", "count"}).AddRow("1.25", 42))
+	mock.ExpectQuery("SELECT DISTINCT u.account_id::text").WithArgs(from, to).WillReturnRows(sqlmock.NewRows([]string{"account_id", "name"}))
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
@@ -187,13 +189,13 @@ func TestOperatingLedgerCapabilitiesReflectCallerGrants(t *testing.T) {
 		{name: "read-only-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read"}}, permissions: []string{"ledger:read"}, readOnly: true},
 		{name: "sales-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read", "ledger:sales"}}, permissions: []string{"ledger:read", "ledger:sales"}, features: []string{"sales", "operation_lookup"}},
 		{name: "expense-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read", "ledger:expense"}}, permissions: []string{"ledger:read", "ledger:expense"}, features: []string{"expenses", "expense_payments", "expense_reversals", "operation_lookup"}},
-		{name: "batch-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read", "ledger:batches"}}, permissions: []string{"ledger:read", "ledger:batches"}, features: []string{"redeem_batches", "operation_lookup"}},
+		{name: "batch-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read", "ledger:batches"}}, permissions: []string{"ledger:read", "ledger:batches"}, features: []string{"operation_lookup"}},
 		{name: "refund-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read", "ledger:adjust"}}, permissions: []string{"ledger:read", "ledger:adjust"}, features: []string{"cash_refund_recording", "operation_lookup"}},
 		{name: "shadow-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read", "ledger:shadow"}}, permissions: []string{"ledger:read", "ledger:shadow"}, features: []string{"shadow_fifo"}},
 		{name: "finance-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read", "ledger:finance"}}, permissions: []string{"ledger:read", "ledger:finance"}, features: []string{"subscription_settlements", "subscription_refunds", "subscription_refund_reversals", "financial_cutover", "operation_lookup"}},
 		{name: "evidence-key", policy: &adminaccess.Policy{GlobalPermissions: []string{"ledger:read", "ledger:evidence"}}, permissions: []string{"ledger:read", "ledger:evidence"}, features: []string{"procurements", "income_evidence", "cost_evidence", "operation_lookup"}},
-		{name: "admin-jwt", permissions: []string{"ledger:runtime", "ledger:read", "ledger:batches", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow", "ledger:evidence", "ledger:finance"}, features: []string{"runtime_control", "redeem_batches", "sales", "expenses", "expense_payments", "expense_reversals", "cash_refund_recording", "operation_lookup", "shadow_fifo", "procurements", "income_evidence", "cost_evidence", "subscription_settlements", "subscription_refunds", "subscription_refund_reversals", "financial_cutover"}},
-		{name: "full-access-key", policy: &adminaccess.Policy{FullAccess: true}, permissions: []string{"ledger:runtime", "ledger:read", "ledger:batches", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow", "ledger:evidence", "ledger:finance"}, features: []string{"runtime_control", "redeem_batches", "sales", "expenses", "expense_payments", "expense_reversals", "cash_refund_recording", "operation_lookup", "shadow_fifo", "procurements", "income_evidence", "cost_evidence", "subscription_settlements", "subscription_refunds", "subscription_refund_reversals", "financial_cutover"}},
+		{name: "admin-jwt", permissions: []string{"ledger:runtime", "ledger:read", "ledger:batches", "ledger:code_delivery", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow", "ledger:evidence", "ledger:finance"}, features: []string{"runtime_control", "redeem_batches", "sales", "expenses", "expense_payments", "expense_reversals", "cash_refund_recording", "operation_lookup", "shadow_fifo", "procurements", "income_evidence", "cost_evidence", "subscription_settlements", "subscription_refunds", "subscription_refund_reversals", "financial_cutover"}},
+		{name: "full-access-key", policy: &adminaccess.Policy{FullAccess: true}, permissions: []string{"ledger:runtime", "ledger:read", "ledger:batches", "ledger:code_delivery", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow", "ledger:evidence", "ledger:finance"}, features: []string{"runtime_control", "redeem_batches", "sales", "expenses", "expense_payments", "expense_reversals", "cash_refund_recording", "operation_lookup", "shadow_fifo", "procurements", "income_evidence", "cost_evidence", "subscription_settlements", "subscription_refunds", "subscription_refund_reversals", "financial_cutover"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db, mock, err := sqlmock.New()
@@ -255,12 +257,12 @@ func TestOperatingLedgerMonthlyReturnsRetryablePendingForColdRead(t *testing.T) 
 	}()
 	p, err := operatingledger.ParsePeriod("2026-12-01T00:00:00+08:00", "2027-01-01T00:00:00+08:00", operatingledger.Timezone)
 	require.NoError(t, err)
-	mock.ExpectQuery("SELECT q.report_id::text,q.failure_code").WithArgs("admin_global_v1", p.From.UTC().Format(time.RFC3339Nano), p.To.UTC().Format(time.RFC3339Nano), operatingledger.Timezone, "monthly_read_v1").
+	mock.ExpectQuery("SELECT q.report_id::text,q.failure_code").WithArgs("admin_global_v1", p.From.UTC().Format(time.RFC3339Nano), p.To.UTC().Format(time.RFC3339Nano), operatingledger.Timezone, "monthly_read_v2_cost_estimate").
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT pg_try_advisory_xact_lock\\(1396853831,3\\)").WillReturnRows(sqlmock.NewRows([]string{"admitted"}).AddRow(true))
 	mock.ExpectExec("DELETE FROM operating_ledger_monthly_reads").WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery("INSERT INTO operating_ledger_monthly_reads").WithArgs("admin_global_v1", p.From.UTC().Format(time.RFC3339Nano), p.To.UTC().Format(time.RFC3339Nano), operatingledger.Timezone, "monthly_read_v1").
+	mock.ExpectQuery("INSERT INTO operating_ledger_monthly_reads").WithArgs("admin_global_v1", p.From.UTC().Format(time.RFC3339Nano), p.To.UTC().Format(time.RFC3339Nano), operatingledger.Timezone, "monthly_read_v2_cost_estimate").
 		WillReturnRows(sqlmock.NewRows([]string{"admitted"}).AddRow(true))
 	mock.ExpectCommit()
 

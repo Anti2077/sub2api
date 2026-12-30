@@ -74,6 +74,8 @@ func TestSummaryCutoverDoesNotAssertCompleteMoney(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"n", "as_of", "cutover"}).AddRow(17, time.Now(), true))
 		mock.ExpectQuery("SELECT \\(SELECT COALESCE\\(SUM\\(amount\\),0\\)::text FROM operating_ledger_cash").WithArgs(p.From, p.To).WillReturnRows(sqlmock.NewRows([]string{"cash_in", "cash_out", "expenses"}).AddRow("12.5", "3", "2"))
 		mock.ExpectQuery("SELECT r.status,v.version::text").WillReturnRows(sqlmock.NewRows([]string{"status", "version", "activation_id", "activated_at", "policy", "snapshot_wallets", "pending_wallets", "pending_events", "failed_wallets", "last_attempt_at", "last_success_at"}).AddRow(runtime, "2", nil, nil, "shadow_fifo_v1", "0", "0", "0", "0", nil, time.Now()))
+		mock.ExpectQuery("SELECT COALESCE.*FROM usage_logs WHERE created_at").WithArgs(p.From.UTC(), p.To.UTC()).WillReturnRows(sqlmock.NewRows([]string{"amount", "count"}).AddRow("2.5", 17))
+		mock.ExpectQuery("SELECT DISTINCT u.account_id::text").WithArgs(p.From.UTC(), p.To.UTC()).WillReturnRows(sqlmock.NewRows([]string{"account_id", "name"}))
 		r, err := NewReader(db).Summary(context.Background(), p)
 		require.NoError(t, err)
 		require.Equal(t, "17", r.ObservedRequestCount)

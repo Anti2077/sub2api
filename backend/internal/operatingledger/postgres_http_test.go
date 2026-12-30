@@ -35,7 +35,7 @@ func TestPostgresRegisteredHTTPWriteAndPermissions(t *testing.T) {
 		p := adminaccess.Policy{}
 		switch c.GetHeader("X-Ledger-Test-Role") {
 		case "writer":
-			p.GlobalPermissions = []string{"ledger:read", "ledger:batches", "ledger:sales", "ledger:expense", "ledger:adjust", "ledger:shadow", "ledger:evidence"}
+			p.GlobalPermissions = []string{"ledger:read", "ledger:batches", "ledger:sales", "ledger:code_delivery", "ledger:expense", "ledger:adjust", "ledger:shadow", "ledger:evidence"}
 		case "runtime":
 			p.GlobalPermissions = []string{"ledger:read", "ledger:runtime"}
 		case "read":

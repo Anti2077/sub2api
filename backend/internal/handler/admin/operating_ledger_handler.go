@@ -3,7 +3,9 @@ package admin
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/operatingledger"
@@ -95,6 +97,12 @@ func operatingLedgerCapabilitiesForCaller(c *gin.Context, caps operatingledger.C
 	}
 	grants := make([]string, 0, len(caps.Permissions))
 	for _, permission := range caps.Permissions {
+		if permission == "ledger:code_delivery" {
+			if ledgerHasGrant(c, permission) {
+				grants = append(grants, permission)
+			}
+			continue
+		}
 		method := http.MethodPost
 		if permission == "ledger:read" {
 			method = http.MethodGet
@@ -119,6 +127,8 @@ func operatingLedgerCapabilitiesForCaller(c *gin.Context, caps operatingledger.C
 	caps.Features["request_context_snapshots"] = caps.Features["request_context_snapshots"] && allowed(http.MethodGet, "/request-facts")
 	caps.Features["payment_source_observations"] = caps.Features["payment_source_observations"] && allowed(http.MethodGet, "/payment-receipts")
 	caps.Features["operation_lookup"] = caps.Features["operation_lookup"] && allowed(http.MethodGet, "/operations/:key")
+	caps.Features["redeem_batches"] = caps.Features["redeem_batches"] && ledgerBatchGrants(c)
+	caps.Features["redeem_cost_preview"] = caps.Features["redeem_cost_preview"] && caps.Features["redeem_batches"] && caps.Features["operation_lookup"] && ledgerBatchGrants(c)
 	caps.ReadOnly = caps.ReadOnly || !writeAllowed
 	return caps
 }
@@ -152,6 +162,38 @@ func (h *OperatingLedgerHandler) Summary(c *gin.Context) {
 	}{report, id})
 }
 
+// EstimatedCosts reports a usage-log estimate independently from supplier
+// evidence and recognized revenue.
+func (h *OperatingLedgerHandler) EstimatedCosts(c *gin.Context) {
+	if !operatingLedgerAccess(c) {
+		return
+	}
+	if h == nil || h.reader == nil {
+		response.ErrorWithDetails(c, http.StatusServiceUnavailable, "Operating ledger read unavailable", "LEDGER_READ_UNAVAILABLE", map[string]string{"request_id": c.GetString("operating_ledger_request_id")})
+		return
+	}
+	p, err := operatingledger.ParsePeriod(c.Query("from"), c.Query("to"), c.Query("timezone"))
+	if err != nil {
+		response.BadRequest(c, "Invalid report period")
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
+	reader, ok := h.reader.(interface {
+		EstimatedCosts(context.Context, operatingledger.Period) (*operatingledger.EstimatedCostReport, error)
+	})
+	if !ok {
+		ledgerFailure(c, errors.New("estimate reader unavailable"))
+		return
+	}
+	report, err := reader.EstimatedCosts(ctx, p)
+	if err != nil {
+		response.ErrorWithDetails(c, http.StatusServiceUnavailable, "Estimated cost read unavailable", "LEDGER_READ_UNAVAILABLE", map[string]string{"request_id": c.GetString("operating_ledger_request_id")})
+		return
+	}
+	response.Success(c, gin.H{"request_id": c.GetString("operating_ledger_request_id"), "estimated_upstream_cost": report})
+}
+
 // Production wiring owns the worker lifetime. The ordinary constructor remains
 // side-effect free for route fixtures and callers that only need HTTP handlers.
 func ProvideOperatingLedgerHandler(db *sql.DB) *OperatingLedgerHandler {
@@ -167,4 +209,20 @@ func (h *OperatingLedgerHandler) Stop() {
 	if h != nil && h.stopWorker != nil {
 		h.stopWorker()
 	}
+}
+
+// A route grant for operation lookup does not imply code delivery permission.
+func ledgerHasGrant(c *gin.Context, permission string) bool {
+	p := adminaccess.FromContext(c.Request.Context())
+	return p == nil || p.Policy.FullAccess || slices.Contains(p.Policy.GlobalPermissions, permission)
+}
+func ledgerBatchGrants(c *gin.Context) bool {
+	return ledgerHasGrant(c, "ledger:batches") && ledgerHasGrant(c, "ledger:sales") && ledgerHasGrant(c, "ledger:code_delivery")
+}
+func requireLedgerBatchGrants(c *gin.Context) bool {
+	if ledgerBatchGrants(c) {
+		return true
+	}
+	response.ErrorWithDetails(c, http.StatusForbidden, "Batch issuance requires batches, sales and code delivery grants", "LEDGER_BATCH_FORBIDDEN", nil)
+	return false
 }

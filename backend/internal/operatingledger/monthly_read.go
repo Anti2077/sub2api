@@ -17,7 +17,7 @@ import (
 // Actor-bound list snapshots cannot be used here. Bump the format when report
 // semantics change: a historical version must never silently become current.
 const monthlyScope = "admin_global_v1"
-const monthlyFormat = "monthly_read_v1"
+const monthlyFormat = "monthly_read_v2_cost_estimate"
 const monthlyMaxAge = 5 * time.Minute
 const monthlyComputeTimeout = 2 * time.Minute
 
