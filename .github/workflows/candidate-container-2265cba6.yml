@@ -1,4 +1,4 @@
-name: Verify candidate container 2265cba6
+name: Scan candidate container 2265cba6
 
 on:
   push:
@@ -48,109 +48,74 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          set +e  # Record the pipeline status even on build failure.
           docker buildx build --platform "linux/$ARCH" --progress plain \
             --build-arg COMMIT=2265cba61d4ac71ccde453e67254da41e53af7b3 \
             --build-arg VERSION=qa-standard-2265cba6 \
-            --file deploy/Dockerfile --load --tag sub2api-qa:2265cba6 \
+            --file deploy/Dockerfile --provenance=false \
+            --output "type=oci,dest=$RUNNER_TEMP/native.tar" \
             --metadata-file candidate-proof/metadata.json . \
             2>&1 | tee candidate-proof/build.log
-          build_exit=$?
-          set -e
-          printf '%s\n' "$build_exit" > candidate-proof/build.exit
-          if [ "$build_exit" -eq 0 ]; then
-            docker image inspect sub2api-qa:2265cba6 > candidate-proof/image-inspect.json
-          fi
-          df -B1 . > candidate-proof/disk-after.txt
-          exit "$build_exit"
-      - name: Verify native deployment startup on an internal network
+          mkdir "$RUNNER_TEMP/native"
+          tar xf "$RUNNER_TEMP/native.tar" -C "$RUNNER_TEMP/native"
+          sha256sum "$RUNNER_TEMP/native.tar" > candidate-proof/archive.sha256
+          cp "$RUNNER_TEMP/native/index.json" candidate-proof/
+      - name: Install the same scanner as the runtime security gate
+        uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514
+        with:
+          version: v0.76.1
+      - name: Scan the native OCI export and verify its identity
         shell: bash
         run: |
           set -euo pipefail
-          exec > >(tee candidate-proof/runtime.log) 2>&1
-          cleanup() {
-            rc=$?
-            echo "$rc" > candidate-proof/runtime.exit
-            docker rm -fv qa-app qa-db qa-cache >/dev/null 2>&1 || true
-            docker network rm qa-net >/dev/null 2>&1 || true
-          }
-          trap cleanup EXIT
-          image=sub2api-qa:2265cba6
-          docker image inspect -f '{{.Id}} {{.Architecture}} {{json .Config.Entrypoint}} {{json .Config.Cmd}}' "$image"
-          test "$(docker image inspect -f '{{.Architecture}}' "$image")" = "$ARCH"
-          test "$(docker image inspect -f '{{json .Config.Entrypoint}} {{json .Config.Cmd}}' "$image")" = '["/app/docker-entrypoint.sh"] ["/app/sub2api"]'
-          docker network create --internal qa-net
-          export POSTGRES_PASSWORD DATABASE_PASSWORD ADMIN_PASSWORD JWT_SECRET
-          POSTGRES_PASSWORD=$(openssl rand -hex 20)
-          DATABASE_PASSWORD=$POSTGRES_PASSWORD
-          ADMIN_PASSWORD="Qa1$(openssl rand -hex 12)"
-          JWT_SECRET=$(openssl rand -hex 32)
-          docker run -d --name qa-db --network qa-net --tmpfs /var/lib/postgresql \
-            -e POSTGRES_PASSWORD -e POSTGRES_USER=sub2api -e POSTGRES_DB=sub2api postgres:18-alpine
-          docker run -d --name qa-cache --network qa-net redis:8-alpine
-          for i in {1..60}; do
-            if docker exec qa-db pg_isready -h 127.0.0.1 -U sub2api >/dev/null && docker exec qa-cache redis-cli ping | grep -qx PONG; then break; fi
-            sleep 1
-          done
-          docker exec qa-db pg_isready -h 127.0.0.1 -U sub2api
-          test "$(docker exec qa-cache redis-cli ping)" = PONG
-          echo 'Redis PONG'
-          docker run -d --name qa-app --network qa-net --tmpfs /app/data:uid=1000,gid=1000 \
-            -e AUTO_SETUP=true -e IDEMPOTENCY_OBSERVE_ONLY=false -e DATABASE_HOST=qa-db \
-            -e DATABASE_SSLMODE=disable -e DATABASE_USER=sub2api -e DATABASE_DBNAME=sub2api \
-            -e DATABASE_PASSWORD -e REDIS_HOST=qa-cache -e ADMIN_EMAIL=admin@example.test \
-            -e ADMIN_PASSWORD -e JWT_SECRET "$image"
-          for i in {1..90}; do
-            state=$(docker inspect -f '{{.State.Status}} {{.State.Health.Status}} {{.RestartCount}}' qa-app)
-            [[ "$state" == "running starting 0" ]] || break
-            sleep 2
-          done
-          echo "$state"
-          test "$state" = 'running healthy 0'
-          test "$(docker inspect -f '{{.Image}}' qa-app)" = "$(docker image inspect -f '{{.Id}}' "$image")"
-          test "$(docker exec qa-app sha256sum /app/docker-entrypoint.sh | cut -d" " -f1)" = "$(sha256sum deploy/docker-entrypoint.sh | cut -d" " -f1)"
-          echo "Entrypoint hash matches source"
-          docker exec -i qa-app node - "$ARCH" <<'JS'
-          const assert = require('node:assert/strict');
-          const fs = require('node:fs');
-          async function verify() {
-            assert.equal(process.arch, process.argv[2] === 'amd64' ? 'x64' : 'arm64');
-            assert.equal(fs.readFileSync('/proc/1/cmdline','utf8').split('\0')[0], '/sbin/tini');
-            const base = 'http://127.0.0.1:8080';
-            async function get(url, init) {
-              const r = await fetch(url, {...init, signal: AbortSignal.timeout(10000)});
-              console.log(url, r.status);
-              assert.equal(r.status, 200);
-              return r;
-            }
-            await get(base+'/health');
-            const expected = require('/app/identity-engine/verify.cjs').verify().commit;
-            const worker = await (await get('http://127.0.0.1:8081/models')).json();
-            const login = await (await get(base+'/api/v1/auth/login', {
-              method:'POST', headers:{'Content-Type':'application/json'},
-              body:JSON.stringify({email:process.env.ADMIN_EMAIL,password:process.env.ADMIN_PASSWORD})
-            })).json();
-            assert.ok(login.data.access_token);
-            const auth = {headers:{Authorization:'Bearer '+login.data.access_token}};
-            const api = base+'/api/v1/admin/model-identity/';
-            const catalog = await (await get(api+'models',auth)).json();
-            for (const data of [worker,catalog]) {
-              assert.equal(data.engine_commit,expected);
-              assert.ok(Array.isArray(data.models) && data.models.length === 82);
-            }
-            assert.equal((await (await get(api+'plans',auth)).json()).total,0);
-            console.log(process.arch,'tini PID 1, worker and backend',expected,'82 models');
-          }
-          verify().catch(e => { console.error(e.name,e.stack.split('\n').filter(s=>s.includes('at verify ('))); process.exitCode=1; });
-          JS
-          docker stop -t 60 qa-app
-          docker inspect -f '{{.State.ExitCode}}' qa-app > candidate-proof/stop.exit
-          test "$(cat candidate-proof/stop.exit)" = 0
-          echo 'Graceful stop exit 0'
-      - name: Save build and runtime evidence
+          cd candidate-proof
+          rc=0
+          trivy image --input "$RUNNER_TEMP/native" --platform "linux/$ARCH" \
+            --scanners vuln --pkg-types os,library --severity HIGH,CRITICAL \
+            --list-all-pkgs --format json --output trivy.json --exit-code 1 || rc=$?
+          echo "$rc" > scan.exit
+          trivy --version | tee version.txt
+          python3 - <<'PY' | tee binding.txt
+          import hashlib, json, os, pathlib
+          def read(name):
+              return json.loads(pathlib.Path(name).read_bytes())
+          def blob(desc, name=None):
+              algo, digest = desc['digest'].split(':')
+              path = pathlib.Path(os.environ['RUNNER_TEMP'], 'native', 'blobs', 'sha256', digest)
+              assert algo == 'sha256' and path.stat().st_size == desc['size']
+              with path.open('rb') as f:
+                  assert hashlib.file_digest(f, 'sha256').hexdigest() == digest
+              if name:
+                  print(name, desc['digest'])
+                  pathlib.Path(name).write_bytes(path.read_bytes())
+                  return read(name)
+          root, = read('index.json')['manifests']
+          meta = read('metadata.json')
+          assert root['digest'] == meta['containerimage.digest']
+          manifest = blob(root, 'manifest.json')
+          config = blob(manifest['config'], 'config.json')
+          for layer in manifest['layers']:
+              blob(layer)
+          report = read('trivy.json')
+          data = report['Metadata']
+          assert report['ArtifactType'] == 'container_image'
+          assert data['ImageID'] == manifest['config']['digest']
+          assert data['DiffIDs'] == config['rootfs']['diff_ids']
+          assert data['ImageConfig']['architecture'] == config['architecture'] == os.environ['ARCH']
+          assert config['os'] == 'linux'
+          found = set()
+          for result in report['Results']:
+              if result.get('Packages'):
+                  found.add(result['Type'])
+              print(result['Target'], result.get('Type'), len(result.get('Packages', [])))
+              for v in result.get('Vulnerabilities', []):
+                  print(v['Severity'], v['VulnerabilityID'], v['PkgName'], v['InstalledVersion'], v.get('FixedVersion') or 'no fix listed')
+          assert {'alpine','gobinary','node-pkg'} <= found, found
+          PY
+          exit "$rc"
+      - name: Save native scan evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: candidate-2265cba6-native-${{ matrix.arch }}-proof
+          name: candidate-2265cba6-native-${{ matrix.arch }}-scan
           path: candidate-proof/
           retention-days: 7
