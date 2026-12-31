@@ -37,7 +37,7 @@ const cards = computed(() => {
   <div class="flex flex-wrap justify-between gap-2 text-sm text-gray-600 dark:text-gray-300">
     <span>{{ say('仅含已知数据，收款不等于利润。','Partial figures. Cash is not profit.') }}</span>
     <span v-if="report.requests.costs">{{ say('成本待核请求','Unpriced requests') }} · {{ report.requests.costs.unknown_requests ?? '—' }}</span>
-    <span>{{ say('数据截至','As of') }} {{ new Date(report.row.as_of).toLocaleString(locale,{timeZone:'Asia/Shanghai'}) }} UTC+8</span>
+    <span>{{ report.totals ? say('月报截至','Monthly report as of') : say('数据截至','As of') }} {{ Number.isFinite(Date.parse(report.row.as_of)) ? new Date(report.row.as_of).toLocaleString(locale,{timeZone:'Asia/Shanghai'}) + " UTC+8" : say("待核","Unknown") }}</span>
   </div>
   <slot />
   <LedgerCharts :cards="cards" :costs="report.requests.costs" />

@@ -117,6 +117,13 @@ watch([month, refresh, version], async ([selected], _, cleanup) => {
         <span v-else-if="result.refreshState === 'failed'">{{ zh ? '刷新失败，已保留快照，请重试。' : 'Refresh failed. Snapshot retained. Retry.' }}</span>
       </p>
       <section v-if="summary" class="card space-y-2 break-words p-4">
+        <p class="text-sm">{{ zh ? '汇总截至' : 'Summary as of' }} {{ new Date(summary.as_of).toLocaleString(locale, { timeZone: 'Asia/Shanghai' }) }} UTC+8</p>
+        <div v-if="result?.missingReceipts" role="status" class="flex flex-wrap items-center gap-2">
+          <span>{{ zh ? '月报尚未包含最新收款，请稍后刷新，无需重复发码。' : 'The monthly report excludes recent receipts. Refresh shortly without issuing codes again.' }}</span>
+          <button type="button" class="btn btn-secondary" :disabled="locked || cooling" @click="refresh++">
+            {{ zh ? '刷新月报' : 'Refresh report' }}
+          </button>
+        </div>
         <p v-if="summary.runtime">
           {{ zh ? '实时账本' : 'Live ledger' }} · {{ zh ? runtimeLabels[summary.runtime.status] ?? copy.unknown : summary.runtime.status }}
           · v{{ summary.runtime.version }}
@@ -216,7 +223,7 @@ watch([month, refresh, version], async ([selected], _, cleanup) => {
           <p>{{locale.startsWith('zh')?'未映射额度 / 非钱包请求 / 零钱包请求':'Unmapped credit / Non-wallet requests / Zero-wallet requests'}} · {{result.evidence.unmapped_request_credit ?? copy.unknown}} / {{result.evidence.non_wallet_request_count ?? copy.unknown}} / {{result.evidence.zero_wallet_request_count ?? copy.unknown}}</p>
           <p class="break-all">{{ locale.startsWith('zh') ? '消费片段数' : 'Allocations' }} {{ result.evidence.allocation_count ?? copy.unknown }} · {{ result.reportVersion }}</p>
         </section>
-        <footer class="break-words text-xs">{{ copy.stamp }} {{ new Date(result.row.as_of).toLocaleString(locale, { timeZone: 'Asia/Shanghai' }) }} UTC+8 · ID {{ result.row.request_id }}</footer>
+        <footer class="break-words text-xs">{{ copy.stamp }} {{ Number.isFinite(Date.parse(result.row.as_of)) ? new Date(result.row.as_of).toLocaleString(locale, { timeZone: 'Asia/Shanghai' }) + ' UTC+8' : copy.unknown }} · ID {{ result.row.request_id }}</footer>
         </details>
       </template>
       <details v-if="result && !panel" class="space-y-3">
