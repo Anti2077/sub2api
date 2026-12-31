@@ -163,3 +163,56 @@ it('hides disabled write actions and shows unknown profit, not zero', async () =
   expect(app.text()).not.toMatch(/上游计价|人情账号|记一笔支出|选择登记事项/)
   expect(post).not.toHaveBeenCalled()
 })
+
+it('separates live and snapshot times, refreshes via reads only and ignores late monthly results', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-31T19:46:32+08:00'))
+  let amount = '1.00'
+  let status = 'known'
+  let delayed = false
+  let release!: () => void
+  get.mockImplementation(async (url, config) => {
+    if (url.endsWith('/capabilities')) return { data: { capabilities: {
+      ...cap, features: { ...cap.features, recorded_monthly_subtotals: true }
+    } } }
+    const period = Object.fromEntries(config!.params)
+    if (url.endsWith('/summary')) return { data: {
+      schema_version: '0.2-read-2', period, observed_request_count: '0', completeness: { requests: {} },
+      as_of: '2026-12-31T19:46:32+08:00',
+      recorded_subtotals: { cash_in: { status, amount: '2.0000000000', currency: 'CNY' } }
+    } }
+    const report = reply({ period, as_of: '2026-12-31T19:42:22+08:00',
+      cash_in: { status: 'known', known_total: amount, currency: 'CNY' } })
+    if (delayed) await new Promise<void>(resolve => { release = resolve })
+    return report
+  })
+  const app = mount(Ledger, { global })
+  const warning = '月报尚未包含最新收款'
+  try {
+    await flushPromises()
+    expect(app.text()).toContain(warning)
+    expect(app.text()).toMatch(/汇总截至.*19:46:32/)
+    expect(app.text()).toMatch(/月报截至.*19:42:22/)
+    amount = '2.00'
+    await click(app, '刷新月报')
+    expect(app.text()).not.toContain(warning)
+    amount = '1.00'
+    status = 'unknown'
+    await click(app, '刷新')
+    expect(app.text()).not.toContain(warning)
+    status = 'known'
+    delayed = true
+    await click(app, '刷新')
+    delayed = false
+    await app.get('input[type=month]').setValue('2026-11')
+    await flushPromises()
+    expect(app.text()).toContain('汇总截至')
+    expect(app.text()).not.toContain(warning)
+    release()
+    await flushPromises()
+    expect(app.text()).not.toContain(warning)
+    expect(post).not.toHaveBeenCalled()
+  } finally {
+    app.unmount()
+    clock.mockRestore()
+  }
+})

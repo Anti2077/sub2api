@@ -42,6 +42,13 @@ type Evidence = Partial<Record<typeof evidenceKeys[number], Money>> & { allocati
   unmapped_request_credit?: string
   non_wallet_request_count?: string
   zero_wallet_request_count?: string }
+function cashUnits(value?: Money) {
+  if (value?.status !== 'known' || value.currency !== 'CNY' ||
+      typeof value.amount !== 'string' || !/^\d{1,38}(\.\d{1,10})?$/.test(value.amount)) return
+  const [whole, fraction = ''] = value.amount.split('.')
+  return BigInt(whole + fraction.padEnd(10, '0'))
+}
+
 export async function readMonth(month: string, signal: AbortSignal, version?: string) {
   const range = period(month)
   // URLSearchParams keeps the fixed timezone even when the client injects local defaults.
@@ -49,9 +56,10 @@ export async function readMonth(month: string, signal: AbortSignal, version?: st
   const cap = data?.capabilities
   if (!Array.isArray(cap?.permissions) || !cap.permissions.includes('ledger:read')) throw Object.assign(new Error(), { status: 403 })
   if (![schema, '0.2-write-1'].includes(cap.schema_version) || cap.features?.summary !== true || signal.aborted) throw new Error()
-  const { data: row } = await apiClient.get<Summary>(base + '/summary', {
+  const { data: source } = await apiClient.get<Summary>(base + '/summary', {
     signal, params: new URLSearchParams(range)
   })
+  const row = { ...source }
   if (row?.schema_version !== schema || row.period?.from !== range.from || row.period.to !== range.to ||
       row.period.timezone !== timezone || typeof row.observed_request_count !== 'string' ||
       !/^\d+$/.test(row.observed_request_count) || !row.completeness?.requests ||
@@ -69,6 +77,8 @@ export async function readMonth(month: string, signal: AbortSignal, version?: st
   let monthlyEstimates: CostEstimate | undefined
   let reportVersion: string | undefined
   let totals: Record<string, Money> | undefined
+  const summary = version ? undefined : source
+  let missingReceipts = false
   let stale = false
   let refreshState: 'pending' | 'failed' | undefined
   if (cap.schema_version === '0.2-write-1' && cap.features.recorded_monthly_subtotals === true) {
@@ -80,7 +90,13 @@ export async function readMonth(month: string, signal: AbortSignal, version?: st
       stale = report.snapshot_status === 'stale'
       if (report.refresh_status === 'pending' || report.refresh_status === 'failed') refreshState = report.refresh_status
     }
-    if (report.as_of) row.as_of = report.as_of
+    const currentCash = cashUnits(summary?.recorded_subtotals?.cash_in)
+    const monthlyCash = cashUnits({ ...report.cash_in, amount: report.cash_in?.known_total })
+    const now = Date.now()
+    missingReceipts = currentCash !== undefined && monthlyCash !== undefined && currentCash > monthlyCash &&
+      now >= Date.parse(range.from) && now < Date.parse(range.to) &&
+      Date.parse(row.as_of) > Date.parse(report.as_of)
+    row.as_of = report.as_of ?? ""
     row.pending_count = typeof report.pending_count === 'string' && /^\d+$/.test(report.pending_count) ? report.pending_count : null
     if (paymentSources && Array.isArray(report.provider_receipt_observations)) observations = report.provider_receipt_observations
     evidence = report.evidenced_consumption
@@ -104,5 +120,5 @@ export async function readMonth(month: string, signal: AbortSignal, version?: st
       live = undefined
     }
   }
-  return { monthlyEstimates, summaryEstimates: version ? undefined : costReport(row), summary: !version ? row : undefined, stale, refreshState, financeLists: typeof cap.features.financial_cutover === "boolean", financial, detailsAllowed: cap.features.financial_entries === true, requests, contextsEnabled:cap.features.request_context_snapshots === true, costsEnabled:cap.features.request_cost_reporting === true, snapshot, live, runtimeEnabled:cap.features.runtime_status === true, row, observations, paymentSources, immutable: cap.features.immutable_report_versions === true, evidence, reportVersion, totals, cap: writable && cap.features.operation_lookup === true ? cap : undefined, monetary: cap.features.monetary_reporting === true }
+  return { monthlyEstimates, summaryEstimates: version ? undefined : costReport(row), summary, missingReceipts, stale, refreshState, financeLists: typeof cap.features.financial_cutover === "boolean", financial, detailsAllowed: cap.features.financial_entries === true, requests, contextsEnabled:cap.features.request_context_snapshots === true, costsEnabled:cap.features.request_cost_reporting === true, snapshot, live, runtimeEnabled:cap.features.runtime_status === true, row, observations, paymentSources, immutable: cap.features.immutable_report_versions === true, evidence, reportVersion, totals, cap: writable && cap.features.operation_lookup === true ? cap : undefined, monetary: cap.features.monetary_reporting === true }
 }
