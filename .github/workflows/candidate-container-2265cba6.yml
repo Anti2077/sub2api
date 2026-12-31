@@ -1,0 +1,59 @@
+name: Verify candidate container 2265cba6
+
+on:
+  push:
+    branches:
+      - mausgod/verify-container-2265cba6
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: candidate-container-2265cba6-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 2265cba61d4ac71ccde453e67254da41e53af7b3
+          persist-credentials: false
+      - name: Verify immutable source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 2265cba61d4ac71ccde453e67254da41e53af7b3
+          test "$(git rev-parse HEAD^{tree})" = 7ef2fbde9b89aebf64dbfe9838fbedbe1c1a608c
+          printf '%s  %s\n' bd674776c8aea17c7292efc6b9967e94e2bd22fba5a8e063efbfc5a506ff56ba deploy/Dockerfile | sha256sum -c -
+          mkdir -p candidate-proof
+          git rev-parse HEAD HEAD^{tree} > candidate-proof/source.txt
+          df -B1 . > candidate-proof/disk-before.txt
+      - uses: docker/setup-buildx-action@v3
+      - name: Build original deployment Dockerfile without publishing
+        shell: bash
+        run: |
+          set -uo pipefail
+          docker buildx build --platform linux/amd64 --progress plain \
+            --build-arg COMMIT=2265cba61d4ac71ccde453e67254da41e53af7b3 \
+            --build-arg VERSION=qa-standard-2265cba6 \
+            --file deploy/Dockerfile --load --tag sub2api-qa:2265cba6 \
+            --metadata-file candidate-proof/metadata.json . \
+            2>&1 | tee candidate-proof/build.log
+          build_exit=${PIPESTATUS[0]}
+          printf '%s\n' "$build_exit" > candidate-proof/build.exit
+          if [ "$build_exit" -eq 0 ]; then
+            docker image inspect sub2api-qa:2265cba6 > candidate-proof/image-inspect.json
+          fi
+          df -B1 . > candidate-proof/disk-after.txt
+          exit "$build_exit"
+      - name: Save build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-2265cba6-standard-build-proof
+          path: candidate-proof/
+          retention-days: 7
