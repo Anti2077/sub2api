@@ -1869,10 +1869,10 @@ func TestContentModerationUpdateConfig_CyberPolicyExcludeFromBanCount(t *testing
 	settingRepo := &contentModerationTestSettingRepo{values: map[string]string{}}
 	svc := NewContentModerationService(settingRepo, nil, nil, nil, nil, nil, nil, nil)
 
-	// 默认值必须是 false（计入，保持现状）
+	// 本站策略：默认排除安全拒答，不参与封号。
 	view, err := svc.GetConfig(context.Background())
 	require.NoError(t, err)
-	require.False(t, view.CyberPolicyExcludeFromBanCount, "默认必须计入封号计数")
+	require.True(t, view.CyberPolicyExcludeFromBanCount, "默认必须排除安全拒答")
 
 	// 指针式部分更新为 true
 	exclude := true
@@ -1897,11 +1897,13 @@ func TestContentModerationUpdateConfig_CyberPolicyExcludeFromBanCount(t *testing
 	require.NoError(t, err)
 	require.True(t, view.CyberPolicyExcludeFromBanCount)
 
-	// 主动回拨 false 必须生效（防止未来误加 if val 保护逻辑）
+	// 兼容旧客户端显式提交 false，但本站策略仍排除安全拒答。
 	revert := false
 	view, err = svc.UpdateConfig(context.Background(), UpdateContentModerationConfigInput{
 		CyberPolicyExcludeFromBanCount: &revert,
 	})
 	require.NoError(t, err)
-	require.False(t, view.CyberPolicyExcludeFromBanCount)
+	require.True(t, view.CyberPolicyExcludeFromBanCount)
+	require.NoError(t, json.Unmarshal([]byte(settingRepo.values[SettingKeyContentModerationConfig]), &saved))
+	require.True(t, saved.CyberPolicyExcludeFromBanCount)
 }

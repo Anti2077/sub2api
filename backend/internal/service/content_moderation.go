@@ -177,7 +177,7 @@ type ContentModerationConfig struct {
 	// CyberPolicyExcludeFromBanCount 为 true 时，上游安全/护栏拒绝（cyber_policy、claude_safeguard、
 	// openai_safety）不参与自动封号计数：当次不判定封号，且历史上游拒绝行在
 	// CountFlaggedByUserSince 中被排除（生图 image_safety 与 openai_safety:invalid_prompt 始终仅留证不计入封号）。
-	// 默认 false（计入，与默认封号策略一致；旧配置 JSON 无此字段时反序列化为 false）。
+	// 本站固定排除上游安全拒答；保留字段兼容旧客户端，缺字段或显式 false 均在 normalize 中归一为 true。
 	CyberPolicyExcludeFromBanCount bool `json:"cyber_policy_exclude_from_ban_count"`
 }
 
@@ -2469,7 +2469,7 @@ func defaultContentModerationConfig() *ContentModerationConfig {
 			Type:   ContentModerationModelFilterAll,
 			Models: []string{},
 		},
-		CyberPolicyExcludeFromBanCount: false,
+		CyberPolicyExcludeFromBanCount: true,
 	}
 }
 
@@ -2495,6 +2495,8 @@ func cloneContentModerationConfig(cfg *ContentModerationConfig) *ContentModerati
 }
 
 func (cfg *ContentModerationConfig) normalize() {
+	// 上游安全拒答不作为本站封号依据；兼容已有配置和旧客户端提交的 false。
+	cfg.CyberPolicyExcludeFromBanCount = true
 	cfg.Engine = moderationEngine(cfg.Engine)
 	if cfg.APIKey != "" {
 		cfg.APIKeys = normalizeModerationAPIKeys(append(cfg.APIKeys, cfg.APIKey))

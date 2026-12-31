@@ -385,7 +385,7 @@ export default {
       autoBan: '自动封禁用户',
       autoBanHint: '命中次数达到阈值后将禁用用户账号、刷新认证缓存并发送封禁通知邮件。',
       cyberPolicyExcludeBan: '上游安全拒绝 / 护栏策略不计入封号次数',
-      cyberPolicyExcludeBanHint: '开启后，上游网络安全策略（cyber_policy）、安全护栏（Claude Safeguard）与上游安全拒绝不再计入自动封号的违规次数：当次不判定封号，历史累计亦排除（生图安全拒绝始终仅留证不计入）。风控日志与通知邮件照常。',
+      cyberPolicyExcludeBanHint: '本站安全拒答不计入自动封号：OpenAI、Claude 等上游安全拒绝当次不判定封号，历史累计亦排除；生图安全拒绝仍仅留证。风控日志与通知邮件照常，其他审计命中仍按既定规则处理。',
       violationNotCounted: '未计入封号',
       banThreshold: '封禁触发次数',
       violationWindowHours: '累计窗口（小时）',

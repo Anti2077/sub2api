@@ -943,7 +943,7 @@ func TestUpstreamRefusals_UnifiedAutoBanPolicyAcrossOpenAIAndClaude(t *testing.T
 	svc := NewContentModerationService(
 		&contentModerationTestSettingRepo{values: map[string]string{
 			SettingKeyRiskControlEnabled:      "true",
-			SettingKeyContentModerationConfig: `{"enabled":false,"mode":"off","all_groups":true,"auto_ban_enabled":true,"ban_threshold":3,"violation_window_hours":24}`,
+			SettingKeyContentModerationConfig: `{"enabled":false,"mode":"off","all_groups":true,"auto_ban_enabled":true,"ban_threshold":1,"violation_window_hours":24,"cyber_policy_exclude_from_ban_count":false}`,
 		}},
 		repo, nil, nil, userRepo, nil, nil, nil,
 	)
@@ -966,7 +966,7 @@ func TestUpstreamRefusals_UnifiedAutoBanPolicyAcrossOpenAIAndClaude(t *testing.T
 	})
 	require.Equal(t, StatusActive, userRepo.user.Status)
 
-	// Hit 1: OpenAI explicit content_policy_violation rejection
+	// Refusal 1: OpenAI explicit content_policy_violation rejection
 	svc.RecordOpenAISafetyEvent(context.Background(), OpenAISafetyRecordInput{
 		RequestID:       "req-hit-1",
 		UserID:          501,
@@ -982,7 +982,7 @@ func TestUpstreamRefusals_UnifiedAutoBanPolicyAcrossOpenAIAndClaude(t *testing.T
 	})
 	require.Equal(t, StatusActive, userRepo.user.Status)
 
-	// Hit 2: Claude frontier_llm refusal
+	// Refusal 2: Claude frontier_llm refusal
 	svc.RecordCyberPolicyEvent(context.Background(), CyberPolicyRecordInput{
 		RequestID:       "req-hit-2",
 		UserID:          501,
@@ -1045,7 +1045,7 @@ func TestUpstreamRefusals_UnifiedAutoBanPolicyAcrossOpenAIAndClaude(t *testing.T
 	})
 	require.Equal(t, StatusActive, userRepo.user.Status)
 
-	// Hit 3: OpenAI model-level refusal -> reaches threshold=3 and auto-bans user
+	// Refusal 3: even a threshold of one and legacy false must not ban the user
 	svc.RecordOpenAISafetyEvent(context.Background(), OpenAISafetyRecordInput{
 		RequestID:       "req-hit-3",
 		UserID:          501,
@@ -1067,9 +1067,9 @@ func TestUpstreamRefusals_UnifiedAutoBanPolicyAcrossOpenAIAndClaude(t *testing.T
 	require.Equal(t, ContentModerationModeRiskControlLogOnly, logs[0].Mode)
 	require.Zero(t, logs[0].ViolationCount)
 	require.False(t, logs[0].AutoBanned)
-	require.Equal(t, 1, logs[1].ViolationCount)
+	require.Zero(t, logs[1].ViolationCount)
 	require.False(t, logs[1].AutoBanned)
-	require.Equal(t, 2, logs[2].ViolationCount)
+	require.Zero(t, logs[2].ViolationCount)
 	require.False(t, logs[2].AutoBanned)
 	for _, idx := range []int{3, 4, 5} {
 		require.Equal(t, ContentModerationActionImageSafety, logs[idx].Action)
@@ -1077,9 +1077,10 @@ func TestUpstreamRefusals_UnifiedAutoBanPolicyAcrossOpenAIAndClaude(t *testing.T
 		require.Zero(t, logs[idx].ViolationCount)
 		require.False(t, logs[idx].AutoBanned)
 	}
-	require.Equal(t, 3, logs[6].ViolationCount)
-	require.True(t, logs[6].AutoBanned)
-	require.Equal(t, StatusDisabled, userRepo.user.Status)
+	require.Zero(t, logs[6].ViolationCount)
+	require.False(t, logs[6].AutoBanned)
+	require.Equal(t, StatusActive, userRepo.user.Status)
+	require.Empty(t, userRepo.updated)
 }
 
 func TestRecordOpenAISafetyEvent_InvalidPromptNeverBansAtThresholdOneAndExcludesHistoricalRows(t *testing.T) {
@@ -1159,7 +1160,7 @@ func TestRecordOpenAISafetyEvent_InvalidPromptNeverBansAtThresholdOneAndExcludes
 	require.Equal(t, StatusActive, userRepo2.user.Status, "historical post_upstream invalid_prompt row must not count toward ban_threshold=2")
 	logs2 := repo2.snapshotLogs()
 	require.Len(t, logs2, 2)
-	require.Equal(t, 1, logs2[1].ViolationCount)
+	require.Zero(t, logs2[1].ViolationCount)
 	require.False(t, logs2[1].AutoBanned)
 }
 

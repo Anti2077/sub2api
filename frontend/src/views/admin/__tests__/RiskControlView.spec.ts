@@ -226,6 +226,25 @@ describe('admin RiskControlView', () => {
     }))
   })
 
+  it('keeps upstream refusal counting excluded when loading legacy false and saving settings', async () => {
+    getConfig.mockResolvedValue({ ...baseConfig(), cyber_policy_exclude_from_ban_count: false })
+    const wrapper = mount(RiskControlView, { global: { stubs: { AppLayout: AppLayoutStub, BaseDialog: BaseDialogStub, Icon: true, Select: true, Toggle: true, Pagination: true, ModelWhitelistSelector: ModelWhitelistSelectorStub, ProxySelector: true } } })
+    await flushPromises()
+    await findButtonByText(wrapper, 'admin.riskControl.openSettings').trigger('click')
+    await findButtonByText(wrapper, 'admin.riskControl.tabs.response').trigger('click')
+    const policy = wrapper.get('[data-test="upstream-refusal-ban-policy"]')
+    expect(policy.text()).toBe('admin.riskControl.violationNotCounted')
+    expect(policy.element.tagName).toBe('SPAN')
+    await findButtonByText(wrapper, 'admin.riskControl.saveConfig').trigger('click')
+    await flushPromises()
+    expect(updateConfig).toHaveBeenCalledWith(expect.objectContaining({
+      cyber_policy_exclude_from_ban_count: true,
+      auto_ban_enabled: true,
+      ban_threshold: 10,
+    }))
+    wrapper.unmount()
+  })
+
   it('recovers from a failed configuration read and differentiates stale status and failed logs', async () => {
     getConfig.mockRejectedValueOnce(new Error('offline'))
     listLogs.mockRejectedValueOnce(new Error('offline'))
