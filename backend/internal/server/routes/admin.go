@@ -64,6 +64,9 @@ func RegisterAdminRoutes(
 
 		// 账号管理
 		registerAccountRoutes(admin, h, stepUpAuth)
+		if h.OpenAIGateway != nil {
+			admin.GET("/video-orders", h.OpenAIGateway.AdminVideoOrders)
+		}
 
 		// 公告管理
 		registerAnnouncementRoutes(admin, h)

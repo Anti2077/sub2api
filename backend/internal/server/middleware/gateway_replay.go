@@ -60,6 +60,12 @@ func GatewayReplay(store gatewayReplayStore) gin.HandlerFunc {
 			return
 		}
 		key, ok := GetAPIKeyFromContext(c)
+		// The durable video job owns its reservation and idempotency token.
+		// Never replay an expiring, signed result through the text receipt store.
+		if ok && key.AsyncVideoGroup() && c.Request.Method == http.MethodPost && c.FullPath() == "/v1/videos" {
+			c.Next()
+			return
+		}
 		if !ok || store == nil {
 			fail(503, "Idempotency unavailable")
 			return

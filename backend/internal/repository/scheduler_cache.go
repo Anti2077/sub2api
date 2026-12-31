@@ -1773,6 +1773,9 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		"grok_usage_snapshot",
 	}
 	filtered := make(map[string]any)
+	if (&service.Account{Extra: extra}).IsVideoOnly() {
+		filtered[service.VideoAdapterExtraKey] = map[string]any{"enabled": true}
+	}
 	for _, key := range keys {
 		if value, ok := extra[key]; ok && value != nil {
 			if key == service.UpstreamBillingProbeExtraKey {

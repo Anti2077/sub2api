@@ -278,9 +278,18 @@
           <p class="input-hint">{{ t('admin.accounts.leaveEmptyToKeep') }}</p>
         </div>
 
+        <VideoAdapterEditor
+          v-if="account.platform === 'openai' && account.type === 'apikey'"
+          ref="videoEditor"
+          v-model="videoDraft"
+          :base="editBaseUrl"
+          :ids="form.group_ids"
+          :groups="groups"
+        />
+
         <!-- Model Restriction Section (不适用于 Antigravity) -->
         <div
-          v-if="account.platform !== 'antigravity'"
+          v-if="account.platform !== 'antigravity' && !(account.platform === 'openai' && videoDraft.enabled)"
           class="border-t border-gray-200 pt-4 dark:border-dark-600"
           :data-testid="account.platform === 'grok' ? 'grok-model-settings' : undefined"
         >
@@ -3609,6 +3618,8 @@
 </template>
 
 <script setup lang="ts">
+import VideoAdapterEditor from '@/features/video/VideoAdapterEditor.vue'
+import { applyAdapter, buildAdapter, readAdapter } from '@/features/video/adapter'
 import AccountTagsInput from '@/components/account/AccountTagsInput.vue'
 import { accountTags, withAccountTags } from '@/utils/accountTags'
 import { ref, reactive, computed, watch, nextTick, onBeforeUnmount, onMounted } from 'vue'
@@ -3898,6 +3909,8 @@ interface TempUnschedRuleForm {
 
 // State
 const submitting = ref(false)
+const videoDraft = ref(readAdapter())
+const videoEditor = ref<InstanceType<typeof VideoAdapterEditor>>()
 const editBaseUrl = ref('https://api.anthropic.com')
 const editApiKey = ref('')
 
@@ -4974,6 +4987,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   mixedChannelWarningDetails.value = null
   mixedChannelWarningRawMessage.value = ''
   mixedChannelWarningAction.value = null
+  videoDraft.value = readAdapter(newAccount.extra?.video_adapter)
   selectedTags.value = accountTags(newAccount.extra)
   form.name = newAccount.name
   form.notes = newAccount.notes || ''
@@ -6078,6 +6092,15 @@ const submitUpdateAccount = async (accountID: number, updatePayload: Record<stri
 
 const handleSubmit = async () => {
   if (!props.account) return
+  const video = props.account.platform === 'openai' && props.account.type === 'apikey'
+    ? buildAdapter(videoDraft.value, editBaseUrl.value, form.group_ids, props.groups)
+    : { adapter: undefined }
+  if ('error' in video) {
+    videoEditor.value?.focusError()
+    appStore.showError(t('video.' + video.error, { n: (video.index ?? 0) + 1 }))
+    return
+  }
+
   const accountID = props.account.id
 
   if (form.status !== 'active' && form.status !== 'inactive' && form.status !== 'error') {
@@ -6963,6 +6986,13 @@ const handleSubmit = async () => {
       delete sanitizedExtra.codex_auto_reset_credit_state
     }
 
+    if (video.adapter && updatePayload.credentials) {
+      updatePayload.extra = applyAdapter(
+        video.adapter,
+        updatePayload.credentials as Record<string, unknown>,
+        updatePayload.extra as Record<string, unknown> | undefined
+      )
+    }
     updatePayload.extra = withAccountTags((updatePayload.extra as Record<string, unknown> | undefined) || props.account.extra, selectedTags.value)
 
     const canContinue = await ensureAntigravityMixedChannelConfirmed(async () => {

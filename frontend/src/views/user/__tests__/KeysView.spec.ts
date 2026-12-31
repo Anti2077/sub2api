@@ -344,6 +344,26 @@ describe('user KeysView column settings', () => {
     wrapper.unmount()
   })
 
+  it('offers video only for the eligible row, fetching nothing until opened', async () => {
+    const key = { ...createApiKey(), group_id: 1, group: { id: 1, platform: 'openai', subscription_type: 'standard' } }
+    listKeys.mockResolvedValue({ items: [key, { ...key, id: 2, group_ids: [1, 2] }], total: 2, page: 1, pages: 1, page_size: 20 })
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data: [] }) })
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = await mountView()
+    try {
+      const buttons = wrapper.findAll('button').filter(b => b.text().includes('video.action'))
+      expect(buttons).toHaveLength(1)
+      expect(fetchMock).not.toHaveBeenCalled()
+      await buttons[0].trigger('click')
+      await flushPromises()
+      expect(fetchMock).toHaveBeenCalledWith('/v1/videos/models', expect.objectContaining({ method: 'GET' }))
+      expect(wrapper.text()).toContain('video.empty')
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
   describe('CC Switch default model selection', () => {
     const setGroup = (platform: string, models: string[], enabled = true) => {
       const key = { ...createApiKey(), group_id: 1, group: { id: 1, name: 'Test', platform, model_allowlist: { enabled, models } } }

@@ -466,3 +466,12 @@ func TestGatewayRoutesOpenAICountTokensPathIsRegistered(t *testing.T) {
 	router.ServeHTTP(w, req)
 	require.NotEqual(t, http.StatusNotFound, w.Code)
 }
+
+func TestVideoCatalogHasDedicatedRoute(t *testing.T) {
+	for _, route := range newGatewayRoutesTestRouter().Routes() {
+		if route.Method == "GET" && route.Path == "/v1/videos/models" {
+			return
+		}
+	}
+	t.Fatal("missing GET /v1/videos/models: catalog falls into :request_id")
+}

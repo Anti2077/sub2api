@@ -341,6 +341,28 @@ describe('EditAccountModal', () => {
 
   afterEach(() => vi.useRealTimers())
 
+  it.each([true, false])('round-trips the video configuration with enabled=%s and a masked key', async enabled => {
+    const account = buildAccount()
+    delete account.credentials.api_key
+    account.credentials_status = { has_api_key: true }
+    account.group_ids = [1]
+    const models = [{ model: 'clip', unit: 'second', format: 'content', prices: { '480p': 0.03 }, costs: { '480p': 0.01 } }]
+    account.extra = { keep: true, video_adapter: { enabled: true, models } }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account)
+    await wrapper.setProps({ groups: [{ id: 1, platform: 'openai', subscription_type: 'standard' } as any] })
+    expect(wrapper.get<HTMLInputElement>('[data-testid="video-model"]').element.value).toBe('clip')
+    await wrapper.get('[data-testid="video-enable"]').setValue(enabled)
+    await wrapper.get('#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    const sent = updateAccountMock.mock.calls[0]?.[1]
+    expect(sent.extra).toMatchObject({ keep: true, video_adapter: { enabled, models } })
+    expect(sent.credentials).not.toHaveProperty('api_key')
+    if (enabled) expect(sent.credentials.model_mapping).toEqual({ clip: 'clip' })
+    wrapper.unmount()
+  })
+
   it('loads account tags and can clear them without dropping unrelated extra settings', async () => {
     const account = buildAccount()
     account.extra = { account_tags: ['batch A', '生产'], keep: true }

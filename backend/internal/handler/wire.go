@@ -144,7 +144,9 @@ func ProvideOpenAIGatewayHandler(
 	cfg *config.Config,
 	coordinator *securityaudit.Coordinator,
 	compositeResolver *service.CompositeRouteResolver,
+	videoJobs service.VideoJobs, videoCipher service.SecretEncryptor,
 ) *OpenAIGatewayHandler {
+	gatewayService.ConfigureVideoJobs(videoJobs, videoCipher, apiKeyService).Start()
 	gatewayService.SetPluginManager(pluginManager)
 	h := NewOpenAIGatewayHandler(gatewayService, concurrencyService, billingCacheService, apiKeyService,
 		usageRecordWorkerPool, errorPassthroughService, contentModerationService, opsService, cfg)

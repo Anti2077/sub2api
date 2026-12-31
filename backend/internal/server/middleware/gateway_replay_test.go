@@ -78,3 +78,27 @@ func TestGatewayReplayPreventsSecondProviderCall(t *testing.T) {
 	require.Equal(t, 503, run(`{"input":"same"}`).Code)
 	require.Equal(t, 1, calls)
 }
+
+func TestVideoReplayDelegatesOnlyCanonicalOpenAI(t *testing.T) {
+	for _, tt := range []struct {
+		platform, path string
+		want           int
+	}{
+		{service.PlatformOpenAI, "/v1/videos", 202},
+		{service.PlatformGrok, "/v1/videos", 400},
+		{service.PlatformOpenAI, "/v1/videos/generations", 400},
+	} {
+		s := &replayStub{}
+		r := gin.New()
+		r.POST(tt.path, func(c *gin.Context) {
+			g := int64(1)
+			c.Set(string(ContextKeyAPIKey), &service.APIKey{ID: 7, GroupID: &g, Group: &service.Group{ID: g, Platform: tt.platform, SubscriptionType: service.SubscriptionTypeStandard}})
+		}, GatewayReplay(s), func(c *gin.Context) { c.Status(202) })
+		req := httptest.NewRequest("POST", tt.path, strings.NewReader(`{"model":"test"}`))
+		req.Header.Set("Idempotency-Key", "1f0a4edf-8f74-42f8-960d-4374fde67888")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		require.Equal(t, tt.want, w.Code, w.Body.String())
+		require.Zero(t, s.calls)
+	}
+}

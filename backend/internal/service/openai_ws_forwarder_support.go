@@ -691,7 +691,7 @@ func (s *OpenAIGatewayService) resolveAccountByPreviousResponseIDForCapability(
 // previousResponseOwnerPermanentlyUnusable 报告续链归属账号是否已永久不能继续该响应链
 // （停用、关闭调度、已过期、平台不符），此时删除绑定；其余不可用状态均为瞬态。
 func previousResponseOwnerPermanentlyUnusable(ctx context.Context, account *Account) bool {
-	if account == nil || !account.IsActive() || !account.Schedulable {
+	if account == nil || account.IsVideoOnly() || !account.IsActive() || !account.Schedulable {
 		return true
 	}
 	if account.AutoPauseOnExpired && account.ExpiresAt != nil && !time.Now().Before(*account.ExpiresAt) {
