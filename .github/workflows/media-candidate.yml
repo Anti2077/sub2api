@@ -35,6 +35,10 @@ jobs:
           # Always apply available OS security updates in the runtime stage.
           no-cache-filters: runtime
           cache-from: type=gha,scope=identity-smoke
+      - name: Verify media executables as runtime user
+        run: |
+          docker run --rm --network none --user 1000:1000 --entrypoint /usr/bin/ffprobe sub2api-identity-smoke:local -version
+          docker run --rm --network none --user 1000:1000 --entrypoint /usr/bin/ffmpeg sub2api-identity-smoke:local -version
       - name: Verify worker, backend and database startup together
         run: /bin/sh deploy/tests/single-image-smoke-test.sh sub2api-identity-smoke:local
       - name: Scan candidate runtime image

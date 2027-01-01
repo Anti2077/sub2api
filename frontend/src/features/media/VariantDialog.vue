@@ -8,7 +8,7 @@
         <code class="block select-all">{{ posted }}</code>
         <template v-if="picture">
           <img :src="picture" :alt="model" class="max-h-[50vh] w-full rounded-xl object-contain" />
-          <a :href="picture" :download="picture.startsWith('data:image/jpeg') ? 'image.jpg' : 'image.png'" class="btn btn-primary">{{ t('video.saveImage') }}</a>
+          <a :href="picture" :download="fileName" class="btn btn-primary">{{ t('video.saveImage') }}</a>
         </template>
         <template v-else-if="job">
           <p role="status">{{ t('video.' + job.status) }}</p>
@@ -90,6 +90,37 @@ const review = ref('')
 let reviewedOffer: Product | undefined
 let reviewedSale: typeof sale.value
 const picture = ref('')
+const fileName = ref('')
+
+// Image.decode also succeeds for animations. Check the container before displaying a still.
+function stillType(encoded: string) {
+  if (encoded.startsWith('/9j/')) return 'jpeg'
+  const png = encoded.startsWith('iVBORw0KGgo')
+  if (!png && !encoded.startsWith('UklGR')) return
+  const bytes = atob(encoded)
+  const word = (i: number) => bytes.charCodeAt(i)
+  if (!png && (bytes.slice(0, 4) !== 'RIFF' || bytes.slice(8, 12) !== 'WEBP')) return
+  const le = (i: number) => word(i) + 256 * word(i + 1) + 65536 * word(i + 2) + 16777216 * word(i + 3)
+  if (!png && le(4) !== bytes.length - 8) return
+  let i = png ? 8 : 12
+  let frames = 0
+  while (i + (png ? 12 : 8) <= bytes.length) {
+    if (png) {
+      const tag = bytes.slice(i + 4, i + 8)
+      if (['acTL', 'fcTL', 'fdAT'].includes(tag)) return
+      const n = word(i) * 16777216 + word(i + 1) * 65536 + word(i + 2) * 256 + word(i + 3)
+      if (tag === 'IEND') return n === 0 && i + 12 === bytes.length ? 'png' : undefined
+      i += n + 12
+    } else {
+      const tag = bytes.slice(i, i + 4)
+      const n = le(i + 4)
+      if (tag === 'ANIM' || tag === 'ANMF' || (tag === 'VP8X' && (n !== 10 || (word(i + 8) & 2)))) return
+      if (tag === 'VP8 ' || tag === 'VP8L') frames++
+      i += 8 + n + n % 2
+    }
+  }
+  if (!png && i === bytes.length && frames === 1) return 'webp'
+}
 const job = ref<Job>()
 const heading = ref<HTMLElement>()
 const links = computed(() => sale.value && material(sale.value, lines.value, key.key))
@@ -176,12 +207,13 @@ async function submit() {
       const { data } = await response.json()
       const encoded = data?.[0]?.b64_json
       if (!Array.isArray(data) || data.length !== 1 || typeof encoded !== 'string') throw new Error()
-      const type = encoded.startsWith('iVBORw0KGgo') ? 'png' : encoded.startsWith('/9j/') ? 'jpeg' : ''
+      const type = stillType(encoded)
       if (!type) throw new Error()
       const img = new Image()
       img.src = 'data:image/' + type + ';base64,' + encoded
       await img.decode()
       if (!img.naturalWidth || !img.naturalHeight || (/^\d+x\d+$/.test(v.size!) && v.size !== img.naturalWidth + 'x' + img.naturalHeight)) throw new Error()
+      fileName.value = type === 'jpeg' ? 'image.jpg' : 'image.' + type
       picture.value = img.src
       history.save('')
     } else {

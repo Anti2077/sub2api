@@ -126,24 +126,35 @@ describe('bound media combinations', () => {
     expect(w.text()).toContain('排队中')
     expect(w.html()).not.toContain(key.key)
   })
-  it.each(['png', 'jpeg', 'bad-size', 'invalid'])('accepts only a decoded, correctly sized image (%s)', async kind => {
+  it.each(['png', 'jpeg', 'webp', 'bad-size', 'invalid', 'animated', 'wrong-riff', 'truncated', 'decode-error', 'apng', 'multiple'])('accepts only a decoded, correctly sized image (%s)', async kind => {
     vi.stubGlobal('Image', class {
       naturalWidth = kind === 'bad-size' ? 1024 : 1536
       naturalHeight = 1024
-      decode = async () => undefined
+      decode = async () => { if (kind === 'decode-error') throw new Error() }
     })
     open(img)
     reply({ data: [img] })
-    reply({ data: [{ b64_json: kind === 'jpeg' ? '/9j/' : kind === 'invalid' ? 'not-image' : 'iVBORw0KGgo' }] })
+    const webp = 'UklGRjgAAABXRUJQVlA4ICwAAACQAQCdASoQABAAAgA0JaACdLoAA5gA/u8pR8TxdvIb/6MP/xpH/GkfDmAAAA=='
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAACXBIWXMAAAABAAAAAQBPJcTWAAAAFUlEQVR4nGNgqKsnDY1qGNUwfDUAAAK9/QGeD6RhAAAAAElFTkSuQmCC'
+    const samples: Record<string, string> = {
+      png, jpeg: '/9j/', invalid: 'not-image', animated: btoa(atob(webp).replace('VP8 ', 'ANMF')),
+      'wrong-riff': btoa(atob(webp).replace('WEBP', 'WAVE')), truncated: webp.slice(0, -4),
+      apng: btoa(atob(png).replace('IDAT', 'acTL'))
+    }
+    const item = { b64_json: samples[kind] ?? webp }
+    reply({ data: kind === 'multiple' ? [item, item] : [item] })
     await review()
     await w.get('[data-testid=confirm]').trigger('click')
     await flushPromises()
-    if (kind === 'bad-size' || kind === 'invalid') {
+    expect(send).toHaveBeenCalledTimes(2)
+    if (!['png', 'jpeg', 'webp'].includes(kind)) {
+      expect(w.find('a[download], [data-testid=confirm]').exists()).toBe(false)
+      expect(w.text()).toContain(send.mock.calls[1][1].headers['X-Image-Request-Id'])
       expect(w.find('img').exists()).toBe(false)
       expect(w.text()).toContain('核对账单')
     } else {
       expect(w.get('img').attributes('src')).toContain('data:image/' + kind)
-      expect(w.get('a').attributes('download')).toBe(kind === 'png' ? 'image.png' : 'image.jpg')
+      expect(w.get('a').attributes('download')).toBe(kind === 'jpeg' ? 'image.jpg' : 'image.' + kind)
     }
   })
   it.each([409, 412, 500])('image response %s does not retry', async status => {
