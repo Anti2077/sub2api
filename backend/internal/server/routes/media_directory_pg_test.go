@@ -95,6 +95,9 @@ func checkDirectory(t *testing.T, db *sql.DB, v *variantVendor, deny bool) {
 		require.NotContains(t, scoped, v.Spec.ID)
 		return
 	}
+	if v.Spec.Unit == "image" {
+		require.Empty(t, gjson.Get(scoped, "data.0.media_type").String(), scoped)
+	}
 	variant := gjson.Get(public, "data.groups.0.models.0.variants.0")
 	require.Equal(t, v.Spec.ID, variant.Get("id").String(), public)
 	require.JSONEq(t, variant.Raw, gjson.Get(scoped, "data.0.media_models.0.variants.0").Raw)

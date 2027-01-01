@@ -78,6 +78,7 @@ func (v *variantVendor) configure(g *service.Group, a *service.Account) {
 			kind = "image"
 			price := float64(s.RetailFen) / 100
 			g.ImagePrice1K = &price
+			g.ModelAllowlist.Models = append(g.ModelAllowlist.Models, "plain-text")
 		}
 		a.Credentials["base_url"] = "https://edge.example.org/v1"
 		a.Extra = map[string]any{service.MediaCatalogExtraKey: map[string]any{"enabled": v.mode != "off", "protocol": v.protocol, "media_type": kind, "variants": []monomedia.SKU{s}}}

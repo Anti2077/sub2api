@@ -137,7 +137,7 @@ func (s *OpenAIGatewayService) imageOffers(ctx context.Context, groups []Group, 
 	out := make([]UserImageModel, 0)
 	for i := range groups {
 		g := &groups[i]
-		if !g.ModelAllowlistEnabled() || len(g.ModelAllowlist.Models) != 1 || !g.ImageCountBilling || !g.ImageRateIndependent {
+		if !g.ModelAllowlistEnabled() || !g.ImageCountBilling || !g.ImageRateIndependent {
 			continue
 		}
 		mult, err := s.mediaBalanceMultiplier(ctx)
@@ -151,13 +151,25 @@ func (s *OpenAIGatewayService) imageOffers(ctx context.Context, groups []Group, 
 		if e != nil {
 			return nil, e
 		}
+		// Keep an account's variants together. Never join two suppliers'
+		// different delivery constraints into a single apparent offer.
+		seen := make(map[string]bool)
 		for j := range accounts {
-			specs := monoImageSKUs(ctx, &accounts[j], g)
-			if len(specs) == 0 {
-				continue
+			byModel := make(map[string][]monomedia.SKU)
+			var names []string
+			for _, spec := range monoImageSKUs(ctx, &accounts[j], g) {
+				if seen[spec.Model] {
+					continue
+				}
+				if len(byModel[spec.Model]) == 0 {
+					names = append(names, spec.Model)
+				}
+				byModel[spec.Model] = append(byModel[spec.Model], spec)
 			}
-			out = append(out, imageRow(g, lang, specs))
-			break
+			for _, name := range names {
+				out = append(out, imageRow(g, lang, byModel[name]))
+				seen[name] = true
+			}
 		}
 	}
 	return out, nil

@@ -83,3 +83,32 @@ func TestMonoMixedPlazaPreservesUnrelatedOffers(t *testing.T) {
 	require.Equal(t, &m.Products[0], rows[0].Media)
 	require.Equal(t, old[1], rows[1])
 }
+
+func TestMonoConfiguredImageCatalogGroupsByExactModel(t *testing.T) {
+	g := monoTestImageGroup()
+	g.ModelAllowlist.Models = []string{"alpha", "beta", "plain-text", "*"}
+	a := monoTestImageAccount()
+	a.Credentials["base_url"] = "https://edge.example.org/v1"
+	a.Credentials["model_mapping"] = map[string]any{"alpha": "alpha", "beta": "beta", "gamma": "gamma"}
+	spec := func(model, id string) map[string]any {
+		return map[string]any{"model": model, "id": id, "group": "fixture", "quality": "fine", "width": 640, "height": 512, "ratio": "5:4", "formats": []string{"png"}, "unit": "image", "purchase_fen": 13, "retail_fen": 20}
+	}
+	a.Extra = map[string]any{MediaCatalogExtraKey: map[string]any{"enabled": true, "protocol": "mono_v1", "media_type": "image", "variants": []any{spec("alpha", "a1"), spec("beta", "b"), spec("alpha", "a2"), spec("gamma", "g"), spec("plain-text", "t")}}}
+	repo := &museCatalogAccounts{account: *a}
+	s := &OpenAIGatewayService{accountRepo: repo, settingService: NewSettingService(&museTestSettings{values: map[string]string{}}, nil)}
+	u := &User{ID: 4, Status: StatusActive}
+	k := &APIKey{ID: 32, UserID: u.ID, User: u, Group: g, GroupID: &g.ID}
+	rows, e := s.KeyImageModels(t.Context(), k, "")
+	require.NoError(t, e)
+	require.Len(t, rows, 2)
+	require.Equal(t, "alpha", rows[0].Model)
+	require.Len(t, rows[0].Variants, 2)
+	require.Equal(t, "a2", rows[0].Variants[1].ID)
+	require.Equal(t, "beta", rows[1].Model)
+	require.Len(t, rows[1].Variants, 1)
+	require.Equal(t, "b", rows[1].Variants[0].ID)
+	*g.ImagePrice1K = .21
+	rows, e = s.KeyImageModels(t.Context(), k, "")
+	require.NoError(t, e)
+	require.Empty(t, rows)
+}

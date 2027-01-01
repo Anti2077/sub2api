@@ -63,7 +63,7 @@ func matchesImagePrice(values []string, price float64) bool {
 	return err == nil && n == price
 }
 func imageRetail(g *Group, model, size string) float64 {
-	if g == nil || !g.IsActive() || g.Platform != PlatformOpenAI || g.SubscriptionType != SubscriptionTypeStandard || !GroupAllowsImageGeneration(g) || !g.ModelAllowlistEnabled() || len(g.ModelAllowlist.Models) != 1 || g.ModelAllowlist.Models[0] != model || !g.ImageCountBilling || !g.ImageRateIndependent || g.ImageRateMultiplier != 1 || len(g.ModelPricing) > 0 {
+	if g == nil || !g.IsActive() || g.Platform != PlatformOpenAI || g.SubscriptionType != SubscriptionTypeStandard || !GroupAllowsImageGeneration(g) || !g.ModelAllowlistEnabled() || !slices.Contains(g.ModelAllowlist.Models, model) || !g.ImageCountBilling || !g.ImageRateIndependent || g.ImageRateMultiplier != 1 || len(g.ModelPricing) > 0 {
 		return 0
 	}
 	tier, ok := ClassifyImageBillingTier(size)
@@ -91,13 +91,16 @@ func monoImageSKUs(ctx context.Context, a *Account, g *Group) []monomedia.SKU {
 		tier := normalizeOpenAIImageSizeTier(s.Size())
 		price := imageRetail(g, s.Model, s.Size())
 		retail := s.RetailFen
-		if explicit && monomedia.Kind(s.Model) != "" && retail != legacyImageRetailFen {
+		// Legacy offers retain the dedicated-group and fixed-rate checks.
+		// New catalogs bind every product to its own exact allowlist and mapping.
+		legacy := !explicit || monomedia.Kind(s.Model) != ""
+		if legacy && (len(mapping) != 1 || len(g.ModelAllowlist.Models) != 1 || (explicit && retail != legacyImageRetailFen)) {
 			continue
 		}
 		if !explicit {
 			retail = legacyImageRetailFen
 		}
-		if s.ID == monoImageVariant || s.Kind() != "image" || price != float64(retail)/100 || s.Fen >= retail || len(mapping) != 1 || mapping[s.Model] != s.Model || !a.IsSchedulableForModelWithContext(ctx, s.Model) || !a.SupportsOpenAIImageSizeTier(tier) {
+		if s.ID == monoImageVariant || s.Kind() != "image" || price != float64(retail)/100 || s.Fen >= retail || mapping[s.Model] != s.Model || !a.IsSchedulableForModelWithContext(ctx, s.Model) || !a.SupportsOpenAIImageSizeTier(tier) {
 			continue
 		}
 		out = append(out, s)
