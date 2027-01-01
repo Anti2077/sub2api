@@ -64,12 +64,12 @@ func checkVideoMuse(t *testing.T, db *sql.DB) {
 	for _, path := range []string{"models", "tasks"} {
 		museRead(t, r, "", path, 401)
 	}
-	require.JSONEq(t, `{"data":[{"model":"muse-video-2.0","format":"prompt","unit":"request","prices":{"720p":3}}]}`, videoHTTP(r, museKey, "GET", "/models", "", "").Body.String())
+	require.JSONEq(t, `{"data":[{"model":"muse-video-2.0","format":"prompt","unit":"request","prices":{"720p":3},"media_type":"video","brand":"Muse","icon_key":"muse","available":true,"resolutions":["720p"],"durations":[5],"ratios":["16:9"],"supports_image":false}]}`, videoHTTP(r, museKey, "GET", "/models", "", "").Body.String())
 	var result struct {
 		Data json.RawMessage `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(museRead(t, r, "self", "models", 200)), &result))
-	require.JSONEq(t, `[{"model":"muse-video-2.0","format":"prompt","unit":"request","prices":{"720p":3},"price_cny":3,"durations":[5],"ratios":["16:9"],"supports_image":false,"group_id":701,"group_name":"Studio"}]`, string(result.Data))
+	require.JSONEq(t, `[{"model":"muse-video-2.0","format":"prompt","unit":"request","prices":{"720p":3},"media_type":"video","brand":"Muse","icon_key":"muse","available":true,"resolutions":["720p"],"durations":[5],"ratios":["16:9"],"supports_image":false,"price_cny":3,"group_id":701,"group_name":"Studio"}]`, string(result.Data))
 	require.NoError(t, json.Unmarshal([]byte(museRead(t, r, "other", "models", 200)), &result))
 	require.JSONEq(t, "[]", string(result.Data))
 	for _, q := range []string{"api_key_id=0", "page=-1", "page_size=101", "status=oops", "task_id=oops", "api_key_id=-1"} {

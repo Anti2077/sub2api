@@ -713,7 +713,7 @@ func IsImageGenerationSafetyModel(model string) bool {
 	if m == "" {
 		return false
 	}
-	if isOpenAIImageGenerationModel(m) || isGeminiCompatibleImageModel(m) {
+	if m == monoImageModel || isOpenAIImageGenerationModel(m) || isGeminiCompatibleImageModel(m) {
 		return true
 	}
 	return strings.HasPrefix(m, "dall-e-") ||

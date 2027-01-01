@@ -174,6 +174,12 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 			}
 			for j := range supported {
 				m := supported[j]
+				if m.Name == monoImageModel && monoImagePrice(groupEnt[gid]) == 0 {
+					continue
+				}
+				if ManagedVideo(m.Name) && !groupEnt[gid].ModelAllowlist.Allows(m.Name) {
+					continue
+				}
 				if pg.Platform == PlatformComposite {
 					if !isConcreteRequestPlatform(m.Platform) {
 						continue
@@ -216,6 +222,12 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 		for j := range pg.Models {
 			if rate, ok := g.modelRate(pg.Models[j].Name); ok {
 				pg.Models[j].ModelRateMultiplier = &rate
+			}
+			if pg.Models[j].Name == monoImageModel {
+				// This adapter handles exactly one size. Never synthesize
+				// other tiers from a channel default or the token catalog.
+				pg.Models[j].Pricing = &ChannelModelPricing{BillingMode: BillingModeImage, Intervals: []PricingInterval{{TierLabel: "1K", PerRequestPrice: g.ImagePrice1K}}}
+				continue
 			}
 			s.fillDisplayPricing(ctx, &pg.Models[j], g)
 			pg.Models[j].OfficialPricing = s.lookupOfficialPricing(ctx, pg.Models[j].Name, officialMemo)

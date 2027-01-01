@@ -59,6 +59,8 @@ type mockVideoVendor struct {
 	settings videoFlowSettings
 	service.HTTPUpstream
 	muse          bool
+	mono          bool
+	postBody      string
 	mediaRequests atomic.Int32
 	posts, gets   atomic.Int32
 	poll          string
@@ -68,7 +70,7 @@ type mockVideoVendor struct {
 }
 
 func (v *mockVideoVendor) Do(req *http.Request, proxy string, account int64, n int) (*http.Response, error) {
-	if req.URL.Host == "test.r2.cloudflarestorage.com" {
+	if req.URL.Host == "test.r2.cloudflarestorage.com" || req.URL.Host == testMonoHost {
 		if req.Method != "GET" || req.Header.Get("Authorization") != "" || req.Header.Get("Cookie") != "" || req.Header.Get("X-Forwarded-For") != "" || proxy != "" || !service.HTTPUpstreamRedirectsDisabled(req.Context()) || !service.HTTPUpstreamPublicHostsOnly(req.Context()) {
 			return nil, fmt.Errorf("unsafe media request")
 		}
@@ -76,7 +78,7 @@ func (v *mockVideoVendor) Do(req *http.Request, proxy string, account int64, n i
 		body := string(routeTestMP4Bytes())
 		return &http.Response{StatusCode: 200, ContentLength: int64(len(body)), Header: http.Header{"Content-Type": {"video/mp4"}, "Set-Cookie": {"private"}, "Location": {"private"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
 	}
-	if account != 702 || req.Header.Get("Authorization") != "Bearer mock-upstream" || req.URL.Host != "video.example.org" || req.Header.Get("Idempotency-Key") != "" {
+	if account != 702 || req.Header.Get("Authorization") != "Bearer mock-upstream" || req.URL.Host != "video.example.org" && !(v.mono && req.URL.Host == "ops.monoai.cc") || req.Header.Get("Idempotency-Key") != "" {
 		return nil, fmt.Errorf("unexpected vendor identity")
 	}
 	var reply string
@@ -90,7 +92,7 @@ func (v *mockVideoVendor) Do(req *http.Request, proxy string, account int64, n i
 			return nil, v.postError
 		}
 		if v.postCode != 0 {
-			return &http.Response{StatusCode: v.postCode, Body: http.NoBody}, nil
+			return &http.Response{StatusCode: v.postCode, Body: io.NopCloser(strings.NewReader(v.postBody))}, nil
 		}
 		reply = `{"id":"mock-task","status":"queued"}`
 	case req.Method == "GET" && req.URL.Path == "/v1/videos/mock-task":
@@ -128,6 +130,14 @@ func newVideoFlow(t *testing.T, db *sql.DB, v *mockVideoVendor) (*gin.Engine, *s
 		accounts.account.Extra = map[string]any{service.VideoAdapterExtraKey: map[string]any{"enabled": true, "models": []any{map[string]any{"model": "muse-video-2.0", "unit": "request", "format": "prompt", "prices": map[string]any{"720p": 3, "1080p": 30}, "costs": map[string]any{"720p": 1.60, "1080p": 12}}}}}
 		_, err = db.Exec(`UPDATE accounts SET extra='{"video_adapter":{"enabled":true}}' WHERE id=702`)
 		require.NoError(t, err)
+	}
+	if v.mono {
+		accounts.account.Credentials["base_url"] = "https://ops.monoai.cc/v1"
+		group.ModelAllowlist = service.GroupModelAllowlist{Enabled: true, Models: []string{"magi-2-pack", "muse-video-2.0"}}
+		accounts.account.Extra = map[string]any{service.VideoAdapterExtraKey: map[string]any{"enabled": true, "models": []any{
+			map[string]any{"model": "magi-2-pack", "unit": "request", "format": "prompt", "prices": map[string]any{"1080p": 5.9}, "costs": map[string]any{"1080p": 4.68}},
+			map[string]any{"model": "muse-video-2.0", "unit": "request", "format": "prompt", "prices": map[string]any{"720p": 3}, "costs": map[string]any{"720p": 0.40}},
+		}}}
 	}
 	rates := &videoRouteRateRepo{}
 	auth := service.NewAPIKeyService(keys, &consoleVideoUsers{}, &videoRouteGroupRepo{groups: map[int64]*service.Group{gid: group}}, nil, rates, nil, cfg)

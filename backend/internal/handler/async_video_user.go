@@ -81,6 +81,10 @@ func (h *OpenAIGatewayHandler) writeVideoContent(c *gin.Context, uid int64, key 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 90*time.Second)
 	defer cancel()
 	resp, err := h.gatewayService.VideoContent(ctx, uid, key, c.Param("request_id"))
+	if errors.Is(err, service.ErrVideoExpired) {
+		videoError(c, http.StatusGone, "Video expired")
+		return
+	}
 	if errors.Is(err, service.ErrVideoNotFound) {
 		videoError(c, http.StatusNotFound, "Video unavailable")
 		return
@@ -103,4 +107,17 @@ func (h *OpenAIGatewayHandler) writeVideoContent(c *gin.Context, uid int64, key 
 	if _, err = c.Writer.Write(prefix[:]); err == nil {
 		_, _ = io.CopyN(c.Writer, resp.Body, resp.ContentLength-int64(len(prefix)))
 	}
+}
+
+func (h *OpenAIGatewayHandler) UserImageModels(c *gin.Context) {
+	uid, ok := videoOwner(c)
+	if !ok {
+		return
+	}
+	models, err := h.gatewayService.UserImageModels(c.Request.Context(), h.apiKeyService, uid, c.GetHeader("Accept-Language"))
+	if err != nil {
+		response.InternalError(c, "Image catalog unavailable")
+		return
+	}
+	response.Success(c, models)
 }

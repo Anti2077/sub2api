@@ -17,11 +17,12 @@ import (
 )
 
 type VideoReceipt struct {
-	ID     string           `json:"id"`
-	Model  string           `json:"model"`
-	Status asyncvideo.State `json:"status"`
-	Cost   float64          `json:"cost"`
-	URL    string           `json:"url,omitempty"`
+	ExpiresAt int64            `json:"expires_at,omitempty"`
+	ID        string           `json:"id"`
+	Model     string           `json:"model"`
+	Status    asyncvideo.State `json:"status"`
+	Cost      float64          `json:"cost"`
+	URL       string           `json:"url,omitempty"`
 }
 
 type VideoRuntime struct {
@@ -96,7 +97,10 @@ func (v *VideoRuntime) receipt(j VideoJob) (VideoReceipt, error) {
 		if err != nil || !ok || !asyncvideo.PublicURL(link) {
 			return VideoReceipt{}, asyncvideo.ErrUncertain
 		}
-		r.URL = link
+		r.ExpiresAt = j.ExpiresAt
+		if !videoExpired(j.ExpiresAt) {
+			r.URL = link
+		}
 	}
 	return r, nil
 }
@@ -145,12 +149,12 @@ func (s *OpenAIGatewayService) SubmitVideo(ctx context.Context, k *APIKey, token
 	}
 	o, ok := offers[input.Model]
 	if !ok {
-		if input.Model == museVideoModel && expectedCost != "" {
+		if ManagedVideo(input.Model) && expectedCost != "" {
 			return VideoReceipt{}, ErrVideoPriceChanged
 		}
 		return VideoReceipt{}, ErrVideoNotFound
 	}
-	if input.Model == museVideoModel && !approvedMuseInput(input) {
+	if ManagedVideo(input.Model) && !validManagedInput(input) {
 		return VideoReceipt{}, asyncvideo.ErrRequest
 	}
 	quote, err := o.tariff.Quote(input, o.multiplier)
@@ -171,7 +175,7 @@ func (s *OpenAIGatewayService) SubmitVideo(ctx context.Context, k *APIKey, token
 	if allowAccount == nil || !allowAccount(o.account.ID) {
 		return VideoReceipt{}, ErrVideoUnavailable
 	}
-	j, fresh, err := v.jobs.ReserveVideo(ctx, VideoJob{ID: "vid_" + uuid.NewString(), Token: token, Hash: hash, Fingerprint: videoFingerprint(o.account), Model: input.Model, Resolution: input.Resolution, Ratio: input.Ratio, Unit: o.tariff.Unit, UserID: k.UserID, KeyID: k.ID, GroupID: *k.GroupID, AccountID: o.account.ID, Seconds: input.Length(), Multiplier: o.multiplier, Quote: quote})
+	j, fresh, err := v.jobs.ReserveVideo(ctx, VideoJob{ID: "vid_" + uuid.NewString(), MonoMedia: asyncvideo.IsMono(o.account.GetCredential("base_url")), Token: token, Hash: hash, Fingerprint: videoFingerprint(o.account), Model: input.Model, Resolution: input.Resolution, Ratio: input.Ratio, Unit: o.tariff.Unit, UserID: k.UserID, KeyID: k.ID, GroupID: *k.GroupID, AccountID: o.account.ID, Seconds: input.Length(), Multiplier: o.multiplier, Quote: quote})
 	if err != nil {
 		return VideoReceipt{}, err
 	}
@@ -206,10 +210,16 @@ func (s *OpenAIGatewayService) SubmitVideo(ctx context.Context, k *APIKey, token
 func (v *VideoRuntime) apply(ctx context.Context, j VideoJob, r asyncvideo.Result) (VideoJob, error) {
 	// A completed provider receipt can still point to an unsupported origin.
 	// Keep the hold for reconciliation instead of charging for a blocked URL.
-	if j.Model == museVideoModel && r.Status == asyncvideo.Completed && !v.gateway.allowedMuseMedia(r.URL) {
+	if j.MonoMedia && r.Status == asyncvideo.Failed {
+		j.RefundedCNY = r.RefundedCNY
+	}
+	if ManagedVideo(j.Model) && r.Status == asyncvideo.Completed && (!v.gateway.allowedVideoMedia(r.URL, j.MonoMedia) || videoExpired(r.ExpiresAt) || (j.MonoMedia && r.ExpiresAt == 0)) {
 		r.Status = asyncvideo.Unknown
 	}
 	var ciphertext string
+	if r.Status == asyncvideo.Completed {
+		j.ExpiresAt = r.ExpiresAt
+	}
 	if r.Status == asyncvideo.Completed {
 		if !asyncvideo.PublicURL(r.URL) {
 			return j, asyncvideo.ErrUncertain

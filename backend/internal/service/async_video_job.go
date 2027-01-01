@@ -8,6 +8,7 @@ import (
 )
 
 var (
+	ErrVideoExpired      = errors.New("video expired")
 	ErrVideoPriceChanged = errors.New("video price changed")
 	ErrVideoConflict     = errors.New("video idempotency conflict")
 	ErrVideoUnavailable  = errors.New("video capacity or funds unavailable")
@@ -15,6 +16,9 @@ var (
 )
 
 type VideoJob struct {
+	MonoMedia                                                    bool
+	ExpiresAt                                                    int64
+	RefundedCNY                                                  float64
 	ID, Token, Hash, Fingerprint, Model, Resolution, Unit, Ratio string
 	UserID, KeyID, GroupID, AccountID                            int64
 	Seconds, Attempts                                            int

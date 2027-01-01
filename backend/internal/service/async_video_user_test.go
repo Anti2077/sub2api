@@ -74,8 +74,8 @@ func TestAsyncVideoMusePolicy(t *testing.T) {
 }
 func TestAsyncVideoMuseMedia(t *testing.T) {
 	s := &OpenAIGatewayService{}
-	require.True(t, s.allowedMuseMedia("https://test.r2.cloudflarestorage.com/a.mp4?signature=x"))
+	require.True(t, s.allowedVideoMedia("https://test.r2.cloudflarestorage.com/a.mp4?signature=x", false))
 	for _, raw := range []string{"http://test.r2.cloudflarestorage.com/a.mp4", "https://test.r2.cloudflarestorage.com.bad.example/a.mp4", "https://test.r2.cloudflarestorage.com/a.html", "https://user@test.r2.cloudflarestorage.com/a.mp4", "https://127.0.0.1/a.mp4"} {
-		require.False(t, s.allowedMuseMedia(raw))
+		require.False(t, s.allowedVideoMedia(raw, false))
 	}
 }

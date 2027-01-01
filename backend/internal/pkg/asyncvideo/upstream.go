@@ -24,9 +24,11 @@ const (
 
 // Result contains no raw vendor errors, prompts or credentials.
 type Result struct {
-	ID     string
-	Status State
-	URL    string
+	ID          string
+	Status      State
+	URL         string
+	ExpiresAt   int64
+	RefundedCNY float64
 }
 
 type Transport func(*http.Request) (*http.Response, error)
@@ -82,7 +84,26 @@ func Exchange(ctx context.Context, do Transport, base, key, id string, input *Re
 		return Result{Status: Unknown}, ErrUncertain
 	}
 	defer func() { _ = resp.Body.Close() }()
+	const limit = 1024 * 1024
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || len(data) > limit {
+		return Result{Status: Unknown}, ErrUncertain
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		// A valid handle takes precedence over an HTTP rejection. Only an
+		// explicit, final refund can release this hold without a GET.
+		if input != nil && IsMono(base) {
+			r, e := parseResult(data, "")
+			if e == nil && r.ID != "" {
+				if strings.Contains(r.ID, key) {
+					return Result{Status: Unknown}, ErrUncertain
+				}
+				if r.RefundedCNY > 0 && r.Status == Failed {
+					return r, nil
+				}
+				return Result{ID: r.ID, Status: Running}, nil
+			}
+		}
 		// Only definite validation/auth refusals release a hold. In particular
 		// a 408, 409, 429, gateway error or failed poll is not a failed job.
 		if input != nil {
@@ -93,10 +114,14 @@ func Exchange(ctx context.Context, do Transport, base, key, id string, input *Re
 		}
 		return Result{Status: Unknown}, ErrUncertain
 	}
-	const limit = 1024 * 1024
-	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil || len(data) > limit {
-		return Result{Status: Unknown}, ErrUncertain
+	if id != "" && IsMono(base) {
+		// Never infer a terminal MonoAI task from a response without its own ID.
+		var identity struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(data, &identity) != nil || identity.ID != id {
+			return Result{Status: Unknown}, ErrUncertain
+		}
 	}
 	result, err := parseResult(data, id)
 	if strings.Contains(result.URL, key) || strings.Contains(result.ID, key) {
@@ -105,13 +130,25 @@ func Exchange(ctx context.Context, do Transport, base, key, id string, input *Re
 	return result, err
 }
 
+func IsMono(base string) bool {
+	endpoint, err := Endpoint(base)
+	return err == nil && (endpoint == "https://ops.monoai.cc/v1/videos" || endpoint == "https://monoai.cc/v1/videos")
+}
+
 func parseResult(data []byte, expected string) (Result, error) {
 	var wire struct {
-		ID       string `json:"id"`
-		TaskID   string `json:"task_id"`
-		Status   string `json:"status"`
-		URL      string `json:"url"`
-		VideoURL string `json:"video_url"`
+		ID       string          `json:"id"`
+		TaskID   string          `json:"task_id"`
+		Status   string          `json:"status"`
+		URL      string          `json:"url"`
+		VideoURL string          `json:"video_url"`
+		Expires  json.RawMessage `json:"expires_at"`
+		Billing  struct {
+			Status   string   `json:"status"`
+			Cost     *float64 `json:"cost_rmb"`
+			Refunded float64  `json:"refunded_rmb"`
+		} `json:"billing"`
+		Error json.RawMessage `json:"error"`
 	}
 	if json.Unmarshal(data, &wire) != nil || (wire.ID != "" && wire.TaskID != "" && wire.ID != wire.TaskID) {
 		return Result{Status: Unknown}, ErrUncertain
@@ -126,14 +163,29 @@ func parseResult(data []byte, expected string) (Result, error) {
 		return Result{Status: Unknown}, ErrUncertain
 	}
 	r := Result{ID: wire.ID}
-	switch strings.ToLower(strings.TrimSpace(wire.Status)) {
+	state := strings.ToLower(strings.TrimSpace(wire.Status))
+	var failure struct {
+		Code      string `json:"code"`
+		Retryable *bool  `json:"retryable"`
+	}
+	if (state == "" || state == "failed") && wire.Billing.Status == "refunded" && wire.Billing.Cost != nil && *wire.Billing.Cost == 0 && validRate(wire.Billing.Refunded) && json.Unmarshal(wire.Error, &failure) == nil && failure.Code == "generation_failed" && failure.Retryable != nil && !*failure.Retryable {
+		r.RefundedCNY = wire.Billing.Refunded
+		state = "failed"
+	}
+	switch state {
 	case "queued", "pending", "submitted":
 		r.Status = Queued
 	case "processing", "running", "in_progress":
 		r.Status = Running
 	case "failed", "cancelled", "canceled", "failure", "expired", "rejected":
 		r.Status = Failed
-	case "completed":
+	case "completed", "succeeded":
+		if wire.URL != "" && wire.VideoURL != "" && wire.URL != wire.VideoURL {
+			return Result{ID: r.ID, Status: Running}, nil
+		}
+		if len(wire.Expires) > 0 && string(wire.Expires) != "null" && (json.Unmarshal(wire.Expires, &r.ExpiresAt) != nil || r.ExpiresAt <= 0) {
+			return Result{ID: r.ID, Status: Running}, nil
+		}
 		if wire.URL == "" {
 			wire.URL = wire.VideoURL
 		}

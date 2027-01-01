@@ -1,0 +1,274 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
+	"math"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/asyncvideo"
+	"github.com/gin-gonic/gin"
+)
+
+const monoImageSize = "1024x1024"
+const monoImageLimit = 12 << 20
+
+var (
+	errMonoRequest = errors.New("unsupported image model, price or parameters")
+	errMonoResult  = errors.New("image result unavailable")
+	monoImageID    = regexp.MustCompile(`^img_[a-zA-Z0-9_-]{1,124}$`)
+)
+
+// The published quote, moderation and upstream request must describe the
+// same single image. Do not pass through unvalidated native options.
+func validMonoImage(r *OpenAIImagesRequest) bool {
+	if r == nil || r.Endpoint != openAIImagesGenerationsEndpoint || r.Multipart || r.Model != monoImageModel || r.N != 1 || r.Stream || r.Prompt == "" || r.Size != monoImageSize || len(r.Body) > 128<<10 {
+		return false
+	}
+	var in struct {
+		Model   string `json:"model"`
+		Prompt  string `json:"prompt"`
+		Size    string `json:"size"`
+		Quality string `json:"quality"`
+		N       int    `json:"n"`
+		Format  string `json:"response_format"`
+	}
+	in.N = 1
+	d := json.NewDecoder(bytes.NewReader(r.Body))
+	d.DisallowUnknownFields()
+	return d.Decode(&in) == nil && in.Model == r.Model && strings.TrimSpace(in.Prompt) == r.Prompt && in.N == 1 && in.Size == r.Size && (in.Quality == "" || in.Quality == "1k") && (in.Format == "" || in.Format == "b64_json")
+}
+func isMonoImageBase(a *Account) bool {
+	return a != nil && asyncvideo.IsMono(a.GetCredential("base_url"))
+}
+func monoImageAccount(ctx context.Context, a *Account, gid int64) bool {
+	if !isMonoImageBase(a) || !a.IsOpenAIApiKey() || a.ProxyID != nil || a.GetOpenAIApiKey() == "" || len(a.GroupIDs) != 1 || a.GroupIDs[0] != gid || !a.IsSchedulableForModelWithContext(ctx, monoImageModel) || !a.SupportsOpenAIImageSizeTier("1K") {
+		return false
+	}
+	mapping := a.GetModelMapping()
+	return len(mapping) == 1 && mapping[monoImageModel] == monoImageModel
+}
+
+// Require a dedicated group with explicit per-image pricing and no
+// conflicting model overrides or fallback to a GPT image tariff.
+func monoImagePrice(g *Group) float64 {
+	if g == nil || !g.IsActive() || g.Platform != PlatformOpenAI || g.SubscriptionType != SubscriptionTypeStandard || !GroupAllowsImageGeneration(g) || !g.ModelAllowlistEnabled() || len(g.ModelAllowlist.Models) != 1 || g.ModelAllowlist.Models[0] != monoImageModel || !g.ImageCountBilling || !g.ImageRateIndependent || g.ImageRateMultiplier != 1 || g.ImagePrice1K == nil || len(g.ModelPricing) > 0 {
+		return 0
+	}
+	p := *g.ImagePrice1K
+	if math.IsNaN(p) || p < 0.16 || p > 1e8 {
+		return 0
+	}
+	return p
+}
+
+type UserImageModel struct {
+	GroupID      int64              `json:"group_id"`
+	GroupName    string             `json:"group_name"`
+	Model        string             `json:"model"`
+	MediaType    string             `json:"media_type"`
+	Brand        string             `json:"brand"`
+	IconKey      string             `json:"icon_key"`
+	Unit         string             `json:"unit"`
+	Prices       map[string]float64 `json:"prices"`
+	Sizes        []string           `json:"sizes"`
+	Qualities    []string           `json:"qualities"`
+	SupportsEdit bool               `json:"supports_edit"`
+	MaxImages    int                `json:"max_images"`
+	Available    bool               `json:"available"`
+}
+
+func (s *OpenAIGatewayService) UserImageModels(ctx context.Context, keys *APIKeyService, uid int64, lang string) ([]UserImageModel, error) {
+	if uid <= 0 || s == nil || s.accountRepo == nil || keys == nil {
+		return nil, errMonoRequest
+	}
+	groups, err := keys.GetAvailableGroups(ctx, uid)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]UserImageModel, 0)
+	for i := range groups {
+		g := &groups[i]
+		price := monoImagePrice(g)
+		if price == 0 {
+			continue
+		}
+		mult, err := s.mediaBalanceMultiplier(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if mult != 1 {
+			continue
+		}
+		accounts, e := s.accountRepo.ListByGroup(ctx, g.ID)
+		if e != nil {
+			return nil, e
+		}
+		for j := range accounts {
+			if !monoImageAccount(ctx, &accounts[j], g.ID) {
+				continue
+			}
+			kind, brand, icon := MediaCategory(monoImageModel)
+			out = append(out, UserImageModel{GroupID: g.ID, GroupName: g.I18n.LocalizeName(lang, g.Name), Model: monoImageModel, MediaType: kind, Brand: brand, IconKey: icon, Unit: "image", Prices: map[string]float64{monoImageSize: price}, Sizes: []string{monoImageSize}, Qualities: []string{"1k"}, MaxImages: 1, Available: true})
+			break
+		}
+	}
+	return out, nil
+}
+
+type monoImageReply struct {
+	ID      string `json:"id"`
+	Model   string `json:"model"`
+	Status  string `json:"status"`
+	Expires int64  `json:"expires_at"`
+	Data    []struct {
+		URL    string `json:"url"`
+		Base64 string `json:"b64_json"`
+	} `json:"data"`
+}
+
+func (s *OpenAIGatewayService) monoRead(req *http.Request, a *Account, maxBytes int64) ([]byte, int, error) {
+	resp, err := s.httpUpstream.Do(req, "", a.ID, a.Concurrency)
+	if err != nil || resp == nil || resp.Body == nil {
+		return nil, 0, errMonoResult
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != 200 && resp.StatusCode != 202 || resp.ContentLength > maxBytes {
+		return nil, 0, errMonoResult
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+	if err != nil || int64(len(data)) > maxBytes {
+		return nil, 0, errMonoResult
+	}
+	if req.Header.Get("Authorization") == "" {
+		kind, _, _ := strings.Cut(resp.Header.Get("Content-Type"), ";")
+		if (kind != "image/png" && kind != "image/jpeg") || http.DetectContentType(data) != kind {
+			return nil, 0, errMonoResult
+		}
+	}
+	return data, resp.StatusCode, nil
+}
+func (s *OpenAIGatewayService) monoImageBytes(ctx context.Context, a *Account, r monoImageReply) ([]byte, error) {
+	if len(r.Data) != 1 || videoExpired(r.Expires) {
+		return nil, errMonoResult
+	}
+	item := r.Data[0]
+	var data []byte
+	var err error
+	switch {
+	case item.URL != "" && item.Base64 == "":
+		u, e := url.Parse(item.URL)
+		if e != nil || !asyncvideo.PublicURL(item.URL) || u.Host != monoMediaHost || u.Scheme != "https" || r.Expires == 0 {
+			return nil, errMonoResult
+		}
+		if _, e = s.validateOutboundURL(item.URL); e != nil {
+			return nil, errMonoResult
+		}
+		req, e := http.NewRequestWithContext(ctx, http.MethodGet, item.URL, nil)
+		if e != nil {
+			return nil, errMonoResult
+		}
+		var code int
+		data, code, err = s.monoRead(req, a, monoImageLimit)
+		if code != 200 {
+			return nil, errMonoResult
+		}
+	case item.Base64 != "" && item.URL == "":
+		data, err = base64.StdEncoding.DecodeString(item.Base64)
+	default:
+		return nil, errMonoResult
+	}
+	if err != nil || len(data) > monoImageLimit {
+		return nil, errMonoResult
+	}
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || (format != "png" && format != "jpeg") || config.Width != 1024 || config.Height != 1024 {
+		return nil, errMonoResult
+	}
+	if _, _, err = image.Decode(bytes.NewReader(data)); err != nil {
+		return nil, errMonoResult
+	}
+	return data, nil
+}
+
+// One POST. A deferred response can only be followed with authenticated
+// GETs to the original endpoint, never a redirect or a second submission.
+func (s *OpenAIGatewayService) monoGenerate(ctx context.Context, a *Account, prompt string) ([]byte, error) {
+	ctx = WithHTTPUpstreamPublicHostsOnly(WithHTTPUpstreamRedirectsDisabled(ctx))
+	base, err := s.validateUpstreamBaseURL(a.GetCredential("base_url"))
+	if err != nil || !asyncvideo.IsMono(base) {
+		return nil, errMonoRequest
+	}
+	endpoint := buildOpenAIImagesGenerationsURLForMono(base)
+	body, err := json.Marshal(gin.H{"model": monoImageModel, "prompt": prompt, "quality": "1k", "aspect_ratio": "1:1", "n": 1, "async": false})
+	if err != nil {
+		return nil, errMonoRequest
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, errMonoRequest
+	}
+	req.GetBody = nil
+	req.Header.Set("Content-Type", "application/json")
+	id := ""
+	for {
+		req.Header.Set("Authorization", "Bearer "+a.GetOpenAIApiKey())
+		data, code, e := s.monoRead(req, a, 17<<20)
+		var r monoImageReply
+		if e != nil || json.Unmarshal(data, &r) != nil || !monoImageID.MatchString(r.ID) || id != "" && r.ID != id || r.Model != "" && r.Model != monoImageModel {
+			return nil, errMonoResult
+		}
+		if code == 200 && (r.Status == "" || r.Status == "succeeded" || r.Status == "completed") {
+			return s.monoImageBytes(ctx, a, r)
+		}
+		if len(r.Data) > 0 || !(r.Status == "queued" || r.Status == "processing" || r.Status == "in_progress" || code == 202 && r.Status == "") {
+			return nil, errMonoResult
+		}
+		id = r.ID
+		select {
+		case <-ctx.Done():
+			return nil, errMonoResult
+		case <-time.After(4 * time.Second):
+		}
+		req, err = http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"/"+id, nil)
+		if err != nil {
+			return nil, errMonoResult
+		}
+	}
+}
+func buildOpenAIImagesGenerationsURLForMono(base string) string {
+	return strings.TrimSuffix(strings.TrimSuffix(base, "/"), "/v1") + "/v1/images/generations"
+}
+func (s *OpenAIGatewayService) forwardMonoImage(ctx context.Context, c *gin.Context, a *Account, r *OpenAIImagesRequest) (*OpenAIForwardResult, error) {
+	k := getAPIKeyFromContext(c)
+	if !validMonoImage(r) || k == nil || k.IsMultiGroup() || monoImagePrice(k.Group) == 0 || k.GroupID == nil || *k.GroupID != k.Group.ID || !monoImageAccount(ctx, a, k.Group.ID) {
+		return nil, errMonoRequest
+	}
+	mult, e := s.mediaBalanceMultiplier(ctx)
+	if e != nil || mult != 1 {
+		return nil, errMonoRequest
+	}
+	start := time.Now()
+	work, stop := detachUpstreamContext(ctx, s.openAIImageDrainTimeout())
+	defer stop()
+	work, cancel := context.WithTimeout(work, 180*time.Second)
+	defer cancel()
+	img, err := s.monoGenerate(work, a, r.Prompt)
+	if err != nil {
+		return nil, err
+	}
+	c.Header("Cache-Control", "private, no-store")
+	c.JSON(200, gin.H{"created": time.Now().Unix(), "data": []gin.H{{"b64_json": base64.StdEncoding.EncodeToString(img)}}})
+	return &OpenAIForwardResult{Model: monoImageModel, UpstreamModel: monoImageModel, ImageEndpoint: true, ImageCount: 1, ImageSize: "1K", ImageInputSize: monoImageSize, ImageOutputSizes: []string{monoImageSize}, Duration: time.Since(start)}, nil
+}

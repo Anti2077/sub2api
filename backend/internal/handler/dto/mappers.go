@@ -196,6 +196,7 @@ func GroupFromServiceAdmin(g *service.Group) *AdminGroup {
 
 func groupFromServiceBase(g *service.Group) Group {
 	return Group{
+		MediaType:                       g.DedicatedMediaType(),
 		ID:                              g.ID,
 		Name:                            g.Name,
 		Description:                     g.Description,

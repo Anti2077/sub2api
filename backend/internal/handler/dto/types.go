@@ -95,6 +95,7 @@ type APIKey struct {
 }
 
 type Group struct {
+	MediaType      string  `json:"media_type,omitempty"`
 	ID             int64   `json:"id"`
 	Name           string  `json:"name"`
 	Description    string  `json:"description"`

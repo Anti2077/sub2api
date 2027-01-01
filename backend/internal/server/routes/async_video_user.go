@@ -6,6 +6,7 @@ import (
 )
 
 func registerUserVideoRoutes(authenticated *gin.RouterGroup, h *handler.OpenAIGatewayHandler, limit gin.HandlerFunc) {
+	authenticated.GET("/image/models", limit, h.UserImageModels)
 	video := authenticated.Group("/video", limit)
 	video.GET("/models", h.UserVideoModels)
 	video.GET("/tasks", h.UserVideoTasks)

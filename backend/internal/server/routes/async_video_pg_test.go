@@ -70,7 +70,7 @@ func TestAsyncVideoPG(t *testing.T) {
 		name string
 		run  func(*testing.T, *sql.DB)
 	}{
-		{"Muse", checkVideoMuse}, {"MuseRejected", checkVideoMuseRejected}, {"MuseLost", checkVideoMuseLost}, {"Schema", checkVideoSchema}, {"Reserve", checkVideoReserve},
+		{"MonoContent", checkMonoContent}, {"MonoRefund", checkMonoRefund}, {"MonoPending", checkMonoPending}, {"MonoBlocked", checkMonoBlocked}, {"Muse", checkVideoMuse}, {"MuseRejected", checkVideoMuseRejected}, {"MuseLost", checkVideoMuseLost}, {"Schema", checkVideoSchema}, {"Reserve", checkVideoReserve},
 		{"Complete", checkVideoComplete}, {"SettlementRollback", checkVideoSettlementRollback},
 		{"LostReceiptAdmin", checkVideoLostReceiptAdmin}, {"DefiniteRejection", checkVideoDefiniteRejection},
 		{"ExpiredLease", checkVideoExpiredLease},

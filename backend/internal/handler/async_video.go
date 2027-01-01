@@ -29,11 +29,11 @@ func (h *OpenAIGatewayHandler) AsyncVideoModels(c *gin.Context) {
 		videoError(c, 503, "Video catalog unavailable")
 		return
 	}
-	c.JSON(200, gin.H{"data": models})
+	c.JSON(200, gin.H{"data": service.VideoCatalogWithCapabilities(models)})
 }
 
 func writeVideoReceipt(c *gin.Context, code int, receipt service.VideoReceipt, err error) {
-	if err == nil && receipt.Model == "muse-video-2.0" && receipt.URL != "" {
+	if err == nil && service.ManagedVideo(receipt.Model) && receipt.URL != "" {
 		receipt.URL = "/v1/videos/" + receipt.ID + "/content"
 	}
 	switch {
