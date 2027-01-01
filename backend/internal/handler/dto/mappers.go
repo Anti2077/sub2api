@@ -783,6 +783,13 @@ func UsageLogFromService(l *service.UsageLog) *UsageLog {
 		return nil
 	}
 	u := usageLogFromServiceUser(l)
+	if l.InboundEndpoint != nil && *l.InboundEndpoint == "/v1/videos" && l.BillingMode != nil && *l.BillingMode == string(service.BillingModeVideo) && service.ValidVideoTaskID(l.RequestID) {
+		u.VideoTaskID = l.RequestID
+		u.AccountID = 0
+		u.APIKey = nil
+		u.User = nil
+		u.Group = nil
+	}
 	return &u
 }
 
@@ -791,7 +798,7 @@ func UsageLogFromService(l *service.UsageLog) *UsageLog {
 // final model equals the client-facing requested model, so users only ever see
 // "requested model" and "final response model", never the mapping chain.
 func (u *UsageLog) ApplyResponseModel(l *service.UsageLog) {
-	if u == nil || l == nil {
+	if u == nil || l == nil || u.VideoTaskID != "" {
 		return
 	}
 	final := strings.TrimSpace(derefString(l.UpstreamResponseModel))

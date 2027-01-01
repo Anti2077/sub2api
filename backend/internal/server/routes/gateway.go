@@ -165,6 +165,10 @@ func RegisterGatewayRoutes(
 		})
 	}
 	videoContentHandler := func(c *gin.Context) {
+		if k, _ := middleware.GetAPIKeyFromContext(c); c.FullPath() == "/v1/videos/:request_id/content" && k.AsyncVideoGroup() {
+			h.OpenAIGateway.AsyncVideoContent(c)
+			return
+		}
 		// Video content requests do not carry a model, so composite groups cannot
 		// be resolved by compositeTargetPlatformMiddleware. Route them through
 		// the Grok handler just like video status lookups.

@@ -26,7 +26,13 @@ func (s *OpenAIGatewayService) videoOffers(ctx context.Context, k *APIKey) (map[
 	if !k.AsyncVideoGroup() || !GroupAllowsImageGeneration(k.Group) || k.User == nil || k.User.ID != k.UserID || k.ID <= 0 || s == nil || s.accountRepo == nil {
 		return nil, asyncvideo.ErrConfig
 	}
-	accounts, err := s.accountRepo.ListByGroup(ctx, *k.GroupID)
+	return s.groupVideoOffers(ctx, k.User, k.Group)
+}
+
+// The console may show eligible groups before the user creates a key.
+// Never fabricate an authenticated key or use this path to submit a job.
+func (s *OpenAIGatewayService) groupVideoOffers(ctx context.Context, user *User, group *Group) (map[string]videoOffer, error) {
+	accounts, err := s.accountRepo.ListByGroup(ctx, group.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +46,7 @@ func (s *OpenAIGatewayService) videoOffers(ctx context.Context, k *APIKey) (map[
 	offers := make(map[string]videoOffer)
 	for i := range accounts {
 		a := &accounts[i]
-		if !a.IsVideoOnly() || !a.schedulableByHealth() || len(a.GroupIDs) != 1 || !a.matchesSchedulingGroup(k.GroupID) {
+		if !a.IsVideoOnly() || !a.schedulableByHealth() || len(a.GroupIDs) != 1 || !a.matchesSchedulingGroup(&group.ID) {
 			continue
 		}
 		cfg, e := a.videoConfig()
@@ -52,17 +58,17 @@ func (s *OpenAIGatewayService) videoOffers(ctx context.Context, k *APIKey) (map[
 			if _, ok := offers[m]; ok {
 				continue
 			}
-			if k.Group.ModelAllowlistEnabled() && !k.Group.ModelAllowlist.Allows(m) {
+			if group.ModelAllowlistEnabled() && !group.ModelAllowlist.Allows(m) {
 				continue
 			}
 			if mapping := a.GetModelMapping(); len(mapping) > 0 && mapping[m] != m {
 				continue
 			}
-			rate := s.ResolveUserGroupRateMultiplier(WithRateModel(ctx, m), k.UserID, *k.GroupID, k.Group.rateForModel(m))
+			rate := s.ResolveUserGroupRateMultiplier(WithRateModel(ctx, m), user.ID, group.ID, group.rateForModel(m))
 			if s.settingService != nil && s.settingService.incentives != nil {
-				rate = s.settingService.incentives.ApplyRate(ctx, k.User, k.Group, m, rate, now)
+				rate = s.settingService.incentives.ApplyRate(ctx, user, group, m, rate, now)
 			}
-			rate = resolveVideoRateMultiplier(k, rate)
+			rate = resolveVideoRateMultiplier(&APIKey{Group: group}, rate)
 			public, e := t.Public(rate)
 			if e != nil {
 				continue
@@ -71,6 +77,12 @@ func (s *OpenAIGatewayService) videoOffers(ctx context.Context, k *APIKey) (map[
 				if p < t.Costs[tier] {
 					delete(public.Prices, tier)
 				}
+			}
+			if m == museVideoModel {
+				if !approvedMuse(public) {
+					continue
+				}
+				public.Prices = map[string]float64{"720p": museVideoPrice}
 			}
 			if len(public.Prices) > 0 {
 				offers[m] = videoOffer{a, t, public, rate}

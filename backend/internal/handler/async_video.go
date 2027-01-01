@@ -33,6 +33,9 @@ func (h *OpenAIGatewayHandler) AsyncVideoModels(c *gin.Context) {
 }
 
 func writeVideoReceipt(c *gin.Context, code int, receipt service.VideoReceipt, err error) {
+	if err == nil && receipt.Model == "muse-video-2.0" && receipt.URL != "" {
+		receipt.URL = "/v1/videos/" + receipt.ID + "/content"
+	}
 	switch {
 	case err == nil:
 		c.JSON(code, receipt)

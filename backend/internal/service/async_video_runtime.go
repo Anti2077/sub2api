@@ -145,7 +145,13 @@ func (s *OpenAIGatewayService) SubmitVideo(ctx context.Context, k *APIKey, token
 	}
 	o, ok := offers[input.Model]
 	if !ok {
+		if input.Model == museVideoModel && expectedCost != "" {
+			return VideoReceipt{}, ErrVideoPriceChanged
+		}
 		return VideoReceipt{}, ErrVideoNotFound
+	}
+	if input.Model == museVideoModel && !approvedMuseInput(input) {
+		return VideoReceipt{}, asyncvideo.ErrRequest
 	}
 	quote, err := o.tariff.Quote(input, o.multiplier)
 	if err != nil || quote.Charge < quote.Purchase {
@@ -165,7 +171,7 @@ func (s *OpenAIGatewayService) SubmitVideo(ctx context.Context, k *APIKey, token
 	if allowAccount == nil || !allowAccount(o.account.ID) {
 		return VideoReceipt{}, ErrVideoUnavailable
 	}
-	j, fresh, err := v.jobs.ReserveVideo(ctx, VideoJob{ID: "vid_" + uuid.NewString(), Token: token, Hash: hash, Fingerprint: videoFingerprint(o.account), Model: input.Model, Resolution: input.Resolution, Unit: o.tariff.Unit, UserID: k.UserID, KeyID: k.ID, GroupID: *k.GroupID, AccountID: o.account.ID, Seconds: input.Length(), Multiplier: o.multiplier, Quote: quote})
+	j, fresh, err := v.jobs.ReserveVideo(ctx, VideoJob{ID: "vid_" + uuid.NewString(), Token: token, Hash: hash, Fingerprint: videoFingerprint(o.account), Model: input.Model, Resolution: input.Resolution, Ratio: input.Ratio, Unit: o.tariff.Unit, UserID: k.UserID, KeyID: k.ID, GroupID: *k.GroupID, AccountID: o.account.ID, Seconds: input.Length(), Multiplier: o.multiplier, Quote: quote})
 	if err != nil {
 		return VideoReceipt{}, err
 	}
@@ -198,6 +204,11 @@ func (s *OpenAIGatewayService) SubmitVideo(ctx context.Context, k *APIKey, token
 }
 
 func (v *VideoRuntime) apply(ctx context.Context, j VideoJob, r asyncvideo.Result) (VideoJob, error) {
+	// A completed provider receipt can still point to an unsupported origin.
+	// Keep the hold for reconciliation instead of charging for a blocked URL.
+	if j.Model == museVideoModel && r.Status == asyncvideo.Completed && !v.gateway.allowedMuseMedia(r.URL) {
+		r.Status = asyncvideo.Unknown
+	}
 	var ciphertext string
 	if r.Status == asyncvideo.Completed {
 		if !asyncvideo.PublicURL(r.URL) {

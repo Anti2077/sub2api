@@ -91,6 +91,9 @@ func RegisterUserRoutes(
 			}
 		}
 
+		if h.OpenAIGateway != nil {
+			registerUserVideoRoutes(authenticated, h.OpenAIGateway, panelRateLimiter.Heavy())
+		}
 		// API Key管理
 		keys := authenticated.Group("/keys")
 		{
