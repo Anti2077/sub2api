@@ -27,7 +27,8 @@ export interface ImageOffer extends Metadata {
 export type Product = Offer | ImageOffer
 
 export function mediaKind(name: string, type?: string): Media | undefined {
-  if (/^muse-video-/i.test(name)) return 'video'
+  if (/^muse-video-/i.test(name) || name === 'magi-2-pack') return 'video'
+  if (name === 'sr-5.5') return 'image'
   if (type === 'image' || type === 'video') return type
   if (/^(?:gpt-image-|dall-e-)/i.test(name)) return 'image'
   if (/视频生成|生成视频|video generation/i.test(name)) return 'video'
@@ -40,6 +41,13 @@ export function groupKind(group: Partial<Group>, videos: Offer[], images: ImageO
     videos.some(o => o.group_id === group.id)) return 'video'
   if (images.some(o => o.group_id === group.id)) return 'image'
   return mediaKind(group.name ?? '', group.media_type) ?? (group.image_count_billing && group.allow_image_generation ? 'image' : undefined)
+}
+
+/** The supplemental image endpoint only describes the dedicated sr-5.5 adapter.
+ * Older groups remain available under their existing group permissions. */
+export function supportsExistingImages(group: Pick<Group, 'allow_image_generation' | 'model_allowlist'>) {
+  const list = group.model_allowlist
+  return !!group.allow_image_generation && !(list?.enabled && list.models?.length === 1 && list.models[0] === 'sr-5.5')
 }
 
 // Only public labels belong in the media UI. Never display account descriptions or endpoints.

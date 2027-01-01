@@ -64,3 +64,25 @@ it('shows expiry without a URL and never retries a gone response', async () => {
   expect(request).toHaveBeenCalledTimes(1)
   wrapper.unmount()
 })
+
+it('revokes an already loaded MAGI video when its Unix expiry is reached', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  const revoke = vi.fn()
+  vi.stubGlobal('URL', { createObjectURL: () => 'blob:local', revokeObjectURL: revoke })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, headers: new Headers({ 'Content-Type': 'video/mp4' }),
+    blob: async () => new Blob(['0000ftypisom']) }))
+  const wrapper = mount(VideoMedia, { props: { id, model: 'magi-2-pack', credential: 'example',
+    path: keyPath, expiresAt: Math.floor(Date.now() / 1000) + 4 } })
+  try {
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('video').exists()).toBe(true)
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(wrapper.text()).toContain('video.expired')
+    expect(wrapper.find('button,video,a').exists()).toBe(false)
+    expect(revoke).toHaveBeenCalledWith('blob:local')
+  } finally {
+    wrapper.unmount()
+    vi.useRealTimers()
+  }
+})

@@ -1404,7 +1404,7 @@ import { routeLocationKey } from 'vue-router'
 import MediaIcon from '@/features/media/MediaIcon.vue'
 import ImageGuide from '@/features/media/ImageGuide.vue'
 import MediaSummary from '@/features/media/MediaSummary.vue'
-import { groupKind, publicName, sizes, type ImageOffer, type Media } from '@/features/media/catalog'
+import { groupKind, publicName, sizes, supportsExistingImages, type ImageOffer, type Media } from '@/features/media/catalog'
 import { useImageDirectory, useVideoDirectory, type Offer } from '@/features/video/directory'
 import VideoGuide from '@/features/video/VideoGuide.vue'
 import { supportsVideo } from '@/features/video/pricing'
@@ -1822,10 +1822,12 @@ const purposes = ['general', 'imageUse', 'videoUse'] as const
 const purpose = ref<typeof purposes[number]>('general')
 const route = inject(routeLocationKey, null)
 const { offers, busy: directoryBusy, failed: directoryFailed, reload } = useVideoDirectory(computed(() => true))
-const { offers: images, busy: imagesBusy, failed: imagesFailed, legacy, reload: reloadImages } = useImageDirectory(computed(() => true))
+const { offers: images, busy: imagesBusy, failed: imagesFailed, reload: reloadImages } = useImageDirectory(computed(() => true))
 const createdImage = ref<ImageOffer>()
 const imageSize = ref('')
-const mediaBusy = computed(() => purpose.value === 'imageUse' ? imagesBusy.value : directoryBusy.value)
+const mediaBusy = computed(() => purpose.value === 'imageUse'
+  ? imagesBusy.value && !groups.value.some(g => g.id === formData.value.group_id && supportsExistingImages(g))
+  : directoryBusy.value)
 const mediaFailed = computed(() => groupsFailed.value || (purpose.value === 'imageUse' ? imagesFailed.value : directoryFailed.value))
 function kindOf(group: Partial<Group>) {
   return groupKind(group, offers.value, images.value)
@@ -1862,7 +1864,7 @@ const formOffers = computed(() => offers.value.filter(o => o.group_id === formDa
 const eligibleGroups = computed(() => groupOptions.value.filter(option => {
     const g = groups.value.find(group => group.id === option.value)
     return g && g.available !== false && g.status !== 'inactive' &&
-      (!option.mediaType || !!option.description || (option.mediaType === 'image' && legacy.value && g.image_count_billing && g.allow_image_generation))
+      (!option.mediaType || !!option.description || (option.mediaType === 'image' && supportsExistingImages(g)))
   }))
 const formGroupOptions = computed(() => showEditModal.value
   ? eligibleGroups.value
@@ -1870,8 +1872,8 @@ const formGroupOptions = computed(() => showEditModal.value
     const g = groups.value.find(g => g.id === group.value)
     if (!g || g.status === 'inactive' || g.available === false) return false
     if (purpose.value === 'videoUse') return group.mediaType === 'video' && offers.value.some(o => o.group_id === group.value)
-    if (purpose.value === 'imageUse') return group.mediaType === 'image' && g.media_type !== 'video' &&
-      (images.value.some(o => o.group_id === group.value) || (legacy.value && g.image_count_billing && g.allow_image_generation))
+    if (purpose.value === 'imageUse') return group.mediaType !== 'video' && g.media_type !== 'text' &&
+      (images.value.some(o => o.group_id === group.value) || supportsExistingImages(g))
     return !group.mediaType && getKeyGroupProvider(group.platform) === createProvider.value
   })
 )

@@ -1,6 +1,6 @@
 <template>
   <div class="flex w-full flex-wrap items-center gap-2">
-    <p v-if="expired && !src" role="status">{{ t('video.expired') }}</p>
+    <p v-if="expired" role="status">{{ t('video.expired') }}</p>
     <button v-else-if="mediaPath(id, path, credential !== undefined)" type="button" class="btn btn-primary" :disabled="busy" :aria-expanded="!!src" @click="toggle">
       {{ t(busy ? 'video.mediaLoading' : src ? 'common.close' : 'video.play') }}
     </button>
@@ -25,6 +25,7 @@ function scheduleExpiry() {
   const ts = typeof value === 'number' ? value * (value < 1e12 ? 1000 : 1) : Date.parse(value || '')
   const delay = ts - Date.now()
   expired.value = Number.isFinite(delay) && delay <= 0
+  if (expired.value) clear()
   if (delay > 0) expiryTimer = setTimeout(scheduleExpiry, Math.min(delay, 2147483647))
 }
 const busy = ref(false)
@@ -44,7 +45,9 @@ function fail() {
   failed.value = true
 }
 async function toggle() {
-  if (src.value) return clear()
+  if (expired.value) return
+  scheduleExpiry()
+  if (expired.value || src.value) return clear()
   if (busy.value) return
   const controller = request = new AbortController()
   busy.value = true
