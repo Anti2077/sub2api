@@ -21,6 +21,7 @@ export default {
   guideKey: "Use a single-group key for {group} with Authorization: Bearer <API_KEY> to check the rate.",
   guidePost: "Post JSON with a unique Idempotency-Key per job and the quoted amount in X-Video-Expected-Cost.",
   guideGet: "Check progress with the same key and task ID. Open the result when complete. Check billing before resubmitting if the receipt is missing.",
+  imageRequestId: 'Set X-Image-Request-Id to a new lowercase UUIDv4 for each image. If the dimensions differ or the request times out, keep the ID for review. Do not retry with a new ID.',
   imageSample: 'Golden morning light filtering through a misty forest, soft backlighting',
   sample: "Morning light in a forest, slow push in",
   login: "Sign in for available video models and prices",

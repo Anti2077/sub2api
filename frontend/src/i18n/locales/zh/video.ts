@@ -21,6 +21,7 @@ export default {
   guideKey: "使用「{group}」的单分组密钥，携带 Authorization: Bearer <API_KEY> 查询实时报价。",
   guidePost: "确认价格后提交 JSON。每单使用唯一的 Idempotency-Key，X-Video-Expected-Cost 填本单报价。",
   guideGet: "用同一密钥和任务 ID 查进度，完成后打开结果链接。无回执时先查账，勿重复提交。",
+  imageRequestId: '每张图请在请求头 X-Image-Request-Id 中填写新的小写 UUIDv4。若结果尺寸不符或请求超时，请保留原编号核账，勿换号重试。',
   imageSample: '金色晨光穿过薄雾中的森林，柔和的逆光',
   sample: "晨光照进森林，镜头缓慢推进",
   login: "登录查看可用视频模型与价格",

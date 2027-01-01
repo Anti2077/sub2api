@@ -270,7 +270,10 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 	if err := validateCompatibleImagesModel(req.Model); err != nil {
 		return nil, err
 	}
-	if req.Model == monoImageModel && !validMonoImage(req) {
+	if req.IsMonoImage() && monoToken(c.Request.Header) == "" {
+		return nil, fmt.Errorf("sr-5.5 requires X-Image-Request-Id (lowercase UUIDv4)")
+	}
+	if req.IsMonoImage() && !validMonoImage(req) {
 		return nil, errMonoRequest
 	}
 	req.SizeTier = normalizeOpenAIImageSizeTier(req.Size)

@@ -934,10 +934,10 @@ describe('user KeysView column settings', () => {
         subscription_type: 'standard', allow_image_generation: true, image_count_billing: true,
         image_price_1k: 0.2, model_allowlist: { enabled: true, models: ['gpt-image-2'] }
       }
-      const extra = { ...old, id: 74, name: 'Seedream', image_price_1k: 0.37, model_allowlist: { enabled: true, models: ['sr-5.5'] } }
+      const extra = { ...old, id: 74, name: 'Seedream', image_price_1k: 0.20, model_allowlist: { enabled: true, models: ['sr-5.5'] } }
       const sr = {
-        model: 'sr-5.5', media_type: 'image', available: true, group_id: 74, group_name: 'Seedream', unit: 'image',
-        prices: { '1024x1024': 0.37 }, sizes: ['1024x1024'], qualities: ['1k'], brand: 'Seedream',
+        model: 'sr-5.5', media_type: 'image', available: true, group_id: 74, group_name: 'Seedream', unit: 'image', price_cny: 0.20,
+        prices: { '1024x1024': 0.20 }, sizes: ['1024x1024'], qualities: ['1k'], brand: 'Seedream',
         icon_key: 'seedream', supports_edit: false, max_images: 1
       }
       getAvailableGroups.mockResolvedValue([old, extra])
@@ -954,11 +954,11 @@ describe('user KeysView column settings', () => {
       if (mode === 'ready') {
         groupSelect(w).vm.$emit('update:modelValue', 74)
         await nextTick()
-        expect(w.text()).toContain('0.37')
+        expect(w.text()).toContain('¥0.20')
         expect(w.text()).toContain('1024x1024')
         groupSelect(w).vm.$emit('update:modelValue', 73)
         await nextTick()
-        expect(w.text()).not.toContain('0.37')
+        expect(w.text()).not.toContain('1024x1024')
       }
       w.unmount()
     })

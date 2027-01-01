@@ -30,6 +30,7 @@ type VideoJob struct {
 }
 
 type VideoJobs interface {
+	ImagePurchases
 	VideoGroupIDs(context.Context) ([]int64, error)
 	ListUserVideoTasks(context.Context, int64, VideoTaskFilter) (VideoTaskPage, error)
 	UserVideoResult(context.Context, int64, string) (VideoJob, error)
