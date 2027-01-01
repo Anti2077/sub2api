@@ -1,0 +1,92 @@
+name: Verify and tag existing media digest 16a79608
+on:
+  push:
+    branches: [momo/oci-tag-16a79608]
+permissions:
+  contents: read
+  packages: write
+  actions: read
+concurrency:
+  group: media-16a79608-publish
+  cancel-in-progress: false
+env:
+  SOURCE: 16a7960886f5a7503d4247340b16a422def3218f
+  TREE: 99e7ad384306a2b62a5ff2c16ca058d3493ea59d
+  CONTROL: c2250bf91299688450898d2ee70f1dd6282c8c7a
+  IMAGE: ghcr.io/anti2077/sub2api
+  VERSION: media-16a7960886f5a7503d4247340b16a422def3218f
+  DIGEST: sha256:7c6fed5a852ca17a9bbe4f5d0cd72d6229b678cab1b1328acfaccad297dc30a9
+jobs:
+  promote:
+    if: github.repository == 'Anti2077/sub2api'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Require successful target checks and verified source tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/git/commits/$SOURCE" --jq .tree.sha)" = "$TREE"
+          test "$(gh api "$repo/git/commits/$CONTROL" --jq '.parents[0].sha')" = "$SOURCE"
+          gh api "$repo/actions/runs?event=push&head_sha=$SOURCE&per_page=100" > runs.json
+          for path in backend-ci.yml security-scan.yml media-candidate.yml; do
+            jq -e --arg sha "$SOURCE" --arg path ".github/workflows/$path" '
+              [.workflow_runs[] | select(.head_sha == $sha and .path == $path and .head_branch == "momo/monoai-runtime-0101")]
+              | max_by(.id) | (.status == "completed" and .conclusion == "success")' runs.json
+          done
+      - name: Require original scans, runtime checks and bound build artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$api/jobs/164541446612" | jq -e --arg c "$CONTROL" '
+            .head_sha == $c and .run_id == 53135550703 and .status == "completed" and
+            (.steps | length == 24) and
+            ([.steps[] | select(.conclusion != "success") | [.name,.conclusion]] ==
+              [["Require successful target checks before tagging","failure"],["Publish single fixed media tag and verify raw index","skipped"]]) and
+            (.steps[8].name == "Verify worker, backend and database startup together on published amd64 digest") and
+            (.steps[9].name == "Scan runtime amd64 HIGH and CRITICAL") and
+            (.steps[10].name == "Pull and verify arm64") and
+            (.steps[11].name == "Scan runtime arm64 HIGH and CRITICAL")'
+          gh api "$api/artifacts/18399948405" | jq -e --arg c "$CONTROL" '.workflow_run.id == 53135550703 and .workflow_run.head_sha == $c'
+          gh api "$api/artifacts/18399948405/zip" > checked.zip
+          echo '69c6ff49afd3ea8f307c6673b526d3c18379170583b291af696f5162e08e161a  checked.zip' | sha256sum -c -
+          unzip -q checked.zip
+          sha256sum -c SHA256SUMS
+          test "$(cat source.txt)" = "$SOURCE $TREE $IMAGE@$DIGEST"
+          test "sha256:$(sha256sum index.json | cut -d' ' -f1)" = "$DIGEST"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Match original index, manifests and runtime configs
+        run: |
+          set -euo pipefail
+          docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" > live
+          cmp index.json live
+          for arch in amd64 arm64; do
+            child=$(jq -er --arg a "$arch" '[.manifests[]|select(.platform.os=="linux" and .platform.architecture==$a).digest]|select(length==1)|.[0]' index.json)
+            docker buildx imagetools inspect --raw "$IMAGE@$child" > child
+            cmp "$arch.json" child
+            test "sha256:$(sha256sum child | cut -d' ' -f1)" = "$child"
+            docker pull --platform "linux/$arch" "$IMAGE@$child"
+            docker image inspect "$IMAGE@$child" | jq -e --arg a "$arch" --arg c "$(jq -r .config.digest child)" --arg s "$SOURCE" --arg v "$VERSION" '
+              .[0] | .Architecture==$a and .Id==$c and .Config.Labels["org.opencontainers.image.revision"]==$s and .Config.Labels["org.opencontainers.image.version"]==$v'
+          done
+      - name: Tag once without rebuild and verify unchanged index
+        run: |
+          set -euo pipefail
+          test "$VERSION" = "media-$SOURCE"
+          if docker buildx imagetools inspect --raw "$IMAGE:$VERSION" > existing 2>lookup; then
+            cmp index.json existing
+          else
+            grep -Eiq 'not found|manifest unknown|404' lookup
+            docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE@$DIGEST"
+          fi
+          docker buildx imagetools inspect --raw "$IMAGE:$VERSION" > final
+          cmp index.json final
+          cat source.txt >> "$GITHUB_STEP_SUMMARY"
