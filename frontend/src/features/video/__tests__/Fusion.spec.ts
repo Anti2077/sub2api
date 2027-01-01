@@ -19,7 +19,7 @@ const offer: Offer = {
   ratios: ['16:9'], durations: [5, 10], supports_image: false
 }
 const key = { id: 10, group_id: 8, key: 'test-private', name: 'Demo key', user_id: 1 } as ApiKey
-const row = { model: 'example', id: 'vid_demo', status: 'completed', cost: 3, resolution: '720p',
+const row = { model: 'example', id: 'vid_11111111-1111-4111-8111-111111111111', status: 'completed', cost: 3, resolution: '720p',
   seconds: 5, api_key_id: 10, created_at: '2026-12-31T23:00:00Z' }
 const stubs = {
   RouterLink: { props: ['to'], template: '<a :href="JSON.stringify(to)"><slot /></a>' },
@@ -33,9 +33,10 @@ afterEach(() => {
   sessionStorage.clear()
 })
 describe('video purchase flow', () => {
-  it('rejects incomplete or per-second offers', () => {
+  it('accepts per-second offers with valid sizes and rejects unconfirmed rates', () => {
     expect(validOffer(offer)).toBe(true)
-    for (const mismatch of [{ unit: 'second' }, { durations: [] }, { ratios: ['any'] }, { prices: { default: 0 } }]) {
+    expect(validOffer({ ...offer, unit: 'second' })).toBe(true)
+    for (const mismatch of [{ available: false }, { media_type: 'image' }, { resolutions: ['1080p'] }, { durations: [] }, { ratios: ['any'] }, { prices: { default: 0 } }]) {
       expect(validOffer({ ...offer, ...mismatch } as Offer)).toBe(false)
     }
   })

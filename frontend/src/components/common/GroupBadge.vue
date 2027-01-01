@@ -6,11 +6,12 @@
     ]"
   >
     <!-- Platform logo -->
-    <PlatformIcon v-if="platform" :platform="platform" size="sm" />
+    <MediaIcon v-if="mediaType" :kind="mediaType" />
+    <PlatformIcon v-else-if="platform" :platform="platform" size="sm" />
     <!-- Group name -->
     <span :class="truncate ? 'truncate' : 'min-w-0 whitespace-normal [overflow-wrap:anywhere]'">{{ name }}</span>
     <!-- Right side label -->
-    <span v-if="showLabel" :class="labelClass">
+    <span v-if="!mediaType && showLabel" :class="labelClass">
       <template v-if="hasCustomRate">
         <!-- 原倍率删除线 + 专属倍率高亮 -->
         <span class="line-through opacity-50 mr-0.5">{{ rateMultiplier }}x</span>
@@ -20,7 +21,7 @@
         {{ labelText }}
       </template>
     </span>
-    <span v-if="hasPeakRate" :class="peakRateClass" :title="peakRateTitle">
+    <span v-if="!mediaType && hasPeakRate" :class="peakRateClass" :title="peakRateTitle">
       {{ peakRateText }}
     </span>
   </span>
@@ -34,7 +35,11 @@ import { useAppStore } from '@/stores/app'
 import { formatPeakRateWindow, serverTimezoneLabel } from '@/utils/peak-rate'
 import PlatformIcon from './PlatformIcon.vue'
 
+import MediaIcon from '@/features/media/MediaIcon.vue'
+import type { Media } from '@/features/media/catalog'
+
 interface Props {
+  mediaType?: Media
   name: string
   platform?: GroupPlatform
   subscriptionType?: SubscriptionType
@@ -189,6 +194,7 @@ const peakRateClass = computed(() => {
 
 // Badge color based on platform and subscription type
 const badgeClass = computed(() => {
+  if (props.mediaType) return 'min-w-0 max-w-full bg-[var(--well)] text-[var(--link)]'
   if (props.platform === 'anthropic') {
     // Claude: orange theme
     return isSubscription.value

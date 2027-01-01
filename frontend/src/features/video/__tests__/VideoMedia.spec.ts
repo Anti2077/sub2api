@@ -49,3 +49,18 @@ it('rejects credentials on foreign paths and refuses an upstream URL for Muse', 
   expect((await api.job(signal, id)).url).toBe(keyPath)
   expect((await api.job(signal, id)).url).toBeUndefined()
 })
+
+it('shows expiry without a URL and never retries a gone response', async () => {
+  const request = vi.fn().mockResolvedValue({ status: 410 })
+  vi.stubGlobal('fetch', request)
+  const wrapper = mount(VideoMedia, { props: { id, model, expiresAt: 1700000000, credential: 'test-key' } })
+  expect(wrapper.text()).toContain('video.expired')
+  expect(wrapper.find('button').exists()).toBe(false)
+  await wrapper.setProps({ expiresAt: new Date(Date.now() + 60000).toISOString(), path: keyPath })
+  await wrapper.get('button').trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('video.expired')
+  expect(wrapper.find('button').exists()).toBe(false)
+  expect(request).toHaveBeenCalledTimes(1)
+  wrapper.unmount()
+})

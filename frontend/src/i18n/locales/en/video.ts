@@ -1,4 +1,12 @@
 export default {
+  balance: 'credits', units: { image: 'image', second: 'sec', request: 'job' },
+  expired: 'This video has expired and is no longer available for download.', imageKey: 'Use a key for {group} with Authorization: Bearer <API_KEY>.',
+  withEdit: 'Image generation / editing', maximum: 'Up to {count} images', createImageKey: 'Create image key',
+  noImages: 'No matching image models', imageErrorList: 'Image catalog unavailable. Please retry.',
+  imageLogin: 'Sign in to view available image models and prices', quotaBalance: 'Enter a credit limit',
+  quotaHint: 'Calculated in account credits. Set 0 for unlimited.', limit5h: '5-hour credit limit', limit1d: 'Daily credit limit', limit7d: '7-day credit limit',
+  resetBalance: 'Reset used credits ({used}) for "{name}" to 0? This cannot be undone.',
+  reference: 'Catalog only', disabled: 'Unavailable', imageGroup: 'Select an image group',
   rmb: '¥{price} / job',
   all: "All",
   text: "Text",
@@ -13,6 +21,7 @@ export default {
   guideKey: "Use a single-group key for {group} with Authorization: Bearer <API_KEY> to check the rate.",
   guidePost: "Post JSON with a unique Idempotency-Key per job and the quoted amount in X-Video-Expected-Cost.",
   guideGet: "Check progress with the same key and task ID. Open the result when complete. Check billing before resubmitting if the receipt is missing.",
+  imageSample: 'Golden morning light filtering through a misty forest, soft backlighting',
   sample: "Morning light in a forest, slow push in",
   login: "Sign in for available video models and prices",
   noOffers: "No matching video models",
@@ -28,7 +37,7 @@ export default {
   imageUse: "Image generation",
   videoUse: "Video generation",
   unavailable: "This model or group is unavailable. Choose again in the model plaza.",
-  oneGroup: "Video jobs require a single video group and are billed per job.",
+  oneGroup: 'Select a video group',
   selectSpec: "Choose an available specification for this model.",
   pendingHint: "Awaiting reconciliation. Do not submit again.",
   mediaLoading: 'Loading video…',
@@ -81,7 +90,7 @@ export default {
   lookupError: 'Could not refresh the status. Automatic checks stopped. Verify the key and task ID and check again.',
   queued: 'Queued', in_progress: 'Generating', completed: 'Video ready', failed: 'Generation failed. Check parameters and billing.', unknown: 'Outcome unknown. Check billing before submitting again.',
   cost: 'Estimated charge of {price} credits', id: 'Task ID', tracking: 'Checking automatically until closed. Use the same key and task ID to resume.',
-  open: 'Open video in a new window', unsafe: 'No safe HTTPS link available. Check again later.',
+  open: 'Open video in a new window', unsafe: 'No playable result. Check the task again later.',
   new: 'New task', resetHint: 'A new task is billed separately and cannot cancel the previous one. Save your ID and check task status and billing first.',
   checked: 'I checked, start a new task', cancel: 'Cancel', restore: 'Look up a task ID with this key', idError: 'Enter the task ID without a URL.', check: 'Check task'
 }

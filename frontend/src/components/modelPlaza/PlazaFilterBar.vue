@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-3">
     <!-- 一级:平台 -->
-    <div class="flex items-start gap-2">
+    <div v-if="platforms.length" class="flex items-start gap-2">
       <span class="w-10 shrink-0 pt-2 text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-dark-500">
         {{ t('modelPlaza.filters.platformLabel') }}
       </span>
@@ -43,19 +43,19 @@
           :key="`group-${g.id}`"
           :aria-pressed="groupId === g.id"
           type="button"
-          class="rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 disabled:grayscale"
+          class="max-w-full rounded-lg px-3 py-1.5 text-sm font-medium [overflow-wrap:anywhere] transition disabled:cursor-not-allowed disabled:opacity-40 disabled:grayscale"
           :class="groupId === g.id ? 'chip-tinted-active' : 'chip-tinted'"
           :style="{ '--chip-accent': platformAccentColor(g.platform) }"
           :disabled="!groupEnabled(g)"
           @click="$emit('update:groupId', g.id)"
         >
-          {{ g.name }}
+          <MediaIcon v-if="g.kind" :kind="g.kind" /> {{ g.name }}
         </button>
       </div>
     </div>
 
     <!-- 三级:倍率(当前组合下不存在的置灰) -->
-    <div class="flex items-start gap-2">
+    <div v-if="rates.length" class="flex items-start gap-2">
       <span class="w-10 shrink-0 pt-2 text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-dark-500">
         {{ t('modelPlaza.filters.rateLabel') }}
       </span>
@@ -125,6 +125,8 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTideTrack } from '@/components/common/tideTrack'
 import Icon from '@/components/icons/Icon.vue'
+import MediaIcon from '@/features/media/MediaIcon.vue'
+import type { Media } from '@/features/media/catalog'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformAccentColor } from '@/utils/platformColors'
 import type { GroupPlatform } from '@/types'
@@ -133,7 +135,7 @@ const props = defineProps<{
   /** 数据中出现的平台(去重排序后)。 */
   platforms: string[]
   /** 全量分组(含平台与生效倍率),三个维度的置灰联动由此推导。 */
-  groups: Array<{ id: number; name: string; platform: string; rates: number[] }>
+  groups: Array<{ id: number; name: string; platform: string; rates: number[]; kind?: Media }>
   /** 全量生效倍率去重升序。 */
   rates: number[]
   platform: string

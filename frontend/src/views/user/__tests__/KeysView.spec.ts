@@ -351,6 +351,23 @@ describe('user KeysView column settings', () => {
     wrapper.unmount()
   })
 
+  it('carries the image size to the key receipt and hides the route description', async () => {
+    const image = { media_type: 'image', unit: 'image', model: 'test-image', group_id: 4,
+      group_name: 'Images', prices: { default: 0.2 }, price_cny: 0.2, sizes: ['square', 'wide'], available: true }
+    directory.mockImplementation(async path => ({ data: path === '/image/models' ? [image] : [] }))
+    getAvailableGroups.mockResolvedValue([{ id: 4, platform: 'openai', name: 'Images', media_type: 'image', description: 'private-route' }])
+    vi.mocked(keysAPI.create).mockResolvedValue({ ...createApiKey(), group_id: 4 })
+    const wrapper = await mountView({ image: image.model, group: '4', size: 'wide' })
+    expect(wrapper.text()).toContain('¥0.20')
+    expect(wrapper.text()).not.toContain('private-route')
+    expect(wrapper.get('#key-form-group').attributes('value')).toBe('4')
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('/v1/images/generations')
+    expect(wrapper.text()).toContain('"size": "wide"')
+    wrapper.unmount()
+  })
+
   it('scopes video actions to groups with actual offers', async () => {
     directory.mockResolvedValue({ data: [{ ...offer, group_id: 2 }] })
     const key = { ...createApiKey(), group_id: 1, group: { id: 1, platform: 'openai', subscription_type: 'standard' } }

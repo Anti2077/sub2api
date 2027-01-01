@@ -1,4 +1,4 @@
-import { https, validModel, type VideoModel } from './pricing'
+import { validModel, type VideoModel } from './pricing'
 
 export class VideoPriceChanged extends Error {}
 export interface Submission { uuid: string; body: string; expected: string }
@@ -8,15 +8,16 @@ export interface Job {
   status: 'queued' | 'in_progress' | 'completed' | 'failed' | 'unknown'
   cost: number
   model: string
+  expires_at?: string | number
   url?: string
 }
 
 export function validId(id: unknown): id is string {
-  return typeof id === 'string' && /^[a-zA-Z0-9_-]+$/.test(id) && id !== 'models'
+  return typeof id === 'string' && /^vid_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)
 }
 
 export function mediaPath(id: string, path: unknown, viaKey = false): path is string {
-  return /^vid_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id) &&
+  return validId(id) &&
     path === (viaKey ? '/v1/videos/' : '/api/v1/video/tasks/') + id + '/content'
 }
 
@@ -50,7 +51,8 @@ export function videoClient(key: string) {
 
   return {
     async catalog(signal: AbortSignal): Promise<VideoModel[]> {
-      const models = (await request('/models', signal))?.data
+      const data = (await request('/models', signal))?.data
+      const models = Array.isArray(data) ? data.filter(m => m?.available !== false && (!m?.media_type || m.media_type === 'video')) : null
       if (!Array.isArray(models) || !models.every(validModel) ||
         new Set(models.map(m => m.model)).size !== models.length) throw new Error('Invalid catalog')
       return models.map(({ model, format, unit, prices }) => ({ model, format, unit, prices }))
@@ -63,9 +65,9 @@ export function videoClient(key: string) {
         typeof job.model !== 'string' || !['queued', 'in_progress', 'completed', 'failed', 'unknown'].includes(job.status)) {
         throw new Error('Invalid job')
       }
-      const { id, status, model, cost, url } = job
-      const allowed = model === 'muse-video-2.0' ? mediaPath(id, url, true) : https(url)
-      return { id, status, model, cost, url: status === 'completed' && allowed && !url.includes(key) ? url : undefined }
+      const { id, status, model, cost, url, expires_at } = job
+      const allowed = mediaPath(id, url, true)
+      return { id, status, model, cost, expires_at, url: status === 'completed' && allowed && !url.includes(key) ? url : undefined }
     }
   }
 }
