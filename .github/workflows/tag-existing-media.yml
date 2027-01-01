@@ -73,10 +73,28 @@ jobs:
             docker buildx imagetools inspect --raw "$IMAGE@$child" > child
             cmp "$arch.json" child
             test "sha256:$(sha256sum child | cut -d' ' -f1)" = "$child"
-            docker pull --platform "linux/$arch" "$IMAGE@$child"
-            docker image inspect "$IMAGE@$child" | jq -e --arg a "$arch" --arg c "$(jq -r .config.digest child)" --arg s "$SOURCE" --arg v "$VERSION" '
-              .[0] | .Architecture==$a and .Id==$c and .Config.Labels["org.opencontainers.image.revision"]==$s and .Config.Labels["org.opencontainers.image.version"]==$v'
           done
+          python3 - <<'PY'
+          import json,hashlib,os,urllib.request as http
+          from pathlib import Path
+          with http.urlopen('https://ghcr.io/token?service=ghcr.io&scope=repository:anti2077/sub2api:pull',timeout=25) as r:
+              pull=json.load(r)['token']
+          for arch in ('amd64','arm64'):
+              config=json.loads(Path(arch+'.json').read_bytes())['config']
+              req=http.Request('https://ghcr.io/v2/anti2077/sub2api/blobs/'+config['digest'])
+              req.add_unredirected_header('Authorization','Bearer '+pull)
+              with http.urlopen(req,timeout=30) as r:
+                  assert r.geturl().startswith('https://')
+                  body=r.read()
+              assert len(body)==config['size']
+              assert 'sha256:'+hashlib.sha256(body).hexdigest()==config['digest']
+              doc=json.loads(body)
+              assert doc['os']=='linux' and doc['architecture']==arch
+              labels=doc['config']['Labels']
+              assert labels['org.opencontainers.image.revision']==os.environ['SOURCE']
+              assert labels['org.opencontainers.image.version']==os.environ['VERSION']
+              print(arch,config['digest'],labels['org.opencontainers.image.revision'])
+          PY
       - name: Tag once without rebuild and verify unchanged index
         run: |
           set -euo pipefail
