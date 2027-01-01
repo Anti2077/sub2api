@@ -14,6 +14,9 @@ import (
 // SKU is private, versioned by the operator. A price record cannot switch it on.
 // Width and height are explicit delivery requirements, never inferred from a tier.
 type SKU struct {
+	kind             string
+	Unit             string   `json:"unit,omitempty"`
+	RetailFen        int      `json:"retail_fen,omitempty"`
 	ID               string   `json:"id"`
 	Model            string   `json:"model"`
 	Group            string   `json:"group"`
@@ -48,7 +51,7 @@ type Rule struct {
 func Kind(model string) string { return profiles[model].Kind }
 func (s SKU) Size() string     { return fmt.Sprintf("%dx%d", s.Width, s.Height) }
 func (s SKU) Mode() string {
-	if Kind(s.Model) == "image" {
+	if s.Kind() == "image" {
 		if s.Images > 0 {
 			return "image_to_image"
 		}
@@ -85,7 +88,7 @@ func (s SKU) Rules() []Rule {
 }
 func (s SKU) Selection() Selection {
 	ratio := s.Ratio
-	if Kind(s.Model) == "image" && len(profiles[s.Model].Ratios) == 0 {
+	if s.Kind() == "image" && Kind(s.Model) != "" && len(profiles[s.Model].Ratios) == 0 {
 		ratio = ""
 	}
 	return Selection{Model: s.Model, Group: s.Group, Ratio: ratio, Quality: s.Quality, Seconds: s.Seconds, Images: s.Images, Videos: s.Videos, Audio: s.Audio, ReferenceSeconds: s.ReferenceSeconds, Frames: s.Frames}
@@ -103,12 +106,21 @@ func (s SKU) Valid() bool {
 	if !ok || e != nil || f != nil || w < 1 || h < 1 || w > 100 || h > 100 || fmt.Sprintf("%d:%d", w, h) != s.Ratio || math.Abs(float64(s.Width*h)/float64(s.Height*w)-1) > .02 {
 		return false
 	}
-	sel := s.Selection()
-	fen, err := EstimateFen(sel)
-	if err != nil || fen != s.Fen {
+	if s.kind != "" {
+		if !s.configuredQuote() {
+			return false
+		}
+	} else if s.Unit != "" || s.RetailFen != 0 {
 		return false
 	}
-	if Kind(s.Model) == "image" {
+	// Existing products keep their verified procurement and restrictions.
+	if s.kind == "" || Kind(s.Model) != "" {
+		fen, err := EstimateFen(s.Selection())
+		if err != nil || fen != s.Fen || Kind(s.Model) != s.Kind() {
+			return false
+		}
+	}
+	if s.Kind() == "image" {
 		if len(s.Formats) == 0 || len(s.Formats) > 3 || s.Frames || s.Audio+s.Videos != 0 {
 			return false
 		}
@@ -161,7 +173,7 @@ func (s SKU) MatchAssets(a []Asset) bool {
 	return len(a) == 0
 }
 func (s SKU) ImageBody(prompt string, assets []Asset) ([]byte, error) {
-	if !s.Valid() || Kind(s.Model) != "image" || !s.MatchAssets(assets) || strings.TrimSpace(prompt) == "" {
+	if !s.Valid() || s.Kind() != "image" || !s.MatchAssets(assets) || strings.TrimSpace(prompt) == "" {
 		return nil, ErrSpec
 	}
 	body := map[string]any{"model": s.Model, "prompt": prompt, "size": s.Size(), "n": 1, "async": false}

@@ -268,11 +268,12 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 			req.Model = model
 		}
 	}
-	if err := validateCompatibleImagesModel(req.Model); err != nil {
+	if !req.Multipart && gjson.GetBytes(body, "variant_id").Exists() {
+		if !req.parseMono() {
+			return nil, errMonoRequest
+		}
+	} else if err := validateCompatibleImagesModel(req.Model); err != nil {
 		return nil, err
-	}
-	if !req.IsMonoImage() && !req.Multipart && gjson.GetBytes(body, "variant_id").Exists() {
-		return nil, errMonoRequest
 	}
 	if req.IsMonoImage() && monoToken(c.Request.Header) == "" {
 		return nil, fmt.Errorf("mono image requires X-Image-Request-Id (lowercase UUIDv4)")
@@ -283,15 +284,33 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 			return nil, errMonoRequest
 		}
 		if len(prices) == 1 {
-			expected, e := strconv.ParseFloat(prices[0], 64)
 			k := getAPIKeyFromContext(c)
-			if e != nil || len(prices[0]) > 32 || expected != 0.20 || k == nil || k.IsMultiGroup() || !imageGroupPriced(k.Group, req.Model, req.Size) {
+			if k == nil || k.IsMultiGroup() || !matchesImagePrice(prices, imageRetail(k.Group, req.Model, req.Size)) {
 				return nil, ErrImagePriceChanged
 			}
 		}
 	}
-	if req.IsMonoImage() && (!req.parseMono() || req.mono.ID != monoImageVariant && len(c.Request.Header.Values("X-Image-Expected-Cost")) != 1) {
+	if req.IsMonoImage() && req.mono == nil && !req.parseMono() {
 		return nil, errMonoRequest
+	}
+	if req.mono != nil && req.mono.ID != monoImageVariant {
+		// An explicit SKU must be visible to this key. Validate the complete
+		// selection again on the actual supplier immediately before purchase.
+		rows, err := s.KeyImageModels(c.Request.Context(), getAPIKeyFromContext(c), "")
+		if err != nil {
+			return nil, errMonoRequest
+		}
+		matched := false
+		for _, row := range rows {
+			for _, v := range row.Variants {
+				if row.Model == req.Model && v.Available && v.ID == req.mono.ID && v.Size == req.Size && v.Quality == req.mono.Quality && v.Ratio == req.mono.Ratio {
+					matched = true
+				}
+			}
+		}
+		if !matched {
+			return nil, errMonoRequest
+		}
 	}
 	req.SizeTier = normalizeOpenAIImageSizeTier(req.Size)
 	req.RequiredCapability = classifyOpenAIImagesCapability(req)
@@ -805,15 +824,15 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesAPIKey(
 	if mapped := strings.TrimSpace(channelMappedModel); mapped != "" {
 		requestModel = mapped
 	}
-	if err := validateCompatibleImagesModel(requestModel); err != nil {
+	if err := validateCompatibleImagesModel(requestModel); err != nil && !parsed.IsMonoImage() {
 		return nil, err
 	}
 	upstreamModel := account.GetMappedModel(requestModel)
-	if err := validateCompatibleImagesModel(upstreamModel); err != nil {
+	if err := validateCompatibleImagesModel(upstreamModel); err != nil && !parsed.IsMonoImage() {
 		return nil, err
 	}
 	SetOpsUpstreamModel(c, upstreamModel)
-	if parsed.IsMonoImage() || isMonoImageModel(requestModel) || isMonoImageModel(upstreamModel) || isMonoImageBase(account) {
+	if _, explicit := account.Extra[MediaCatalogExtraKey]; explicit || parsed.IsMonoImage() || isMonoImageModel(requestModel) || isMonoImageModel(upstreamModel) || isMonoImageBase(account) {
 		if !parsed.IsMonoImage() || requestModel != parsed.Model || upstreamModel != parsed.Model {
 			return nil, errMonoRequest
 		}

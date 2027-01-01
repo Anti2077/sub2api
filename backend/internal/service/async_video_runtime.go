@@ -175,7 +175,7 @@ func (s *OpenAIGatewayService) SubmitVideo(ctx context.Context, k *APIKey, token
 	if matched {
 		quote.Purchase = float64(spec.Fen) / 100
 	}
-	if err != nil || quote.Charge < quote.Purchase {
+	if err != nil || quote.Purchase <= 0 || quote.Charge < quote.Purchase {
 		return VideoReceipt{}, asyncvideo.ErrRequest
 	}
 	// A UI confirmation authorizes only the displayed total. Resolve old
@@ -195,7 +195,7 @@ func (s *OpenAIGatewayService) SubmitVideo(ctx context.Context, k *APIKey, token
 	if matched && !s.checkMonoAssets(ctx, o.account, spec, input.Assets) {
 		return VideoReceipt{}, asyncvideo.ErrRequest
 	}
-	j, fresh, err := v.jobs.ReserveVideo(ctx, VideoJob{Variant: spec.ID, Width: spec.Width, Height: spec.Height, ReferenceSeconds: spec.ReferenceSeconds, ID: "vid_" + uuid.NewString(), MonoMedia: asyncvideo.IsMono(o.account.GetCredential("base_url")), Token: token, Hash: hash, Fingerprint: videoFingerprint(o.account), Model: input.Model, Resolution: input.Resolution, Ratio: input.Ratio, Unit: o.tariff.Unit, UserID: k.UserID, KeyID: k.ID, GroupID: *k.GroupID, AccountID: o.account.ID, Seconds: input.Length(), Multiplier: o.multiplier, Quote: quote})
+	j, fresh, err := v.jobs.ReserveVideo(ctx, VideoJob{Variant: spec.ID, Width: spec.Width, Height: spec.Height, ReferenceSeconds: spec.ReferenceSeconds, ID: "vid_" + uuid.NewString(), MonoMedia: o.account.receiptProtocol(), Token: token, Hash: hash, Fingerprint: videoFingerprint(o.account), Model: input.Model, Resolution: input.Resolution, Ratio: input.Ratio, Unit: o.tariff.Unit, UserID: k.UserID, KeyID: k.ID, GroupID: *k.GroupID, AccountID: o.account.ID, Seconds: input.Length(), Multiplier: o.multiplier, Quote: quote})
 	if err != nil {
 		return VideoReceipt{}, err
 	}
@@ -301,7 +301,7 @@ func (v *VideoRuntime) PollOne(ctx context.Context) (bool, error) {
 		switch {
 		case e != nil && !errors.Is(e, ErrAccountNotFound):
 			r.Status = asyncvideo.Running
-		case e == nil && a != nil && a.ID == j.AccountID && a.IsActive() && a.Schedulable && a.IsOpenAIApiKey() && a.IsVideoOnly() && a.matchesSchedulingGroup(&j.GroupID) && videoFingerprint(a) == j.Fingerprint:
+		case e == nil && a != nil && a.ID == j.AccountID && a.IsActive() && a.Schedulable && a.IsOpenAIApiKey() && a.IsVideoOnly() && a.matchesSchedulingGroup(&j.GroupID) && a.receiptProtocol() == j.MonoMedia && videoFingerprint(a) == j.Fingerprint:
 			if cfg, ce := a.videoConfig(); ce == nil && cfg.Enabled {
 				result, pe := v.gateway.exchangeVideo(work, a, j.UpstreamID, nil)
 				if pe == nil {

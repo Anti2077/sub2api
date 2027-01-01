@@ -122,6 +122,13 @@ func TestMonoImage(t *testing.T) {
 	r, e := s.ParseOpenAIImagesRequest(c, []byte(input))
 	require.NoError(t, e)
 	require.Equal(t, OpenAIImagesCapabilityAPIKey, r.RequiredCapability)
+	for _, user := range []*User{nil, {ID: 4, Status: "inactive"}, {ID: 5, Status: StatusActive}, {ID: 4, Status: StatusActive, RestrictPublicGroups: true}} {
+		k.User = user
+		_, denial := s.ForwardImages(t.Context(), c, a, []byte(input), r, "")
+		require.ErrorIs(t, denial, errMonoRequest)
+		require.Zero(t, tr.posts)
+	}
+	k.User = &User{ID: 4, Status: StatusActive}
 	out, e := s.ForwardImages(t.Context(), c, a, []byte(input), r, "")
 	require.NoError(t, e)
 	require.Equal(t, "validated", store.last.State)

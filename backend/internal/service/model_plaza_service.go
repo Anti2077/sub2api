@@ -22,6 +22,7 @@ type PlazaOfficialPricing struct {
 
 // PlazaModel 模型广场中单个模型条目：按实收口径合成的展示定价 + 官方参考价。
 type PlazaModel struct {
+	Media               *MediaProduct
 	ModelRateMultiplier *float64
 	Name                string
 	Platform            string
@@ -68,6 +69,7 @@ type PlazaGroup struct {
 // 模型枚举来自渠道配置；token 模型的展示单价与阶梯由 BillingService 的阶梯表
 // 查询给出（与扣费走同一条解析链与计费函数），图片/按次模型沿用渠道/分组档位价。
 type ModelPlazaService struct {
+	media          *OpenAIGatewayService
 	channelRepo    ChannelRepository
 	groupRepo      GroupRepository
 	pricingService *PricingService
@@ -90,6 +92,12 @@ func NewModelPlazaService(
 		billingService: billingService,
 		resolver:       resolver,
 	}
+}
+
+func ProvideModelPlazaService(channels ChannelRepository, groups GroupRepository, pricing *PricingService, billing *BillingService, resolver *ModelPricingResolver, media *OpenAIGatewayService) *ModelPlazaService {
+	s := NewModelPlazaService(channels, groups, pricing, billing, resolver)
+	s.media = media
+	return s
 }
 
 // ListGroups 返回模型广场数据：每个活跃分组附带其可用模型与定价。
@@ -205,10 +213,17 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 		}
 	}
 
+	directory, err := s.media.MediaDirectory(ctx, groups)
+	if err != nil {
+		return nil, err
+	}
 	officialMemo := make(map[string]*PlazaOfficialPricing)
 	out := make([]PlazaGroup, 0, len(order))
 	for _, gid := range order {
 		pg := byGroup[gid]
+		if items, managed := directory[gid]; managed {
+			pg.Models = items.mergePlaza(groupEnt[gid], pg.Models)
+		}
 		if len(pg.Models) == 0 {
 			continue
 		}
@@ -220,6 +235,9 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 		})
 		g := groupEnt[gid]
 		for j := range pg.Models {
+			if pg.Models[j].Media != nil {
+				continue
+			}
 			if rate, ok := g.modelRate(pg.Models[j].Name); ok {
 				pg.Models[j].ModelRateMultiplier = &rate
 			}

@@ -71,3 +71,15 @@ func TestMonoVideoVariantTotals(t *testing.T) {
 	require.False(t, ManagedVideo("h3"))
 	require.False(t, ManagedVideo("magi-2.5-pack"))
 }
+
+func TestMonoMixedPlazaPreservesUnrelatedOffers(t *testing.T) {
+	g := &Group{Platform: PlatformOpenAI, ModelAllowlist: GroupModelAllowlist{Enabled: true, Models: []string{"neutral", "text"}}}
+	old := []PlazaModel{{Name: "neutral"}, {Name: "text"}, {Name: "unlisted"}}
+	m := &MediaGroup{reserved: map[string]bool{"neutral": true}}
+	require.Equal(t, old[1:2], m.mergePlaza(g, old))
+	m.Products = []MediaProduct{{Model: "neutral", MediaType: "video", Available: true}}
+	rows := m.mergePlaza(g, old)
+	require.Len(t, rows, 2)
+	require.Equal(t, &m.Products[0], rows[0].Media)
+	require.Equal(t, old[1], rows[1])
+}

@@ -16,8 +16,8 @@ import (
 // enters the reservation. A receipt is recorded independently of both.
 func monoVideoCatalog(a *Account, t asyncvideo.Tariff, public asyncvideo.Model) asyncvideo.Model {
 	filtered := map[string]float64{}
-	for _, spec := range monomedia.Parse(a.Extra[MonoVariantsExtraKey]) {
-		if spec.Model != public.Model || monomedia.Kind(spec.Model) != "video" || public.Format != "prompt" {
+	for _, spec := range a.mediaSKUs() {
+		if spec.Model != public.Model || spec.Kind() != "video" || public.Format != "prompt" {
 			continue
 		}
 		p := public.Prices[spec.Quality]
@@ -28,7 +28,7 @@ func monoVideoCatalog(a *Account, t asyncvideo.Tariff, public asyncvideo.Model) 
 		charge := videoTotal(p, units)
 		ceiling := videoTotal(t.Costs[spec.Quality], units)
 		cost := float64(spec.Fen) / 100
-		if charge <= cost || ceiling < cost || spec.Model == museVideoModel && (charge != musePriceCNY || public.Unit != "request") {
+		if pinned := videoSpecs[spec.Model]; charge <= cost || spec.RetailFen == 0 && ceiling < cost || pinned.Retail > 0 && (charge != pinned.Retail || public.Unit != "request" || spec.Quality != pinned.Resolution) {
 			continue
 		}
 		filtered[spec.Quality] = p
@@ -51,7 +51,7 @@ func monoVideoInfo(m asyncvideo.Model) *VideoCapabilities {
 		if m.Unit == "second" {
 			total = videoTotal(price, s.Seconds)
 		}
-		c.Variants = append(c.Variants, MediaVariant{ID: s.ID, Mode: s.Mode(), Resolution: s.Quality, Seconds: s.Seconds, Ratio: s.Ratio, Assets: s.Rules(), Unit: m.Unit, Price: price, Cost: total, TotalCost: total, PriceCNY: total, TotalCNY: total, Available: true})
+		c.Variants = append(c.Variants, MediaVariant{ID: s.ID, Mode: s.Mode(), Resolution: s.Quality, Seconds: s.Seconds, Ratio: s.Ratio, Assets: s.Rules(), Unit: m.Unit, Price: price, Cost: total, TotalCost: total, PriceCNY: price, TotalCNY: total, Available: true})
 		if !slices.Contains(c.Resolutions, s.Quality) {
 			c.Resolutions = append(c.Resolutions, s.Quality)
 		}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/asyncvideo"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/monomedia"
 )
 
 const VideoAdapterExtraKey = "video_adapter"
@@ -16,6 +17,12 @@ const VideoAdapterExtraKey = "video_adapter"
 func (a *Account) IsVideoOnly() bool {
 	if a == nil {
 		return false
+	}
+	if raw, ok := a.Extra[MediaCatalogExtraKey]; ok {
+		c, err := monomedia.ReadCatalog(raw)
+		_, legacy := a.Extra[VideoAdapterExtraKey]
+		_, variants := a.Extra[MonoVariantsExtraKey]
+		return err != nil || variants || legacy || !c.Enabled || c.Type != "image"
 	}
 	raw := a.Extra[VideoAdapterExtraKey]
 	if raw == nil {
@@ -30,6 +37,12 @@ func (a *Account) IsVideoOnly() bool {
 }
 
 func (a *Account) videoConfig() (asyncvideo.Config, error) {
+	if c, ok := a.mediaCatalog(); ok {
+		if c.Protocol == "" {
+			return asyncvideo.Config{}, asyncvideo.ErrConfig
+		}
+		return catalogVideoConfig(c), nil
+	}
 	cfg, err := asyncvideo.Parse(a.Extra[VideoAdapterExtraKey])
 	if err != nil || !cfg.Enabled {
 		return cfg, err
@@ -44,7 +57,17 @@ func (a *Account) videoConfig() (asyncvideo.Config, error) {
 }
 
 func (s *adminServiceImpl) validateVideoAccount(ctx context.Context, a *Account, groups []int64) error {
-	if a.Extra[VideoAdapterExtraKey] == nil {
+	if c, ok := a.mediaCatalog(); ok {
+		if c.Protocol == "" {
+			return infraerrors.BadRequest("INVALID_MEDIA_CATALOG", "Unsupported media protocol or invalid media variants")
+		}
+		if !c.Enabled {
+			return nil
+		}
+		if len(groups) != 1 {
+			return infraerrors.BadRequest("INVALID_MEDIA_GROUP", "Select one dedicated media group")
+		}
+	} else if a.Extra[VideoAdapterExtraKey] == nil {
 		return nil
 	}
 	cfg, err := a.videoConfig()
@@ -86,7 +109,7 @@ func (s *OpenAIGatewayService) exchangeVideo(ctx context.Context, a *Account, id
 		}
 	}
 	ctx = WithHTTPUpstreamPublicHostsOnly(WithHTTPUpstreamRedirectsDisabled(ctx))
-	return asyncvideo.Exchange(ctx, func(req *http.Request) (*http.Response, error) {
+	return asyncvideo.ExchangeProtocol(ctx, func(req *http.Request) (*http.Response, error) {
 		return s.httpUpstream.Do(req, proxy, a.ID, a.Concurrency)
-	}, base, a.GetOpenAIApiKey(), id, input)
+	}, base, a.GetOpenAIApiKey(), id, input, a.receiptProtocol())
 }

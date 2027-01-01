@@ -1,0 +1,13 @@
+{
+  "h3": {"max_by_tier":{"2k":15}},
+  "hw": {"minimum":4},
+  "sd-2.5-lz": {"min_by_tier":{"480p":13}},
+  "hh-1-edit": {"required_videos":1},
+  "wan3.0-r2v-1080p": {"needs_reference":true},
+  "sd-2.6-flash-480c": {"clip_requires_image":true},
+  "sd-2.6-flash-gf": {"clip_requires_image":true},
+  "muse-video-2.0": {"mode_rules":true},
+  "magi-2.5-pack": {"conflicting_price":true},
+  "sd-2.6-flash-hj": {"reference_fen":12},
+  "sd-2.5-flash-hj": {"reference_fen":16,"reference_by_tier":{"480p":8}}
+}

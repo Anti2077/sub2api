@@ -55,6 +55,7 @@ func variantCases(t *testing.T) []variantCase {
 }
 
 type variantVendor struct {
+	protocol string
 	service.HTTPUpstream
 	variantCase
 	t                               *testing.T
@@ -70,6 +71,17 @@ func (v *variantVendor) configure(g *service.Group, a *service.Account) {
 	a.Credentials["model_mapping"] = map[string]any{s.Model: s.Model}
 	if a.Extra == nil {
 		a.Extra = map[string]any{}
+	}
+	if v.protocol != "" {
+		kind := "video"
+		if s.Seconds == 0 {
+			kind = "image"
+			price := float64(s.RetailFen) / 100
+			g.ImagePrice1K = &price
+		}
+		a.Credentials["base_url"] = "https://edge.example.org/v1"
+		a.Extra = map[string]any{service.MediaCatalogExtraKey: map[string]any{"enabled": v.mode != "off", "protocol": v.protocol, "media_type": kind, "variants": []monomedia.SKU{s}}}
+		return
 	}
 	a.Extra[service.MonoVariantsExtraKey] = map[string]any{"enabled": v.mode != "off", "variants": []monomedia.SKU{s}}
 	if s.Seconds == 0 {
@@ -176,7 +188,11 @@ func (v *variantVendor) Do(r *http.Request, proxy string, account int64, _ int) 
 		v.delivered = v.fixture(s.Formats[0], w, h, 0)
 		return reply(200, "image/"+s.Formats[0], v.delivered)
 	}
-	require.Equal(t, "ops.monoai.cc", r.URL.Host)
+	if v.protocol != "" {
+		require.Equal(t, "edge.example.org", r.URL.Host)
+	} else {
+		require.Equal(t, "ops.monoai.cc", r.URL.Host)
+	}
 	require.Equal(t, "Bearer mock-upstream", r.Header.Get("Authorization"))
 	path := "/v1/videos"
 	if s.Seconds == 0 {

@@ -1737,6 +1737,7 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		// 生图尺寸档位在候选过滤阶段按本投影判定，裁掉后受限账号会接到不允许的档位。
 		service.AccountExtraOpenAIImageSizeTiers,
 		service.MonoVariantsExtraKey,
+		service.MediaCatalogExtraKey,
 		// ollama_cloud 空 mapping 的出站白名单必须进投影：候选过滤的
 		// Account.IsModelSupported 以它为白名单（无清单即 deny-all）。
 		// 裁掉它，白名单账号会在选号阶段被整体误判为 model_not_supported，
@@ -1774,7 +1775,7 @@ func filterSchedulerExtra(extra map[string]any) map[string]any {
 		"grok_usage_snapshot",
 	}
 	filtered := make(map[string]any)
-	if (&service.Account{Extra: extra}).IsVideoOnly() {
+	if _, explicit := extra[service.MediaCatalogExtraKey]; !explicit && (&service.Account{Extra: extra}).IsVideoOnly() {
 		filtered[service.VideoAdapterExtraKey] = map[string]any{"enabled": true}
 	}
 	for _, key := range keys {

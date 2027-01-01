@@ -194,7 +194,7 @@ func settleVideo(ctx context.Context, tx *sql.Tx, j service.VideoJob, success bo
 		return err
 	}
 	mode, media, endpoint := string(service.BillingModeVideo), "video", "/v1/videos"
-	log := &service.UsageLog{UserID: j.UserID, APIKeyID: j.KeyID, AccountID: j.AccountID, GroupID: &j.GroupID, RequestID: j.ID, Model: j.Model, RequestedModel: j.Model, TotalCost: j.Quote.Base, ActualCost: j.Quote.Charge, AccountStatsCost: &j.Quote.Purchase, RateMultiplier: j.Multiplier, BillingMode: &mode, MediaType: &media, InboundEndpoint: &endpoint, VideoCount: 1, VideoResolution: &j.Resolution, VideoDurationSeconds: &j.Seconds, RequestType: service.RequestTypeSync, CreatedAt: time.Now()}
+	log := &service.UsageLog{UserID: j.UserID, APIKeyID: j.KeyID, AccountID: j.AccountID, GroupID: &j.GroupID, RequestID: j.ID, Model: j.Model, RequestedModel: j.Model, TotalCost: j.Quote.Base, ActualCost: j.Quote.Charge, AccountStatsCost: &j.Quote.Purchase, RateMultiplier: j.Multiplier, BillingMode: &mode, BillingTier: &j.Unit, MediaType: &media, InboundEndpoint: &endpoint, VideoCount: 1, VideoResolution: &j.Resolution, VideoDurationSeconds: &j.Seconds, RequestType: service.RequestTypeSync, CreatedAt: time.Now()}
 	inserted, err := (&usageLogRepository{}).createSingle(ctx, tx, log)
 	if err != nil {
 		return err

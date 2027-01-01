@@ -1,6 +1,8 @@
 package service
 
 import (
+	_ "embed"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -9,32 +11,39 @@ import (
 )
 
 const monoMediaHost = "bd-canvas-migration-sg-20260814-1348939546.cos.ap-singapore.myqcloud.com"
-const magiVideoModel = "magi-2-pack"
 const monoImageModel = "sr-5.5"
 
 // Only these text-only SKUs have a customer playback policy. A supplier
 // catalog entry alone cannot enable an offer or authorize a price.
+//
+//go:embed media_legacy_video.json
+var legacyVideoData []byte
+
 type videoSpec struct {
-	id, brand, icon, resolution string
-	seconds                     int
-	cost                        float64
+	ID, Brand, Icon, Resolution string
+	Seconds                     int
+	Cost, Retail                float64
+	ReceiptsOnly                bool `json:"receipts_only"`
 }
 
-var videoSpecs = map[string]videoSpec{
-	museVideoModel: {"muse-720-5-landscape", "Muse", "muse", "720p", 5, 0.40},
-	magiVideoModel: {"magi-1080-7-landscape", "MAGI", "magi", "1080p", 7, 4.68},
-}
+var videoSpecs = func() map[string]videoSpec {
+	var specs map[string]videoSpec
+	if err := json.Unmarshal(legacyVideoData, &specs); err != nil {
+		panic(err)
+	}
+	return specs
+}()
 
 func ManagedVideo(model string) bool { _, ok := videoSpecs[model]; return ok }
 func videoExpired(at int64) bool     { return at != 0 && at <= time.Now().Unix() }
 func validManagedInput(r asyncvideo.Request) bool {
 	spec, ok := videoSpecs[r.Model]
-	return ok && (r.VariantID == "" || r.VariantID == spec.id) && r.Length() == spec.seconds && r.Resolution == spec.resolution && r.Ratio == "16:9" && len(r.Images) == 0 && len(r.Content) == 0
+	return ok && (r.VariantID == "" || r.VariantID == spec.ID) && r.Length() == spec.Seconds && r.Resolution == spec.Resolution && r.Ratio == "16:9" && len(r.Images) == 0 && len(r.Content) == 0
 }
 
 func (spec videoSpec) matchesSupplier(model string) bool {
-	fen, err := monomedia.EstimateFen(monomedia.Selection{Group: "特价视频专线", Model: model, Quality: spec.resolution, Ratio: "16:9", Seconds: spec.seconds})
-	return err == nil && float64(fen)/100 == spec.cost
+	fen, err := monomedia.EstimateFen(monomedia.Selection{Group: "特价视频专线", Model: model, Quality: spec.Resolution, Ratio: "16:9", Seconds: spec.Seconds})
+	return err == nil && float64(fen)/100 == spec.Cost
 }
 
 // Public variants contain only retail prices. The balance charge can differ
@@ -83,13 +92,13 @@ func videoModelInfo(m asyncvideo.Model) KeyVideoModel {
 		return out
 	}
 	if spec, ok := videoSpecs[m.Model]; ok {
-		charge := m.Prices[spec.resolution]
+		charge := m.Prices[spec.Resolution]
 		cny := charge
-		if m.Model == museVideoModel {
-			cny = musePriceCNY
+		if spec.Retail > 0 {
+			cny = spec.Retail
 		}
-		variant := MediaVariant{ID: spec.id, Mode: "text_to_video", Resolution: spec.resolution, Seconds: spec.seconds, Ratio: "16:9", Assets: []monomedia.Rule{}, Unit: m.Unit, Price: charge, Cost: charge, TotalCost: charge, PriceCNY: cny, TotalCNY: cny, Available: true}
-		out.VideoCapabilities = &VideoCapabilities{Variants: []MediaVariant{variant}, MediaType: "video", Brand: spec.brand, IconKey: spec.icon, Available: true, Resolutions: []string{spec.resolution}, Durations: []int{spec.seconds}, Ratios: []string{"16:9"}}
+		variant := MediaVariant{ID: spec.ID, Mode: "text_to_video", Resolution: spec.Resolution, Seconds: spec.Seconds, Ratio: "16:9", Assets: []monomedia.Rule{}, Unit: m.Unit, Price: charge, Cost: charge, TotalCost: charge, PriceCNY: cny, TotalCNY: cny, Available: true}
+		out.VideoCapabilities = &VideoCapabilities{Variants: []MediaVariant{variant}, MediaType: "video", Brand: spec.Brand, IconKey: spec.Icon, Available: true, Resolutions: []string{spec.Resolution}, Durations: []int{spec.Seconds}, Ratios: []string{"16:9"}}
 	}
 	return out
 }
@@ -104,17 +113,12 @@ func VideoCatalogWithCapabilities(ms []asyncvideo.Model) []KeyVideoModel {
 // Mixed and wildcard groups keep their platform icon.
 func MediaCategory(model string) (kind, brand, icon string) {
 	if spec, ok := videoSpecs[model]; ok {
-		return "video", spec.brand, spec.icon
+		return "video", spec.Brand, spec.Icon
 	}
 	if model == monoImageModel {
 		return "image", "Seedream", "seedream"
 	}
 	if kind := monomedia.Kind(model); kind != "" {
-		for _, pair := range [][2]string{{"sr-", "Seedream"}, {"sd-", "Seedance"}, {"muse-", "Muse"}, {"kling-", "Kling"}, {"z-img", "ZImage"}, {"wan", "Wan"}, {"magi-", "MAGI"}, {"m-img", "Image2"}, {"gpt-img", "Image2"}, {"nb-", "NanoBanana"}, {"hw", "HappyWan"}} {
-			if strings.HasPrefix(model, pair[0]) {
-				return kind, pair[1], strings.ToLower(pair[1])
-			}
-		}
 		return kind, "", ""
 	}
 	if strings.Contains(model, "*") {

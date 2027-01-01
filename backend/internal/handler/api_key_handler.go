@@ -20,6 +20,7 @@ import (
 
 // APIKeyHandler handles API key-related requests
 type APIKeyHandler struct {
+	media         *service.OpenAIGatewayService
 	apiKeyService *service.APIKeyService
 }
 
@@ -28,6 +29,12 @@ func NewAPIKeyHandler(apiKeyService *service.APIKeyService) *APIKeyHandler {
 	return &APIKeyHandler{
 		apiKeyService: apiKeyService,
 	}
+}
+
+func ProvideAPIKeyHandler(keys *service.APIKeyService, media *service.OpenAIGatewayService) *APIKeyHandler {
+	h := NewAPIKeyHandler(keys)
+	h.media = media
+	return h
 }
 
 // CreateAPIKeyRequest represents the create API key request payload
@@ -336,9 +343,30 @@ func (h *APIKeyHandler) GetAvailableGroups(c *gin.Context) {
 		return
 	}
 
+	directory, err := h.media.MediaDirectory(c.Request.Context(), groups)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
 	out := make([]dto.AvailableGroup, 0, len(groups))
 	for i := range groups {
-		out = append(out, dto.AvailableGroupFromService(&groups[i], c.GetHeader("Accept-Language")))
+		row := dto.AvailableGroupFromService(&groups[i], c.GetHeader("Accept-Language"))
+		if entry, ok := directory[groups[i].ID]; ok {
+			items := entry.Products
+			row.MediaModels = &items
+			row.MediaType = ""
+			for _, p := range items {
+				if len(items) != len(groups[i].ModelAllowlist.Models) {
+					break
+				}
+				if row.MediaType != "" && row.MediaType != p.MediaType {
+					row.MediaType = ""
+					break
+				}
+				row.MediaType = p.MediaType
+			}
+		}
+		out = append(out, row)
 	}
 	response.Success(c, out)
 }

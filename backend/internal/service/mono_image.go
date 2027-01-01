@@ -73,7 +73,7 @@ func validMonoImage(r *OpenAIImagesRequest) bool {
 	return in.Model == r.Model && strings.TrimSpace(in.Prompt) == r.Prompt && in.N == 1 && in.Size == r.Size && (in.Quality == "" || in.Quality == "1k") && (in.Format == "" || in.Format == "b64_json")
 }
 func isMonoImageBase(a *Account) bool {
-	return a != nil && asyncvideo.IsMono(a.GetCredential("base_url"))
+	return a.receiptProtocol()
 }
 func monoImageAccount(ctx context.Context, a *Account, gid int64) bool {
 	if !isMonoImageBase(a) || !a.IsOpenAIApiKey() || a.ProxyID != nil || a.GetOpenAIApiKey() == "" || len(a.GroupIDs) != 1 || a.GroupIDs[0] != gid || !a.IsSchedulableForModelWithContext(ctx, monoImageModel) || !a.SupportsOpenAIImageSizeTier("1K") {
@@ -91,7 +91,7 @@ func monoImagePrice(g *Group) float64 {
 	}
 	p := *g.ImagePrice1K
 	fen, err := monomedia.EstimateFen(imageSelection())
-	if p != 0.20 || err != nil || fen != 16 {
+	if p != float64(legacyImageRetailFen)/100 || err != nil || fen != 16 {
 		return 0
 	}
 	return p
@@ -100,7 +100,7 @@ func monoImagePrice(g *Group) float64 {
 type UserImageModel struct {
 	Variants       []MediaVariant     `json:"variants"`
 	DisabledReason string             `json:"disabled_reason"`
-	PriceCNY       float64            `json:"price_cny"`
+	PriceCNY       float64            `json:"price_cny,omitempty"`
 	GroupID        int64              `json:"group_id"`
 	GroupName      string             `json:"group_name"`
 	Model          string             `json:"model"`
@@ -128,7 +128,7 @@ func (s *OpenAIGatewayService) UserImageModels(ctx context.Context, keys *APIKey
 }
 
 func (s *OpenAIGatewayService) KeyImageModels(ctx context.Context, k *APIKey, lang string) ([]UserImageModel, error) {
-	if s == nil || s.accountRepo == nil || !k.AsyncVideoGroup() || k.ID <= 0 || k.UserID <= 0 || k.User == nil || k.User.ID != k.UserID || !k.User.IsActive() {
+	if s == nil || s.accountRepo == nil || !k.AsyncVideoGroup() || k.ID <= 0 || k.UserID <= 0 || k.User == nil || k.User.ID != k.UserID || !k.User.IsActive() || !k.User.CanBindGroup(k.Group.ID, k.Group.IsExclusive) {
 		return nil, errMonoRequest
 	}
 	return s.imageOffers(ctx, []Group{*k.Group}, lang)
@@ -137,7 +137,7 @@ func (s *OpenAIGatewayService) imageOffers(ctx context.Context, groups []Group, 
 	out := make([]UserImageModel, 0)
 	for i := range groups {
 		g := &groups[i]
-		if !g.ModelAllowlistEnabled() || len(g.ModelAllowlist.Models) != 1 || !isMonoImageModel(g.ModelAllowlist.Models[0]) {
+		if !g.ModelAllowlistEnabled() || len(g.ModelAllowlist.Models) != 1 || !g.ImageCountBilling || !g.ImageRateIndependent {
 			continue
 		}
 		mult, err := s.mediaBalanceMultiplier(ctx)
@@ -257,7 +257,7 @@ func (s *OpenAIGatewayService) monoImageBytes(ctx context.Context, a *Account, r
 func (s *OpenAIGatewayService) monoGenerate(ctx context.Context, a *Account, prompt string, p *ImagePurchase, spec monomedia.SKU, assets []monomedia.Asset) ([]byte, error) {
 	ctx = WithHTTPUpstreamPublicHostsOnly(WithHTTPUpstreamRedirectsDisabled(ctx))
 	base, err := s.validateUpstreamBaseURL(a.GetCredential("base_url"))
-	if err != nil || !asyncvideo.IsMono(base) {
+	if err != nil || !a.receiptProtocol() {
 		return nil, errMonoRequest
 	}
 	endpoint := buildOpenAIImagesGenerationsURLForMono(base)
@@ -294,7 +294,7 @@ func (s *OpenAIGatewayService) monoGenerate(ctx context.Context, a *Account, pro
 				p.State = "download_failed"
 			}
 			var terminal ImagePurchase
-			if spec.ID != monoImageVariant && (!terminal.capture(data, a.GetOpenAIApiKey()) || terminal.Cost == nil || *terminal.Cost != float64(spec.Fen)/100 || p.Cost == nil || *p.Cost != *terminal.Cost) {
+			if (spec.ID != monoImageVariant || spec.RetailFen > 0) && (!terminal.capture(data, a.GetOpenAIApiKey()) || terminal.Cost == nil || *terminal.Cost != float64(spec.Fen)/100 || p.Cost == nil || *p.Cost != *terminal.Cost) {
 				p.State = "invalid_result"
 				return nil, errMonoResult
 			}
@@ -322,12 +322,21 @@ func buildOpenAIImagesGenerationsURLForMono(base string) string {
 }
 func (s *OpenAIGatewayService) forwardMonoImage(ctx context.Context, c *gin.Context, a *Account, r *OpenAIImagesRequest) (*OpenAIForwardResult, error) {
 	k := getAPIKeyFromContext(c)
-	if k == nil || !k.AsyncVideoGroup() || !r.parseMono() {
+	if k == nil || !k.AsyncVideoGroup() || k.User == nil || !k.User.IsActive() || k.User.ID != k.UserID || !k.User.CanBindGroup(k.Group.ID, k.Group.IsExclusive) || !r.parseMono() {
 		return nil, errMonoRequest
 	}
 	spec, ok := r.mono.match(monoImageSKUs(ctx, a, k.Group))
 	if !ok {
 		return nil, errMonoRequest
+	}
+	price := imageRetail(k.Group, spec.Model, spec.Size())
+	if price <= 0 || (spec.RetailFen > 0 && price != float64(spec.RetailFen)/100) {
+		return nil, ErrImagePriceChanged
+	}
+	if spec.RetailFen > 0 || c.GetHeader("X-Image-Expected-Cost") != "" {
+		if !matchesImagePrice(c.Request.Header.Values("X-Image-Expected-Cost"), price) {
+			return nil, ErrImagePriceChanged
+		}
 	}
 	mult, e := s.mediaBalanceMultiplier(ctx)
 	if e != nil || mult != 1 {
@@ -368,5 +377,5 @@ func (s *OpenAIGatewayService) forwardMonoImage(ctx context.Context, c *gin.Cont
 	}
 	c.Header("Cache-Control", "private, no-store")
 	c.JSON(200, gin.H{"created": time.Now().Unix(), "data": []gin.H{{"b64_json": base64.StdEncoding.EncodeToString(img)}}})
-	return &OpenAIForwardResult{RequestID: p.RequestID, Model: spec.Model, UpstreamModel: spec.Model, ImageEndpoint: true, ImageCount: 1, ImageSize: normalizeOpenAIImageSizeTier(spec.Size()), ImageInputSize: spec.Size(), ImageOutputSizes: []string{spec.Size()}, Duration: time.Since(start)}, nil
+	return &OpenAIForwardResult{mediaCharge: price, RequestID: p.RequestID, Model: spec.Model, UpstreamModel: spec.Model, ImageEndpoint: true, ImageCount: 1, ImageSize: normalizeOpenAIImageSizeTier(spec.Size()), ImageInputSize: spec.Size(), ImageOutputSizes: []string{spec.Size()}, Duration: time.Since(start)}, nil
 }

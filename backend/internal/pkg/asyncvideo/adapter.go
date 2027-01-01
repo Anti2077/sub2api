@@ -180,7 +180,7 @@ func Decode(body []byte) (Request, error) {
 		return Request{}, ErrRequest
 	}
 	if len(r.Assets) > 0 {
-		if len(r.Assets) > 50 || r.VariantID == "" || monomedia.Kind(r.Model) != "video" || len(r.Images)+len(r.Content) > 0 {
+		if len(r.Assets) > 50 || r.VariantID == "" || len(r.Images)+len(r.Content) > 0 {
 			return Request{}, ErrRequest
 		}
 		for _, a := range r.Assets {
@@ -243,14 +243,7 @@ func (r Request) validGeometry() bool {
 	if validResolution(r.Resolution) && (r.Ratio == "16:9" || r.Ratio == "9:16" || r.Ratio == "1:1") {
 		return true
 	}
-	if r.VariantID == "" || monomedia.Kind(r.Model) != "video" || !validResolution(r.Resolution) && !extendedResolution(r.Resolution) {
-		return false
-	}
-	switch r.Ratio {
-	case "16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "3:2", "2:3":
-		return true
-	}
-	return false
+	return r.VariantID != "" && monomedia.VideoGeometry(r.Resolution, r.Ratio)
 }
 func (r Request) supplierBody() ([]byte, error) {
 	body := map[string]any{"model": r.Model, "prompt": r.Prompt, "duration": r.Length(), "resolution": r.Resolution, "aspect_ratio": r.Ratio}

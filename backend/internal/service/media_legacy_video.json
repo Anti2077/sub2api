@@ -1,0 +1,4 @@
+{
+  "muse-video-2.0":{"id":"muse-720-5-landscape","brand":"Muse","icon":"muse","resolution":"720p","seconds":5,"cost":0.4,"retail":3},
+  "magi-2-pack":{"id":"magi-1080-7-landscape","brand":"MAGI","icon":"magi","resolution":"1080p","seconds":7,"cost":4.68,"receipts_only":true}
+}

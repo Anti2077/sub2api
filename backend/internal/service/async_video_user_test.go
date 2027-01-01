@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const museVideoModel = "muse-video-2.0"
+
 type museCatalogAccounts struct {
 	AccountRepository
 	account Account

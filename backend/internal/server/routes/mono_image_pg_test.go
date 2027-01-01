@@ -169,7 +169,7 @@ func checkMonoImagePurchase(t *testing.T, db *sql.DB) {
 				c.Request.Header.Set("Content-Type", "application/json")
 				c.Request.Header.Set("X-Image-Request-Id", v.token)
 				c.Request.Header.Set("X-Image-Expected-Cost", "0.20")
-				c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{ID: int64(703 + i), UserID: 700, GroupID: &group.ID, Group: group, User: &service.User{ID: 700, Balance: 6}})
+				c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{ID: int64(703 + i), UserID: 700, GroupID: &group.ID, Group: group, User: &service.User{ID: 700, Status: service.StatusActive, Balance: 6}})
 				c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 700})
 				h.Images(c)
 				require.Equal(t, 409, w.Code, w.Body.String())

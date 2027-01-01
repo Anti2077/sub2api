@@ -21,20 +21,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const museVideoModel = "muse-video-2.0"
-const musePriceCNY = 3
-
-// Use the same base credit conversion as the site's CNY recharge flow. The
-// subscription exchange rate and optional bonus credits do not price a job.
-// An unknown conversion or additional payment fee cannot back this offer.
-func (s *OpenAIGatewayService) museBalancePrice(ctx context.Context) (float64, error) {
-	mult, err := s.mediaBalanceMultiplier(ctx)
-	if err != nil || mult <= 0 {
-		return 0, err
-	}
-	return calculateCreditedBalance(musePriceCNY, mult), nil
-}
-
 func (s *OpenAIGatewayService) mediaBalanceMultiplier(ctx context.Context) (float64, error) {
 	if s.settingService == nil || s.settingService.settingRepo == nil {
 		return 0, ErrVideoUnavailable
@@ -57,12 +43,6 @@ func (s *OpenAIGatewayService) mediaBalanceMultiplier(ctx context.Context) (floa
 		}
 	}
 	return mult, nil
-}
-
-// Fail closed on tariff or effective multiplier drift. Other adapters retain
-// their configured tariffs. The approved SKU never falls back to an untested tier.
-func approvedMuse(m asyncvideo.Model, price float64) bool {
-	return m.Model == museVideoModel && m.Format == "prompt" && m.Unit == "request" && price > 0 && m.Prices["720p"] == price
 }
 
 type UserVideoModel struct {
@@ -105,8 +85,8 @@ func (s *OpenAIGatewayService) UserVideoModels(ctx context.Context, keys *APIKey
 				continue
 			}
 			m := UserVideoModel{KeyVideoModel: videoModelInfo(offer.public), GroupID: gid, GroupName: g.I18n.LocalizeName(lang, g.Name)}
-			if name == museVideoModel {
-				m.PriceCNY = musePriceCNY
+			if spec := videoSpecs[name]; spec.Retail > 0 {
+				m.PriceCNY = spec.Retail
 			}
 			out = append(out, m)
 		}
@@ -126,6 +106,7 @@ type VideoTaskFilter struct {
 	TaskID, Model, Status string
 }
 type UserVideoTask struct {
+	Unit       string           `json:"unit"`
 	MonoMedia  bool             `json:"-"`
 	ExpiresAt  int64            `json:"expires_at,omitempty"`
 	ID         string           `json:"id"`

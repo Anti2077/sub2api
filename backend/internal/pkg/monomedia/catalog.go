@@ -89,20 +89,12 @@ func (p profile) accepts(s Selection) bool {
 		s.Seconds < p.Min || s.Seconds > p.Max || s.Seconds <= 0 || s.Seconds > 60 {
 		return false
 	}
-	switch s.Model {
-	case "h3":
-		return s.Quality != "2k" || s.Seconds <= 15
-	case "hw":
-		return s.Seconds >= 4 // description is stricter than min_duration
-	case "sd-2.5-lz":
-		return s.Quality != "480p" || s.Seconds >= 13
-	case "hh-1-edit":
-		return s.Videos == 1
-	case "wan3.0-r2v-1080p":
-		return s.Images+s.Videos+s.Audio > 0
-	case "sd-2.6-flash-480c", "sd-2.6-flash-gf":
-		return s.Videos == 0 || s.Images > 0
-	case "muse-video-2.0":
+	rule := policies[s.Model]
+	if s.Seconds < max(rule.Min, rule.MinByTier[s.Quality]) || rule.MaxByTier[s.Quality] > 0 && s.Seconds > rule.MaxByTier[s.Quality] ||
+		rule.RequiredVideos > 0 && s.Videos != rule.RequiredVideos || rule.NeedsReference && s.Images+s.Audio+s.Videos == 0 || rule.ClipRequiresImage && s.Videos > 0 && s.Images == 0 {
+		return false
+	}
+	if rule.ModeRules {
 		switch s.Mode {
 		case "videoEdit2video", "videoExtend2video":
 			return s.Videos > 0 && !s.Frames && s.Seconds <= 30
@@ -126,7 +118,7 @@ func EstimateFen(s Selection) (int, error) {
 	if !ok || !p.accepts(s) {
 		return 0, ErrSpec
 	}
-	if s.Model == "magi-2.5-pack" {
+	if policies[s.Model].ConflictingPrice {
 		return 0, ErrPrice
 	}
 	var chosen tariff
@@ -155,16 +147,10 @@ func EstimateFen(s Selection) (int, error) {
 		}
 		return seconds * chosen.Fen, nil
 	case "per_call":
-		extra := 0
-		switch s.Model {
-		case "sd-2.6-flash-hj":
-			extra = 12
-		case "sd-2.5-flash-hj":
-			if s.Quality == "480p" {
-				extra = 8
-			} else {
-				extra = 16
-			}
+		rule := policies[s.Model]
+		extra, ok := rule.ReferenceByTier[s.Quality]
+		if !ok {
+			extra = rule.ReferenceFen
 		}
 		return chosen.Fen + extra*s.ReferenceSeconds, nil
 	}

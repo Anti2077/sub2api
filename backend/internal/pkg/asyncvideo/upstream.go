@@ -46,6 +46,11 @@ var (
 // The caller supplies the gateway's public-host-only, no-redirect transport.
 // An ambiguous POST is never automatically submitted again.
 func Exchange(ctx context.Context, do Transport, base, key, id string, input *Request) (Result, error) {
+	return ExchangeProtocol(ctx, do, base, key, id, input, IsMono(base))
+}
+
+// ExchangeProtocol uses the same selected contract for submission and polling.
+func ExchangeProtocol(ctx context.Context, do Transport, base, key, id string, input *Request, receipts bool) (Result, error) {
 	endpoint, err := Endpoint(base)
 	if err != nil || do == nil || strings.TrimSpace(key) == "" || strings.ContainsAny(key, "\r\n") {
 		return Result{}, ErrConfig
@@ -65,7 +70,7 @@ func Exchange(ctx context.Context, do Transport, base, key, id string, input *Re
 			return Result{}, err
 		}
 		if input.VariantID != "" || len(input.Assets) > 0 {
-			if !IsMono(base) {
+			if !receipts {
 				return Result{}, ErrRequest
 			}
 			b, err = input.supplierBody()
@@ -105,7 +110,7 @@ func Exchange(ctx context.Context, do Transport, base, key, id string, input *Re
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		// A valid handle takes precedence over an HTTP rejection. Only an
 		// explicit, final refund can release this hold without a GET.
-		if IsMono(base) {
+		if receipts {
 			r, e := parseResult(data, id)
 			if strings.Contains(r.ResolvedModel, key) {
 				r.ResolvedModel = ""
@@ -132,14 +137,14 @@ func Exchange(ctx context.Context, do Transport, base, key, id string, input *Re
 		}
 		return Result{Status: Unknown}, ErrUncertain
 	}
-	if id != "" && IsMono(base) {
+	if id != "" && receipts {
 		// Never infer a terminal MonoAI task from a response without its own ID.
 		if !monoPollIdentity(data, id) {
 			return Result{Status: Unknown}, ErrUncertain
 		}
 	}
 	result, err := parseResult(data, id)
-	if !IsMono(base) || strings.Contains(result.ResolvedModel, key) {
+	if !receipts || strings.Contains(result.ResolvedModel, key) {
 		result.ResolvedModel = ""
 	}
 	if strings.Contains(result.URL, key) || strings.Contains(result.ID, key) {
