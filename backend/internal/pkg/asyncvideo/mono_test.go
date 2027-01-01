@@ -20,6 +20,7 @@ func TestMonoReceipt(t *testing.T) {
 	}{
 		{200, `{"id":"vid_sample","status":"succeeded","video_url":"https://example.com/result.mp4","expires_at":1798871018}`, Completed, "vid_sample"},
 		{502, `{"id":"vid_sample","error":{"code":"generation_failed","retryable":false},"billing":{"status":"refunded","cost_rmb":0,"refunded_rmb":2.68}}`, Failed, "vid_sample"},
+		{502, `{"id":"vid_sample","billing":{"cost_rmb":"pending"}}`, Running, "vid_sample"},
 		{502, `{"id":"vid_sample","status":"failed"}`, Running, "vid_sample"},
 		{502, `{"id":"vid_sample","status":"succeeded","video_url":"https://example.com/a.mp4"}`, Running, "vid_sample"},
 		{502, `{"id":"vid_sample","task_id":"other"}`, Unknown, ""},
@@ -51,5 +52,23 @@ func TestMonoPollRequiresID(t *testing.T) {
 		}, "https://ops.monoai.cc", "demo-key", "vid_sample", nil)
 		require.ErrorIs(t, e, ErrUncertain)
 		require.Equal(t, Unknown, r.Status)
+	}
+}
+
+func TestMonoPollRefund(t *testing.T) {
+	for _, id := range []string{"vid_sample", "other", ""} {
+		r, e := Exchange(t.Context(), func(req *http.Request) (*http.Response, error) {
+			require.Equal(t, http.MethodGet, req.Method)
+			body := `{"id":"` + id + `","error":{"code":"generation_failed","retryable":false},"billing":{"status":"refunded","cost_rmb":0,"refunded_rmb":2.68}}`
+			return &http.Response{StatusCode: 502, Body: io.NopCloser(strings.NewReader(body))}, nil
+		}, "https://ops.monoai.cc", "demo-key", "vid_sample", nil)
+		if id != "vid_sample" {
+			require.ErrorIs(t, e, ErrUncertain)
+			require.Equal(t, Unknown, r.Status)
+			continue
+		}
+		require.NoError(t, e)
+		require.Equal(t, Failed, r.Status)
+		require.Equal(t, 2.68, r.RefundedCNY)
 	}
 }

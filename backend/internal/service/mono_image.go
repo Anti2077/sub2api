@@ -232,7 +232,8 @@ func (s *OpenAIGatewayService) monoGenerate(ctx context.Context, a *Account, pro
 		if code == 200 && (r.Status == "" || r.Status == "succeeded" || r.Status == "completed") {
 			return s.monoImageBytes(ctx, a, r)
 		}
-		if len(r.Data) > 0 || !(r.Status == "queued" || r.Status == "processing" || r.Status == "in_progress" || code == 202 && r.Status == "") {
+		pending := r.Status == "queued" || r.Status == "processing" || r.Status == "in_progress" || code == 202 && r.Status == ""
+		if len(r.Data) > 0 || !pending {
 			return nil, errMonoResult
 		}
 		id = r.ID

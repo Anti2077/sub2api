@@ -92,16 +92,18 @@ func Exchange(ctx context.Context, do Transport, base, key, id string, input *Re
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		// A valid handle takes precedence over an HTTP rejection. Only an
 		// explicit, final refund can release this hold without a GET.
-		if input != nil && IsMono(base) {
-			r, e := parseResult(data, "")
+		if IsMono(base) {
+			r, e := parseResult(data, id)
 			if e == nil && r.ID != "" {
 				if strings.Contains(r.ID, key) {
 					return Result{Status: Unknown}, ErrUncertain
 				}
-				if r.RefundedCNY > 0 && r.Status == Failed {
+				if r.RefundedCNY > 0 && r.Status == Failed && (input != nil || monoPollIdentity(data, id)) {
 					return r, nil
 				}
-				return Result{ID: r.ID, Status: Running}, nil
+				if input != nil {
+					return Result{ID: r.ID, Status: Running}, nil
+				}
 			}
 		}
 		// Only definite validation/auth refusals release a hold. In particular
@@ -116,10 +118,7 @@ func Exchange(ctx context.Context, do Transport, base, key, id string, input *Re
 	}
 	if id != "" && IsMono(base) {
 		// Never infer a terminal MonoAI task from a response without its own ID.
-		var identity struct {
-			ID string `json:"id"`
-		}
-		if json.Unmarshal(data, &identity) != nil || identity.ID != id {
+		if !monoPollIdentity(data, id) {
 			return Result{Status: Unknown}, ErrUncertain
 		}
 	}
@@ -128,6 +127,13 @@ func Exchange(ctx context.Context, do Transport, base, key, id string, input *Re
 		return Result{Status: Unknown}, ErrUncertain
 	}
 	return result, err
+}
+
+func monoPollIdentity(data []byte, id string) bool {
+	var identity struct {
+		ID string `json:"id"`
+	}
+	return json.Unmarshal(data, &identity) == nil && identity.ID == id
 }
 
 func IsMono(base string) bool {
@@ -143,12 +149,8 @@ func parseResult(data []byte, expected string) (Result, error) {
 		URL      string          `json:"url"`
 		VideoURL string          `json:"video_url"`
 		Expires  json.RawMessage `json:"expires_at"`
-		Billing  struct {
-			Status   string   `json:"status"`
-			Cost     *float64 `json:"cost_rmb"`
-			Refunded float64  `json:"refunded_rmb"`
-		} `json:"billing"`
-		Error json.RawMessage `json:"error"`
+		Billing  json.RawMessage `json:"billing"`
+		Error    json.RawMessage `json:"error"`
 	}
 	if json.Unmarshal(data, &wire) != nil || (wire.ID != "" && wire.TaskID != "" && wire.ID != wire.TaskID) {
 		return Result{Status: Unknown}, ErrUncertain
@@ -164,12 +166,18 @@ func parseResult(data []byte, expected string) (Result, error) {
 	}
 	r := Result{ID: wire.ID}
 	state := strings.ToLower(strings.TrimSpace(wire.Status))
+	// Malformed optional billing data must not discard a valid task ID.
+	var billing struct {
+		Status   string   `json:"status"`
+		Cost     *float64 `json:"cost_rmb"`
+		Refunded float64  `json:"refunded_rmb"`
+	}
 	var failure struct {
 		Code      string `json:"code"`
 		Retryable *bool  `json:"retryable"`
 	}
-	if (state == "" || state == "failed") && wire.Billing.Status == "refunded" && wire.Billing.Cost != nil && *wire.Billing.Cost == 0 && validRate(wire.Billing.Refunded) && json.Unmarshal(wire.Error, &failure) == nil && failure.Code == "generation_failed" && failure.Retryable != nil && !*failure.Retryable {
-		r.RefundedCNY = wire.Billing.Refunded
+	if (state == "" || state == "failed") && json.Unmarshal(wire.Billing, &billing) == nil && billing.Status == "refunded" && billing.Cost != nil && *billing.Cost == 0 && validRate(billing.Refunded) && json.Unmarshal(wire.Error, &failure) == nil && failure.Code == "generation_failed" && failure.Retryable != nil && !*failure.Retryable {
+		r.RefundedCNY = billing.Refunded
 		state = "failed"
 	}
 	switch state {
