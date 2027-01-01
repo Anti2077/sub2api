@@ -72,3 +72,21 @@ func TestMonoPollRefund(t *testing.T) {
 		require.Equal(t, 2.68, r.RefundedCNY)
 	}
 }
+
+func TestMonoResolvedModel(t *testing.T) {
+	for _, tc := range []struct{ alias, want string }{
+		{"VT-kling-4.5-preview", "VT-kling-4.5-preview"},
+		{"https://invalid.test", ""},
+		{"prefix-demo-key", ""},
+		{"", ""},
+	} {
+		r, e := Exchange(t.Context(), func(*http.Request) (*http.Response, error) {
+			body := `{"id":"vid_sample","model":"kling-4.5-vt","resolved_model":"` + tc.alias + `","status":"failed","billing":{"cost_rmb":0,"refunded_rmb":2.68,"status":"refunded"},"error":{"code":"generation_failed","retryable":false}}`
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		}, "https://ops.monoai.cc", "demo-key", "vid_sample", nil)
+		require.NoError(t, e)
+		require.Equal(t, tc.want, r.ResolvedModel)
+		require.Equal(t, Failed, r.Status)
+		require.Equal(t, 2.68, r.RefundedCNY)
+	}
+}

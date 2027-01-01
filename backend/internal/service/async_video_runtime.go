@@ -193,6 +193,9 @@ func (s *OpenAIGatewayService) SubmitVideo(ctx context.Context, k *APIKey, token
 			result.Status = asyncvideo.Failed
 		}
 	}
+	if j.MonoMedia {
+		j.VendorResolvedModel = result.ResolvedModel
+	}
 	if result.ID != "" && (result.Status == asyncvideo.Completed || result.Status == asyncvideo.Failed) {
 		// Persist a recoverable upstream handle before attempting final settlement.
 		j, err = v.jobs.UpdateVideo(work, j, asyncvideo.Running, result.ID, "")
@@ -210,6 +213,9 @@ func (s *OpenAIGatewayService) SubmitVideo(ctx context.Context, k *APIKey, token
 func (v *VideoRuntime) apply(ctx context.Context, j VideoJob, r asyncvideo.Result) (VideoJob, error) {
 	// A completed provider receipt can still point to an unsupported origin.
 	// Keep the hold for reconciliation instead of charging for a blocked URL.
+	if j.MonoMedia && r.ResolvedModel != "" {
+		j.VendorResolvedModel = r.ResolvedModel
+	}
 	if j.MonoMedia && r.Status == asyncvideo.Failed {
 		j.RefundedCNY = r.RefundedCNY
 	}

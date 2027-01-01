@@ -27,7 +27,7 @@ func monoPoll(t *testing.T, db *sql.DB, worker *service.VideoRuntime) {
 }
 func checkMonoContent(t *testing.T, db *sql.DB) {
 	expires := time.Now().Add(time.Hour).Unix()
-	v := &mockVideoVendor{mono: true, muse: true, poll: fmt.Sprintf(`{"id":"mock-task","status":"succeeded","video_url":"https://%s/a.mp4?signature=sensitive","expires_at":%d}`, testMonoHost, expires)}
+	v := &mockVideoVendor{mono: true, muse: true, poll: fmt.Sprintf(`{"id":"mock-task","status":"succeeded","resolved_model":"vendor-pack","video_url":"https://%s/a.mp4?signature=sensitive","expires_at":%d}`, testMonoHost, expires)}
 	r, w, _ := newVideoFlow(t, db, v)
 	m := museRead(t, r, "self", "models", 200)
 	require.Contains(t, m, `"durations":[7]`)
@@ -42,6 +42,11 @@ func checkMonoContent(t *testing.T, db *sql.DB) {
 	monoPoll(t, db, w)
 	read := musePost(r, token, magiBody, "5.9")
 	require.NotContains(t, read.Body.String(), testMonoHost)
+	require.NotContains(t, read.Body.String(), "vendor-pack")
+	require.NotContains(t, museRead(t, r, "self", "tasks", 200), "vendor-pack")
+	var records int
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM async_video_jobs WHERE model='magi-2-pack' AND seconds=7 AND vendor_resolved_model='vendor-pack' AND charge=5.9 AND purchase=4.68").Scan(&records))
+	require.Equal(t, 1, records)
 	require.NoError(t, json.Unmarshal(read.Body.Bytes(), &j))
 	require.Equal(t, expires, j.ExpiresAt)
 	require.Equal(t, "/v1/videos/"+j.ID+"/content", j.URL)
@@ -61,7 +66,7 @@ func checkMonoContent(t *testing.T, db *sql.DB) {
 	videoBalances(t, db, 0.1, 0, 1)
 }
 func checkMonoRefund(t *testing.T, db *sql.DB) {
-	v := &mockVideoVendor{mono: true, muse: true, postCode: 502, postBody: `{"id":"mock-task","error":{"code":"generation_failed","retryable":false},"billing":{"status":"refunded","cost_rmb":0,"refunded_rmb":0.4}}`}
+	v := &mockVideoVendor{mono: true, muse: true, postCode: 502, postBody: `{"id":"mock-task","resolved_model":"vendor-refund","error":{"code":"generation_failed","retryable":false},"billing":{"status":"refunded","cost_rmb":0,"refunded_rmb":0.4}}`}
 	r, w, _ := newVideoFlow(t, db, v)
 	token := uuid.NewString()
 	for range 2 {
@@ -70,7 +75,7 @@ func checkMonoRefund(t *testing.T, db *sql.DB) {
 		require.NotContains(t, resp.Body.String(), "mock-task")
 	}
 	var n int
-	require.NoError(t, db.QueryRow("SELECT count(*) FROM async_video_jobs WHERE upstream_id='mock-task' AND vendor_refund_cny=0.40 AND status='failed' AND NOT EXISTS(SELECT 1 FROM usage_logs)").Scan(&n))
+	require.NoError(t, db.QueryRow("SELECT count(*) FROM async_video_jobs WHERE upstream_id='mock-task' AND model='muse-video-2.0' AND vendor_resolved_model='vendor-refund' AND vendor_refund_cny=0.40 AND status='failed' AND NOT EXISTS(SELECT 1 FROM usage_logs)").Scan(&n))
 	require.Equal(t, 1, n)
 	videoBalances(t, db, 6, 0, 1)
 	worked, err := w.PollOne(t.Context())

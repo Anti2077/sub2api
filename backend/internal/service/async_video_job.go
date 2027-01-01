@@ -16,6 +16,7 @@ var (
 )
 
 type VideoJob struct {
+	VendorResolvedModel                                          string
 	MonoMedia                                                    bool
 	ExpiresAt                                                    int64
 	RefundedCNY                                                  float64

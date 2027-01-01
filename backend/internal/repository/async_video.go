@@ -13,10 +13,10 @@ import (
 
 type videoJobs struct{ db *sql.DB }
 
-const videoColumns = `id,user_id,api_key_id,group_id,account_id,account_fingerprint,idempotency_key,request_hash,model,resolution,seconds,unit,COALESCE(ratio,''),base_cost,charge,purchase,multiplier,status,COALESCE(upstream_id,''),COALESCE(result_ciphertext,''),attempts,mono_media,COALESCE(media_expires_at,0),COALESCE(vendor_refund_cny,0)`
+const videoColumns = `id,user_id,api_key_id,group_id,account_id,account_fingerprint,idempotency_key,request_hash,model,resolution,seconds,unit,COALESCE(ratio,''),base_cost,charge,purchase,multiplier,status,COALESCE(upstream_id,''),COALESCE(result_ciphertext,''),attempts,mono_media,COALESCE(media_expires_at,0),COALESCE(vendor_refund_cny,0),COALESCE(vendor_resolved_model,'')`
 
 func scanVideo(row *sql.Row) (j service.VideoJob, err error) {
-	err = row.Scan(&j.ID, &j.UserID, &j.KeyID, &j.GroupID, &j.AccountID, &j.Fingerprint, &j.Token, &j.Hash, &j.Model, &j.Resolution, &j.Seconds, &j.Unit, &j.Ratio, &j.Quote.Base, &j.Quote.Charge, &j.Quote.Purchase, &j.Multiplier, &j.Status, &j.UpstreamID, &j.Ciphertext, &j.Attempts, &j.MonoMedia, &j.ExpiresAt, &j.RefundedCNY)
+	err = row.Scan(&j.ID, &j.UserID, &j.KeyID, &j.GroupID, &j.AccountID, &j.Fingerprint, &j.Token, &j.Hash, &j.Model, &j.Resolution, &j.Seconds, &j.Unit, &j.Ratio, &j.Quote.Base, &j.Quote.Charge, &j.Quote.Purchase, &j.Multiplier, &j.Status, &j.UpstreamID, &j.Ciphertext, &j.Attempts, &j.MonoMedia, &j.ExpiresAt, &j.RefundedCNY, &j.VendorResolvedModel)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = service.ErrVideoNotFound
 	}
@@ -149,7 +149,7 @@ func (r *videoJobs) UpdateVideo(ctx context.Context, claim service.VideoJob, sta
 	default:
 		return j, service.ErrVideoConflict
 	}
-	saved, err := scanVideo(tx.QueryRowContext(ctx, `UPDATE async_video_jobs SET status=$2,upstream_id=NULLIF($3,''),result_ciphertext=NULLIF($4,''),media_expires_at=NULLIF($6::bigint,0),vendor_refund_cny=NULLIF($7::numeric,0),updated_at=now(),poll_after=now()+$5::int*interval '1 second' WHERE id=$1 RETURNING `+videoColumns, j.ID, status, upstream, ciphertext, next, claim.ExpiresAt, claim.RefundedCNY))
+	saved, err := scanVideo(tx.QueryRowContext(ctx, `UPDATE async_video_jobs SET status=$2,upstream_id=NULLIF($3,''),result_ciphertext=NULLIF($4,''),media_expires_at=NULLIF($6::bigint,0),vendor_refund_cny=NULLIF($7::numeric,0),vendor_resolved_model=COALESCE(NULLIF($8::text,''),vendor_resolved_model),updated_at=now(),poll_after=now()+$5::int*interval '1 second' WHERE id=$1 RETURNING `+videoColumns, j.ID, status, upstream, ciphertext, next, claim.ExpiresAt, claim.RefundedCNY, claim.VendorResolvedModel))
 	if err != nil {
 		return j, err
 	}
@@ -211,7 +211,7 @@ func (r *videoJobs) ListVideoOrders(ctx context.Context, q, status, before strin
 	page := service.VideoOrderPage{Items: make([]service.VideoOrder, 0, service.VideoOrderLimit)}
 	rows, err := r.db.QueryContext(ctx, `
  SELECT j.id,COALESCE(u.username,''),COALESCE(a.name,''),j.model,j.resolution,j.seconds,
-        j.charge::text,j.status,j.created_at,j.updated_at
+        j.charge::text,j.status,j.created_at,j.updated_at,COALESCE(j.vendor_resolved_model,'')
  FROM async_video_jobs j LEFT JOIN users u ON u.id=j.user_id LEFT JOIN accounts a ON a.id=j.account_id
  WHERE ($1::text='' OR j.id=$1 OR j.idempotency_key=$1 OR u.username=$1)
  AND ($2::text='' OR j.status=$2)
@@ -227,7 +227,7 @@ func (r *videoJobs) ListVideoOrders(ctx context.Context, q, status, before strin
 			break
 		}
 		var item service.VideoOrder
-		if err = rows.Scan(&item.ID, &item.Username, &item.Account, &item.Model, &item.Resolution, &item.Seconds, &item.Charge, &item.Status, &item.Created, &item.Updated); err != nil {
+		if err = rows.Scan(&item.ID, &item.Username, &item.Account, &item.Model, &item.Resolution, &item.Seconds, &item.Charge, &item.Status, &item.Created, &item.Updated, &item.VendorResolvedModel); err != nil {
 			return page, err
 		}
 		page.Items = append(page.Items, item)

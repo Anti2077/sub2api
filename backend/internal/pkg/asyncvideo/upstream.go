@@ -24,17 +24,19 @@ const (
 
 // Result contains no raw vendor errors, prompts or credentials.
 type Result struct {
-	ID          string
-	Status      State
-	URL         string
-	ExpiresAt   int64
-	RefundedCNY float64
+	ID            string
+	ResolvedModel string
+	Status        State
+	URL           string
+	ExpiresAt     int64
+	RefundedCNY   float64
 }
 
 type Transport func(*http.Request) (*http.Response, error)
 
 var (
 	ErrUncertain = errors.New("video result unavailable")
+	resolvedName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 	taskID       = regexp.MustCompile(`^[a-zA-Z0-9_-][a-zA-Z0-9_.:-]{0,255}$`)
 )
 
@@ -94,6 +96,9 @@ func Exchange(ctx context.Context, do Transport, base, key, id string, input *Re
 		// explicit, final refund can release this hold without a GET.
 		if IsMono(base) {
 			r, e := parseResult(data, id)
+			if strings.Contains(r.ResolvedModel, key) {
+				r.ResolvedModel = ""
+			}
 			if e == nil && r.ID != "" {
 				if strings.Contains(r.ID, key) {
 					return Result{Status: Unknown}, ErrUncertain
@@ -102,7 +107,7 @@ func Exchange(ctx context.Context, do Transport, base, key, id string, input *Re
 					return r, nil
 				}
 				if input != nil {
-					return Result{ID: r.ID, Status: Running}, nil
+					return Result{ID: r.ID, Status: Running, ResolvedModel: r.ResolvedModel}, nil
 				}
 			}
 		}
@@ -123,6 +128,9 @@ func Exchange(ctx context.Context, do Transport, base, key, id string, input *Re
 		}
 	}
 	result, err := parseResult(data, id)
+	if !IsMono(base) || strings.Contains(result.ResolvedModel, key) {
+		result.ResolvedModel = ""
+	}
 	if strings.Contains(result.URL, key) || strings.Contains(result.ID, key) {
 		return Result{Status: Unknown}, ErrUncertain
 	}
@@ -149,6 +157,7 @@ func parseResult(data []byte, expected string) (Result, error) {
 		URL      string          `json:"url"`
 		VideoURL string          `json:"video_url"`
 		Expires  json.RawMessage `json:"expires_at"`
+		Resolved json.RawMessage `json:"resolved_model"`
 		Billing  json.RawMessage `json:"billing"`
 		Error    json.RawMessage `json:"error"`
 	}
@@ -165,6 +174,12 @@ func parseResult(data []byte, expected string) (Result, error) {
 		return Result{Status: Unknown}, ErrUncertain
 	}
 	r := Result{ID: wire.ID}
+	// Provider-reported alias is diagnostic only. It never determines the
+	// requested product, media permissions, customer price or duration.
+	var resolved string
+	if json.Unmarshal(wire.Resolved, &resolved) == nil && resolvedName.MatchString(resolved) {
+		r.ResolvedModel = resolved
+	}
 	state := strings.ToLower(strings.TrimSpace(wire.Status))
 	// Malformed optional billing data must not discard a valid task ID.
 	var billing struct {
