@@ -26,6 +26,7 @@ type userUsageFilters struct {
 }
 
 type userModelStat struct {
+	usagestats.MediaSnapshot
 	Model               string  `json:"model"`
 	Requests            int64   `json:"requests"`
 	InputTokens         int64   `json:"input_tokens"`
@@ -679,6 +680,7 @@ func userModelStatsFromUsageStats(stats []usagestats.ModelStat) []userModelStat 
 	out := make([]userModelStat, 0, len(stats))
 	for _, stat := range stats {
 		out = append(out, userModelStat{
+			MediaSnapshot:       stat.MediaSnapshot,
 			Model:               stat.Model,
 			Requests:            stat.Requests,
 			InputTokens:         stat.InputTokens,

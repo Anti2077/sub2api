@@ -614,6 +614,7 @@ type UsageLog struct {
 	RequestID            string  `json:"request_id"`
 	VideoTaskID          string  `json:"video_task_id,omitempty"`
 	MediaUnit            string  `json:"media_unit,omitempty"`
+	Unit                 string  `json:"unit,omitempty"`
 	VideoCount           int     `json:"video_count,omitempty"`
 	VideoResolution      *string `json:"video_resolution,omitempty"`
 	VideoDurationSeconds *int    `json:"video_duration_seconds,omitempty"`

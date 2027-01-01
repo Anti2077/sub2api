@@ -783,6 +783,7 @@ func usageLogFromServiceUser(l *service.UsageLog) UsageLog {
 		ImageSizeBreakdown:        l.ImageSizeBreakdown,
 		MediaType:                 kind,
 		MediaUnit:                 unit,
+		Unit:                      unit,
 		VideoCount:                l.VideoCount,
 		VideoResolution:           l.VideoResolution,
 		VideoDurationSeconds:      l.VideoDurationSeconds,

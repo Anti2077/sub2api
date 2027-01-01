@@ -129,6 +129,7 @@ func checkConfiguredMedia(t *testing.T, db *sql.DB) {
 				row := dto.UsageLogFromService(log)
 				require.Equal(t, spec.Unit, row.MediaUnit)
 				require.Equal(t, expected, row.ActualCost)
+				checkSettledMedia(t, db, log, *row.MediaType, spec.Unit, expected)
 				if spec.Seconds > 0 {
 					require.Equal(t, .37, *log.AccountStatsCost)
 					require.Equal(t, spec.Quality, *row.VideoResolution)

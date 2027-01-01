@@ -162,6 +162,12 @@ func newVideoFlow(t *testing.T, db *sql.DB, v *mockVideoVendor) (*gin.Engine, *s
 	}
 	if v.custom != nil {
 		v.custom.configure(group, &accounts.account)
+		if v.custom.protocol != "" {
+			raw, e := json.Marshal(accounts.account.Extra)
+			require.NoError(t, e)
+			_, e = db.Exec("UPDATE accounts SET extra=$1::jsonb WHERE id=$2", string(raw), accounts.account.ID)
+			require.NoError(t, e)
+		}
 	}
 	rates := &videoRouteRateRepo{}
 	auth := service.NewAPIKeyService(keys, &consoleVideoUsers{}, &videoRouteGroupRepo{groups: map[int64]*service.Group{gid: group}}, nil, rates, nil, cfg)
