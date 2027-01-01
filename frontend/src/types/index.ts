@@ -587,6 +587,8 @@ export type GroupI18n = Record<string, GroupLocaleText>
 
 // 用户侧接口返回的 name / description 已由后端按请求语言（Accept-Language）选好
 export interface Group {
+  media_type?: "image" | "video" | "text"
+  available?: boolean
   id: number
   model_rate_multiplier_count?: number
   name: string

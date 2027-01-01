@@ -351,6 +351,23 @@ describe('user KeysView column settings', () => {
     wrapper.unmount()
   })
 
+  it('carries the image size to the key receipt and hides the route description', async () => {
+    const image = { media_type: 'image', unit: 'image', model: 'test-image', group_id: 4,
+      group_name: 'Images', prices: { default: 0.2 }, price_cny: 0.2, sizes: ['square', 'wide'], available: true }
+    directory.mockImplementation(async path => ({ data: path === '/image/models' ? [image] : [] }))
+    getAvailableGroups.mockResolvedValue([{ id: 4, platform: 'openai', name: 'Images', media_type: 'image', description: 'private-route' }])
+    vi.mocked(keysAPI.create).mockResolvedValue({ ...createApiKey(), group_id: 4 })
+    const wrapper = await mountView({ image: image.model, group: '4', size: 'wide' })
+    expect(wrapper.text()).toContain('¥0.20')
+    expect(wrapper.text()).not.toContain('private-route')
+    expect(wrapper.get('#key-form-group').attributes('value')).toBe('4')
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('/v1/images/generations')
+    expect(wrapper.text()).toContain('"size": "wide"')
+    wrapper.unmount()
+  })
+
   it('scopes video actions to groups with actual offers', async () => {
     directory.mockResolvedValue({ data: [{ ...offer, group_id: 2 }] })
     const key = { ...createApiKey(), group_id: 1, group: { id: 1, platform: 'openai', subscription_type: 'standard' } }
@@ -909,6 +926,41 @@ describe('user KeysView column settings', () => {
 
     beforeEach(() => {
       getAvailableGroups.mockResolvedValue(availableGroups)
+    })
+
+    it.each(['ready', 'empty', 'error', 'legacy'])('retains authorized images when adapter catalog is %s', async mode => {
+      const old = {
+        id: 73, name: 'GPT 图像', media_type: 'image', status: 'active', platform: 'openai',
+        subscription_type: 'standard', allow_image_generation: true, image_count_billing: true,
+        image_price_1k: 0.2, model_allowlist: { enabled: true, models: ['gpt-image-2'] }
+      }
+      const extra = { ...old, id: 74, name: 'Seedream', image_price_1k: 0.37, model_allowlist: { enabled: true, models: ['sr-5.5'] } }
+      const sr = {
+        model: 'sr-5.5', media_type: 'image', available: true, group_id: 74, group_name: 'Seedream', unit: 'image',
+        prices: { '1024x1024': 0.37 }, sizes: ['1024x1024'], qualities: ['1k'], brand: 'Seedream',
+        icon_key: 'seedream', supports_edit: false, max_images: 1
+      }
+      getAvailableGroups.mockResolvedValue([old, extra])
+      directory.mockImplementation(async (path: string) => {
+        if (path !== '/image/models') return { data: [] }
+        if (mode === 'legacy' || mode === 'error') throw { status: mode === 'legacy' ? 404 : 503 }
+        return { data: mode === 'empty' ? [] : [sr] }
+      })
+      const w = await openCreate()
+      await getButtonByText(w, 'video.imageUse').trigger('click')
+      await flushPromises()
+      expect(optionIds(w)).toEqual(mode === 'ready' ? [73, 74] : [73])
+      expect(keysAPI.create).not.toHaveBeenCalled()
+      if (mode === 'ready') {
+        groupSelect(w).vm.$emit('update:modelValue', 74)
+        await nextTick()
+        expect(w.text()).toContain('0.37')
+        expect(w.text()).toContain('1024x1024')
+        groupSelect(w).vm.$emit('update:modelValue', 73)
+        await nextTick()
+        expect(w.text()).not.toContain('0.37')
+      }
+      w.unmount()
     })
 
     it('hands the new key directly to copy and setup even if not in the refreshed page', async () => {

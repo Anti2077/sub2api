@@ -7,7 +7,7 @@
     >
       <!-- Row 1: platform badge (name bold) -->
       <GroupBadge
-        :name="name"
+        :name="name" :media-type="mediaType" :truncate="!mediaType"
         :platform="platform"
         :subscription-type="subscriptionType"
         :show-rate="false"
@@ -26,7 +26,7 @@
     <div class="flex shrink-0 items-center gap-2 pt-0.5">
       <div class="flex shrink-0 flex-col items-end gap-1">
         <!-- Rate pill (platform color) -->
-        <span v-if="rateMultiplier !== undefined" :class="['inline-flex items-center whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold', ratePillClass]">
+        <span v-if="!mediaType && rateMultiplier !== undefined" :class="['inline-flex items-center whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold', ratePillClass]">
           <template v-if="hasCustomRate">
             <span class="mr-1 line-through opacity-50">{{ rateMultiplier }}x</span>
             <span class="font-bold">{{ userRateMultiplier }}x</span>
@@ -36,7 +36,7 @@
           </template>
         </span>
         <span
-          v-if="hasPeakRate"
+          v-if="!mediaType && hasPeakRate"
           class="inline-flex items-center whitespace-nowrap rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700 dark:bg-amber-900/20 dark:text-amber-300"
           :title="peakRateTitle"
         >
@@ -69,6 +69,7 @@ import { formatPeakRateWindow, serverTimezoneLabel } from '@/utils/peak-rate'
 const { t } = useI18n()
 
 interface Props {
+  mediaType?: 'video' | 'image'
   name: string
   platform: GroupPlatform
   subscriptionType?: SubscriptionType

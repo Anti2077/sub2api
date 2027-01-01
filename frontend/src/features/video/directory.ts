@@ -1,53 +1,66 @@
-import { onBeforeUnmount, ref, watch, type Ref } from 'vue'
+import { onBeforeUnmount, shallowRef, ref, watch, type Ref } from 'vue'
 import { apiClient } from '@/api/client'
 import { validModel, type VideoModel } from './pricing'
+import { validImage, validMeta, videoSizes, type Metadata, type ImageOffer } from '../media/catalog'
 
-export interface Offer extends VideoModel {
-  group_id: number
-  group_name: string
-  unit: 'request'
+export interface Offer extends VideoModel, Metadata {
   durations: number[]
   ratios: string[]
+  resolutions?: string[]
   supports_image: boolean
-  price_cny?: number
 }
 
 export function validOffer(item: Offer) {
-  return validModel(item) && (item.price_cny == null || (Number.isFinite(item.price_cny) && item.price_cny > 0)) && item.unit === 'request' &&
-    Number.isSafeInteger(item.group_id) && item.group_id > 0 &&
-    typeof item.group_name === 'string' && !!item.group_name.trim() &&
+  return validMeta(item, 'video') && validModel(item) &&
+    (item.resolutions == null || (Array.isArray(item.resolutions) &&
+      new Set(item.resolutions).size === item.resolutions.length)) &&
+    videoSizes(item).length > 0 &&
     Array.isArray(item.durations) && item.durations.length > 0 &&
     item.durations.every(n => Number.isInteger(n) && n >= 1 && n <= 60) &&
     Array.isArray(item.ratios) && item.ratios.length > 0 &&
-    item.ratios.every(r => /^\d{1,3}:\d{1,3}$/.test(r)) &&
+    item.ratios.every(r => typeof r === 'string' && /^[1-9]\d{0,2}:[1-9]\d{0,2}$/.test(r)) &&
     typeof item.supports_image === 'boolean'
 }
 
-export function useVideoDirectory(enabled: Ref<boolean>) {
-  const offers = ref<Offer[]>([])
+function directory<T extends Metadata>(enabled: Ref<boolean>, path: string, valid: (item: T) => boolean) {
+  const offers = shallowRef<T[]>([])
   const busy = ref(false)
   const failed = ref(false)
+  const legacy = ref(false)
   let active: AbortController | undefined
   async function reload() {
     active?.abort()
     offers.value = []
-    failed.value = false
+    failed.value = legacy.value = false
     busy.value = enabled.value
     if (!enabled.value) return
     const controller = active = new AbortController()
     try {
-      const { data } = await apiClient.get<{ data: Offer[] } | Offer[]>('/video/models', { signal: controller.signal })
+      const { data } = await apiClient.get<{ data: T[] } | T[]>(path, { signal: controller.signal })
       if (controller.signal.aborted) return
       const rows = Array.isArray(data) ? data : data.data
-      if (!Array.isArray(rows) || !rows.every(validOffer)) throw new Error('Invalid offers')
-      offers.value = rows
-    } catch {
-      if (!controller.signal.aborted) failed.value = true
+      if (!Array.isArray(rows)) throw new Error('Invalid directory')
+      const ids = new Set<string>()
+      for (const row of rows) {
+        const id = JSON.stringify([row?.group_id, row?.model])
+        if (ids.has(id)) throw new Error('Ambiguous price')
+        ids.add(id)
+      }
+      offers.value = rows.filter(valid)
+      failed.value = rows.some(o => o?.available !== false && !valid(o))
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        legacy.value = path === '/image/models' && (error as { status?: number })?.status === 404
+        failed.value = !legacy.value
+      }
     } finally {
       if (!controller.signal.aborted) busy.value = false
     }
   }
   watch(enabled, reload, { immediate: true })
   onBeforeUnmount(() => active?.abort())
-  return { offers, busy, failed, reload }
+  return { offers, busy, failed, legacy, reload }
 }
+
+export const useImageDirectory = (enabled: Ref<boolean>) => directory<ImageOffer>(enabled, '/image/models', validImage)
+export const useVideoDirectory = (enabled: Ref<boolean>) => directory<Offer>(enabled, '/video/models', validOffer)
