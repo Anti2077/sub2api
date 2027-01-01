@@ -40,8 +40,9 @@
           <strong class="rounded-lg bg-[var(--well)] px-3 py-1 text-[var(--link)]">{{ t('video.states.' + row.status) }}</strong>
         </div>
         <div class="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
-          <span>{{ row.resolution }} · {{ row.seconds }} s {{ row.ratio ? ' · ' + row.ratio : '' }}</span>
+          <span>{{ publicName(row.resolution, '—') }} · {{ row.seconds }} s {{ row.ratio ? ' · ' + row.ratio : '' }}</span>
           <span>{{ keys.find(k => k.id === row.api_key_id)?.name || '—' }}</span>
+          <span v-if="usageUnit({ media_type: 'video', unit: row.unit }, t)">{{ t('video.units.' + row.unit) }}</span>
           <strong>{{ t('video.' + payment(row.status), { price: credits(row.cost) }) }}</strong>
         </div>
         <p class="text-xs text-[var(--muted)]">{{ t('video.createdCN') }} {{ date(row.created_at) }}
@@ -52,7 +53,7 @@
           <template v-if="row.status === 'completed'">
             <VideoMedia :id="row.id" :expires-at="row.expires_at" :path="row.url" :model="row.model" />
           </template>
-          <RouterLink v-if="groupFor(row)" :to="{ path: '/keys', query: { video: row.model, group: groupFor(row), resolution: row.resolution, ...(row.variant_id ? { variant: row.variant_id } : {}) } }"
+          <RouterLink v-if="groupFor(row) && publicName(row.model, '')" :to="{ path: '/keys', query: { video: row.model, group: groupFor(row), resolution: row.resolution, ...(row.variant_id ? { variant: row.variant_id } : {}) } }"
             class="btn btn-secondary">{{ t(row.status === 'failed' ? 'video.retry' : 'video.again') }}</RouterLink>
         </div>
       </li>
@@ -70,6 +71,7 @@ import { useI18n } from 'vue-i18n'
 import { apiClient } from '@/api/client'
 import type { ApiKey } from '@/types'
 import MediaIcon from '../media/MediaIcon.vue'
+import { usageUnit } from '../media/usage'
 import { publicName } from '../media/catalog'
 import VideoMedia from './VideoMedia.vue'
 import { validId } from './client'
@@ -79,6 +81,7 @@ const states = ['submitting', 'queued', 'in_progress', 'completed', 'failed', 'u
 type State = typeof states[number]
 interface Task {
   id: string; model: string; api_key_id: number; status: State; cost: number
+  unit?: 'second' | 'request'
   variant_id?: string; resolution: string; seconds: number; ratio?: string; created_at: string; url?: string; expires_at?: string | number
 }
 const props = defineProps<{ keys: ApiKey[]; initialTask?: string; initialKey?: number }>()

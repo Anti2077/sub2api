@@ -306,6 +306,7 @@ import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import UserErrorRequestsTable from '@/components/user/UserErrorRequestsTable.vue'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { formatReasoningEffort } from '@/utils/format'
+import { usageDetails, usageMedia, usageName, usageUnit } from '@/features/media/usage'
 import { getBillingModeLabel, getDisplayBillingMode as resolveDisplayBillingMode } from '@/utils/billingMode'
 import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usageRequestType'
 import type {
@@ -806,12 +807,13 @@ const exportToCSV = async () => {
     const rows = allLogs.map((log) => [
       log.created_at,
       log.api_key?.name || '',
-      log.model,
+      usageMedia(log) ? usageName(log, t) : log.model,
       formatReasoningEffort(log.reasoning_effort),
-      log.inbound_endpoint || '',
+      usageMedia(log) ? '' : log.inbound_endpoint || '',
       log.ip_address || '',
       getRequestTypeExportText(log),
-      getBillingModeLabel(getDisplayBillingMode(log), t),
+      [getBillingModeLabel(log.billing_mode || usageMedia(log) || getDisplayBillingMode(log), t),
+        usageUnit(log, t), usageDetails(log)].filter(Boolean).join(' · '),
       log.input_tokens,
       log.output_tokens,
       log.cache_read_tokens,

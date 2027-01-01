@@ -68,6 +68,7 @@ import type { ApiKey } from '@/types'
 import { credits } from '../video/pricing'
 import { lastSubmission, videoClient, VideoPriceChanged, type Job } from '../video/client'
 import VideoMedia from '../video/VideoMedia.vue'
+import { activeMediaKey, mediaRequest } from './protocol'
 import type { Product } from './catalog'
 import { assetLabel, dimensions, matchesKey, material, options, payload, quote } from './variants'
 import MediaIcon from './MediaIcon.vue'
@@ -139,30 +140,17 @@ function clearPending() {
   history.save('')
   error.value = posted.value = review.value = ''
 }
-function liveKey() {
-  return !!key.key && key.status === 'active' && !!key.group_id && key.group?.available !== false &&
-    key.group?.status !== 'inactive' && (!key.group_ids?.length || (key.group_ids.length === 1 && key.group_ids[0] === key.group_id)) &&
-    (!key.expires_at || Date.parse(key.expires_at) > Date.now()) && (!key.quota || key.quota_used < key.quota)
-}
-function request(signal: AbortSignal, post?: { body: string; cost: string }) {
-  return fetch(post ? '/v1/images/generations' : image ? '/v1/images/models' : '/v1/videos/models', {
-    method: post ? 'POST' : 'GET', signal, mode: 'same-origin', credentials: 'omit',
-    redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
-    headers: { Authorization: 'Bearer ' + key.key, ...(post ? { 'Content-Type': 'application/json',
-      'X-Image-Request-Id': posted.value, 'X-Image-Expected-Cost': post.cost } : {}) }, body: post?.body
-  })
-}
 async function verify() {
   const o = offer.value
   const v = sale.value
   if (!o || !v || busy.value || !valid.value || review.value || posted.value) return
-  if (!liveKey()) { error.value = 'reasons.key_mismatch'; return }
+  if (!activeMediaKey(key)) { error.value = 'reasons.key_mismatch'; return }
   busy.value = true
   error.value = ''
   const controller = active = new AbortController()
   const timer = setTimeout(() => controller.abort(), 15000)
   try {
-    const response = await request(controller.signal)
+    const response = await mediaRequest(image ? 'image' : 'video', key.key, controller.signal)
     if (!response.ok) throw new Error()
     const { data } = await response.json()
     if (controller.signal.aborted || o !== offer.value || v !== sale.value || !matchesKey(o, v, data)) {
@@ -184,7 +172,7 @@ async function submit() {
   const o = offer.value
   const v = sale.value
   if (!o || !v || !valid.value || !review.value || posted.value || busy.value) return
-  if (!liveKey() || reviewedSale !== v || reviewedOffer !== o || review.value !== JSON.stringify(payload(o, v, prompt.value.trim(), links.value))) {
+  if (!activeMediaKey(key) || reviewedSale !== v || reviewedOffer !== o || review.value !== JSON.stringify(payload(o, v, prompt.value.trim(), links.value))) {
     review.value = ''
     error.value = 'priceConflict'
     return
@@ -201,7 +189,7 @@ async function submit() {
   const timer = setTimeout(() => controller.abort(), image ? 310000 : 60000)
   try {
     if (image) {
-      const response = await request(controller.signal, { body, cost: expected })
+      const response = await mediaRequest('image', key.key, controller.signal, { uuid, body, expected })
       if (response.status === 412) throw new VideoPriceChanged()
       if (!response.ok) throw new Error()
       const { data } = await response.json()

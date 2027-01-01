@@ -1,3 +1,4 @@
+import { legacyCnyTotal } from './legacy'
 import type { Media, Metadata, Product } from './catalog'
 import { publicName } from './catalog'
 import { credits, https } from '../video/pricing'
@@ -28,6 +29,8 @@ export interface Variant {
   n?: number
   assets: AssetRule[]
   unit: 'image' | 'request' | 'second'
+  cost?: number
+  price_cny?: number
   price: number | null
   total_cost: number | null
   total_cny: number | null
@@ -59,7 +62,7 @@ function shaped(v: Variant, kind: Media) {
     (kind === 'image'
       ? v.unit === 'image' && v.n === 1 && token(v.size) && token(v.quality) && v.assets.every(a => a.type === 'image')
       : (v.unit === 'request' || v.unit === 'second') && token(v.resolution) &&
-        Number.isSafeInteger(v.seconds) && positive(v.seconds))
+        Number.isSafeInteger(v.seconds) && positive(v.seconds) && v.seconds! <= 60)
 }
 
 // A present but invalid variants field must never route the row to a legacy adapter.
@@ -67,30 +70,45 @@ export function normalize(row: Product, kind: Media): Product | undefined {
   if (!row || row.media_type !== kind || !Number.isSafeInteger(row.group_id) || row.group_id <= 0 ||
       typeof row.group_name !== 'string' || !row.group_name.trim() || typeof row.model !== 'string' ||
       !row.model.trim() || row.model !== row.model.trim() || !publicName(row.model, '') || row.model.includes('*')) return
-  const raw = Array.isArray(row.variants) ? row.variants : []
-  const seen = new Set<string>()
-  const variants = raw.filter(v => {
-    if (!v || !token(v.id)) return false
-    if (seen.has(v.id)) throw new Error('Duplicate media variant')
-    seen.add(v.id)
-    return shaped(v, kind)
-  })
+  const variants = validatedVariants(row.variants, kind)
+  // Some earlier catalogs carried the unit only on the individual combinations.
+  const unit = row.unit === undefined ? variants[0]?.unit : row.unit
+  if (variants.some(v => v.unit !== unit)) return
+  if (kind === 'image' && unit !== 'image') return
   const meta: Metadata = { group_id: row.group_id, group_name: row.group_name, model: row.model,
     available: row.available, disabled_reason: row.disabled_reason, brand: row.brand, icon_key: row.icon_key, variants }
   if (kind === 'image') return { ...meta, media_type: 'image', unit: 'image', sizes: [], prices: {} }
   const format = row.unit !== 'image' && row.format
-  if (format !== 'prompt' && format !== 'content') {
-    return { ...meta, available: false, media_type: 'video', format: 'prompt', unit: 'request',
-      prices: {}, durations: [], ratios: [], supports_image: false }
-  }
-  return { ...meta, media_type: 'video', format, unit: 'request', prices: {}, durations: [], ratios: [], supports_image: false }
+  if (format !== 'prompt' && format !== 'content') return
+  if (unit !== 'second' && unit !== 'request') return
+  return { ...meta, media_type: 'video', format, unit, prices: {}, durations: [], ratios: [], supports_image: false }
 }
 
-export function sellable(o: Metadata, v: Variant): v is Sale {
-  return o.available === true && !o.disabled_reason && v.available === true && !v.disabled_reason &&
-    positive(v.price) && positive(v.total_cost) && positive(v.total_cny)
+function validatedVariants(raw: Variant[] | undefined, kind: Media) {
+  if (!Array.isArray(raw)) return []
+  const ids = new Set<string>()
+  return raw.filter(v => {
+    if (!v || !token(v.id)) return false
+    if (ids.has(v.id)) throw new Error('Duplicate media variant')
+    ids.add(v.id)
+    return shaped(v, kind)
+  })
 }
-export function options(o: Metadata) {
+
+export function sellable(o: Pick<Metadata, 'available' | 'disabled_reason'>, v: Variant): v is Sale {
+  return o.available === true && !o.disabled_reason && v.available === true && !v.disabled_reason &&
+    positive(v.price) && positive(v.total_cost) && positive(v.total_cny) && consistent(v)
+}
+function consistent(v: Variant) {
+  const count = v.unit === 'second' ? v.seconds : 1
+  if (!count || !Number.isSafeInteger(count) || count < 1 || count > 60) return false
+  return Number(credits(v.price!, count)) === v.total_cost &&
+    (v.cost === undefined || v.cost === v.total_cost) &&
+    (v.price_cny === undefined || legacyCnyTotal(v) || (positive(v.price_cny) && Number(credits(v.price_cny, count)) === v.total_cny))
+}
+
+export function options(o?: Metadata) {
+  if (!o) return []
   return (o.variants ?? []).filter((v): v is Sale => sellable(o, v))
 }
 export function blocked(o: Metadata, v?: Variant) {
@@ -134,7 +152,7 @@ export function payload(o: Product, v: Sale, prompt: string, assets: ReturnType<
 function signature(v: Sale) {
   return JSON.stringify([v.id, v.mode, v.resolution, v.size, v.quality, v.ratio, v.seconds, v.n,
     v.assets.map(a => [a.type, a.role, a.min, a.max, a.max_bytes, a.max_seconds, a.mime_types]),
-    v.unit, v.price, v.total_cost, v.total_cny])
+    v.unit, v.price, v.total_cost, v.total_cny, legacyCnyTotal(v)])
 }
 export function matchesKey(o: Product, v: Sale, rows: Product[]) {
   if (!Array.isArray(rows) || !o.media_type) return false
@@ -144,4 +162,35 @@ export function matchesKey(o: Product, v: Sale, rows: Product[]) {
   const fresh = normalize({ ...matches[0], group_name: o.group_name }, o.media_type)
   if (!fresh || (o.unit !== 'image' && (fresh.unit === 'image' || o.format !== fresh.format))) return false
   return options(fresh).some(candidate => signature(candidate) === signature(v))
+}
+
+// Public and bindable listings have no transport format and cannot create a submission.
+export interface Listing {
+  model: string
+  media_type: Media
+  unit: Variant['unit']
+  available: boolean
+  variants: Variant[]
+  disabled_reason?: string
+}
+
+export function listedSales(row: Partial<Listing>): Sale[] {
+  const kind = row.media_type
+  if ((kind !== 'video' && kind !== 'image') || row.available !== true || row.disabled_reason) return []
+  try {
+    const variants = validatedVariants(row.variants, kind)
+    if (variants.some(v => v.unit !== row.unit)) return []
+    return variants.filter((v): v is Sale => !legacyCnyTotal(v) && sellable({ available: true }, v))
+  } catch {
+    return []
+  }
+}
+
+export function restrictProduct<T extends Product>(offer: T, listings: Listing[] | undefined): T | undefined {
+  if (!offer.variants || !Array.isArray(listings)) return
+  const rows = listings.filter(row => row?.model === offer.model)
+  if (rows.length !== 1 || rows[0].media_type !== offer.media_type || rows[0].unit !== offer.unit) return
+  const allowed = new Set(listedSales(rows[0]).map(signature))
+  const variants = options(offer).filter(v => allowed.has(signature(v)))
+  if (variants.length) return { ...offer, variants }
 }

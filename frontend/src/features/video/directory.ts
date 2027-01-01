@@ -2,7 +2,7 @@ import { onBeforeUnmount, shallowRef, ref, watch, type Ref } from 'vue'
 import { normalize, options } from '../media/variants'
 import type { Product } from '../media/catalog'
 import { apiClient } from '@/api/client'
-import { validModel, type VideoModel } from './pricing'
+import { validLimits, validModel, type VideoModel } from './pricing'
 import { validImage, validMeta, videoSizes, type Metadata, type ImageOffer } from '../media/catalog'
 
 export interface Offer extends VideoModel, Metadata {
@@ -14,14 +14,8 @@ export interface Offer extends VideoModel, Metadata {
 
 export function validOffer(item: Offer) {
   return validMeta(item, 'video') && validModel(item) &&
-    (item.resolutions == null || (Array.isArray(item.resolutions) &&
-      new Set(item.resolutions).size === item.resolutions.length)) &&
-    videoSizes(item).length > 0 &&
-    Array.isArray(item.durations) && item.durations.length > 0 &&
-    item.durations.every(n => Number.isInteger(n) && n >= 1 && n <= 60) &&
-    Array.isArray(item.ratios) && item.ratios.length > 0 &&
-    item.ratios.every(r => typeof r === 'string' && /^[1-9]\d{0,2}:[1-9]\d{0,2}$/.test(r)) &&
-    typeof item.supports_image === 'boolean'
+    validLimits(item) && videoSizes(item).length > 0 && Array.isArray(item.durations) &&
+    Array.isArray(item.ratios) && typeof item.supports_image === 'boolean'
 }
 
 function directory<T extends Product>(enabled: Ref<boolean>, path: string, valid: (item: T) => boolean) {

@@ -17,7 +17,8 @@
 import { computed } from 'vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import type { Media, Metadata } from './catalog'
+import { legacyImage } from './legacy'
 const props = defineProps<{ kind: Media; product?: Metadata }>()
-const official = computed(() => props.kind === 'image' && props.product?.icon_key === 'openai' &&
-  props.product.brand?.toLowerCase() === 'openai' && /^(gpt-image-|dall-e-)/i.test(props.product.model))
+const official = computed(() => props.kind === 'image' && !props.product?.variants && props.product?.icon_key === 'openai' &&
+  props.product.brand?.toLowerCase() === 'openai' && legacyImage(props.product.model))
 </script>

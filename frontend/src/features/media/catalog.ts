@@ -1,5 +1,6 @@
+import { legacyLabel } from './legacy'
 import type { Offer } from '../video/directory'
-import { credits, resolutions, type Tier } from '../video/pricing'
+import { credits, resolutionKey } from '../video/pricing'
 import type { Group } from '@/types'
 
 export type Media = 'image' | 'video'
@@ -28,37 +29,30 @@ export interface ImageOffer extends Metadata {
 
 export type Product = Offer | ImageOffer
 
-export function mediaKind(name: string, type?: string): Media | undefined {
-  if (/^muse-video-/i.test(name) || name === 'magi-2-pack') return 'video'
-  if (name === 'sr-5.5') return 'image'
-  if (type === 'image' || type === 'video') return type
-  if (/^(?:gpt-image-|dall-e-)/i.test(name)) return 'image'
-  if (/视频生成|生成视频|video generation/i.test(name)) return 'video'
-  if (/图片生成|生成图片|image generation/i.test(name)) return 'image'
+// Structured metadata wins, including an explicit text-only declaration.
+// Legacy labels are only a display hint, never a grant to submit a request.
+export function mediaKind(_name: string, type?: string, billing?: string | null, unit?: string): Media | undefined {
+  if (type) return type === 'image' || type === 'video' ? type : undefined
+  if (billing === 'image' || billing === 'video') return billing
+  if (billing === 'token') return
+  if (unit === 'image') return 'image'
 }
 
 export function groupKind(group: Partial<Group>, videos: Offer[], images: ImageOffer[]) {
-  if (group.media_type) return group.media_type === 'text' ? undefined : group.media_type
+  if ('media_models' in group || group.media_type) return mediaKind('', group.media_type)
   if ((!group.platform || group.platform === 'openai') && (!group.subscription_type || group.subscription_type === 'standard') &&
     videos.some(o => o.group_id === group.id)) return 'video'
   if (images.some(o => o.group_id === group.id)) return 'image'
-  return mediaKind(group.name ?? '', group.media_type) ?? (group.image_count_billing && group.allow_image_generation ? 'image' : undefined)
-}
-
-/** Keep old image groups independent of supplemental catalogs.
- * Older groups remain available under their existing group permissions. */
-export function supportsExistingImages(group: Pick<Group, 'allow_image_generation' | 'model_allowlist'>) {
-  const list = group.model_allowlist
-  return !!group.allow_image_generation && (!list?.enabled || !!list.models?.some(name => /^(?:gpt-image-|dall-e-)/i.test(name)))
+  return legacyLabel(group.name ?? '') ?? (group.image_count_billing && group.allow_image_generation ? 'image' : undefined)
 }
 
 // Only public labels belong in the media UI. Never display account descriptions or endpoints.
 export function publicName(name: string, fallback: string) {
-  return /monoai|cordapp|https?:|上游|线路|内部|专线/i.test(name) ? fallback : name
+  return /monoai|cordapp|https?:|上游|线路|内部|专线|采购|账号|@|(?:^|[ /])(?:supplier|vendor|internal|upstream|purchase|account)\b/i.test(name) ? fallback : name
 }
 
 export function validMeta(m: Metadata, type: Media) {
-  return !!m && (!m.media_type || m.media_type === type) &&
+  return !!m && !m.disabled_reason && (!m.media_type || m.media_type === type) &&
     (m.available === true || (m.available === undefined && !m.media_type && type === 'video')) &&
     Number.isSafeInteger(m.group_id) && m.group_id > 0 &&
     typeof m.group_name === 'string' && !!m.group_name.trim() &&
@@ -85,8 +79,7 @@ export function validImage(m: ImageOffer) {
 
 export function videoSizes(o: Offer) {
   const keys = o.resolutions ?? (o.prices.default ? [] : Object.keys(o.prices))
-  return keys.filter((k): k is Exclude<Tier, 'default'> =>
-    resolutions.some(r => r === k) && !!(o.prices.default ?? o.prices[k as Tier]))
+  return keys.filter(k => resolutionKey(k) && !!(o.prices.default ?? o.prices[k]))
 }
 
 export function sizes(o: Product) {

@@ -1,3 +1,5 @@
+import { fixtures, loginRow } from '../../media/__tests__/fixtures'
+import type { ModelPlazaResponse } from '@/api/modelPlaza'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { routeLocationKey } from 'vue-router'
@@ -39,6 +41,33 @@ describe('video purchase flow', () => {
     for (const mismatch of [{ available: false }, { media_type: 'image' }, { resolutions: ['1080p'] }, { durations: [] }, { ratios: ['any'] }, { prices: { default: 0 } }]) {
       expect(validOffer({ ...offer, ...mismatch } as Offer)).toBe(false)
     }
+  })
+  it('shows a new tier and selects the advertised specification without a provider rule', async () => {
+    const product = { ...offer, model: 'new-motion', prices: { '6K': 0.17 }, unit: 'second' as const,
+      resolutions: ['6K'], durations: [13], ratios: ['7:3'] }
+    get.mockImplementation(async path => ({ data: path === '/video/models' ? [product] : [] }))
+    wrapper = mount(ModelPlazaContent, { props: { response: null, loading: false, embedded: true },
+      global: { stubs, provide: { [routeLocationKey as symbol]: { query: { kind: 'video' } } } } })
+    await flushPromises()
+    expect(wrapper.get('article').text()).toContain('0.17 video.balance / video.units.second')
+    expect(JSON.parse(wrapper.get('article a').attributes('href')).query).toEqual({ video: product.model, group: 8, resolution: '6K' })
+    wrapper.unmount()
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data: [product] }) })
+    vi.stubGlobal('fetch', fetchMock)
+    wrapper = mount(VideoDialog, { props: { apiKey: key, offers: [product], initialModel: product.model }, global: { stubs } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('7:3')
+    expect(wrapper.text()).toContain('"total":"2.21"')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('blocks a disjoint key directory even at the same price', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data: [{ ...offer, ratios: ['7:3'] }] }) }))
+    wrapper = mount(VideoDialog, { props: { apiKey: key, offers: [offer] }, global: { stubs } })
+    await flushPromises()
+    await wrapper.get('[data-testid=prompt]').setValue('demo')
+    expect(wrapper.get('[data-testid=review]').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('video.priceConflict')
   })
   it('routes the selected model, tier and group without credentials', async () => {
     get.mockResolvedValue({ data: [offer] })
@@ -91,5 +120,47 @@ describe('video purchase flow', () => {
     await wrapper.get('form').trigger('submit')
     expect(get).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).toContain('video.idError')
+  })
+})
+
+describe('public media declarations', () => {
+  async function show(items: object[], logged: object[]) {
+    get.mockImplementation(async path => ({ data: logged.filter(o => path === '/' + Reflect.get(o, 'media_type') + '/models') }))
+    const response = { groups: [{ id: 8, name: '内部线路', description: 'private-account', rate_multiplier: 9,
+      models: [...items, { name: 'ordinary', pricing: { billing_mode: 'token' } }] }] }
+    wrapper = mount(ModelPlazaContent, { props: { response: response as ModelPlazaResponse, loading: false, embedded: true },
+      global: { stubs: { ...stubs, PlazaGroupSection: { props: ['group'], template: '<aside>{{ group.name }} {{ group.description }} {{ group.models.map(m => m.name) }}</aside>' } } } })
+    await flushPromises()
+  }
+  it.each(fixtures)('shows one read-only $model retail listing without format, keeping ordinary models', async m => {
+    await show([{ ...m, name: m.model, brand: 'private-brand', purchase_fen: 37 }], [])
+    expect(wrapper.findAll('article')).toHaveLength(1)
+    expect(wrapper.get('article').text()).toContain(m.media_type === 'image' ? '¥0.47' : '¥0.57')
+    expect(wrapper.find('article a').exists()).toBe(false)
+    expect(wrapper.get('aside').text()).toContain('ordinary')
+    expect(wrapper.get('aside').text()).not.toContain(m.model)
+    expect(wrapper.html()).not.toMatch(/private-|purchase_fen|内部线路/)
+  })
+  it.each(fixtures)('deduplicates matching $model and keeps its variant identity', async m => {
+    await show([{ ...m, name: m.model }], [loginRow(m, 8)])
+    expect(wrapper.findAll('article')).toHaveLength(1)
+    expect(JSON.parse(wrapper.get('article a').attributes('href')).query).toEqual({ group: 8, [m.media_type]: m.model, variant: m.variants[0].id })
+  })
+  it.each([{ available: false }, { variants: [] }, { variants: null }, { media_type: 'unknown' },
+    { unit: 'request' }, { variants: [{ ...fixtures[1].variants[0], price: 0.21 }] }])('rejects a conflicting public declaration %#', async diff => {
+    const m = fixtures[1]
+    await show([{ ...m, name: m.model, ...diff, pricing: { billing_mode: 'image', per_request_price: 123 } }], [loginRow(m, 8)])
+    expect(wrapper.find('article a').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('123')
+    expect(wrapper.get('aside').text()).not.toContain(m.model)
+  })
+  it.each(['second', 'request', undefined, 'future'])('renders only recorded units for tasks %s', async unit => {
+    get.mockResolvedValue({ data: { items: [{ ...row, unit, cost: 0.57, seconds: 3, resolution: '320p' }], total: 1 } })
+    wrapper = mount(VideoTasks, { props: { keys: [key] }, global: { stubs } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('0.57')
+    expect(wrapper.text()).toContain('320p')
+    if (unit === 'request' || unit === 'second') expect(wrapper.text()).toContain('video.units.' + unit)
+    else expect(wrapper.text()).not.toContain('video.units.')
   })
 })

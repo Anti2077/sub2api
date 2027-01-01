@@ -1,7 +1,8 @@
-import { validModel, type VideoModel } from './pricing'
+import { endpoints, mediaRequest, type Submission } from '../media/protocol'
+import { validLimits, validModel, type VideoModel } from './pricing'
 
 export class VideoPriceChanged extends Error {}
-export interface Submission { uuid: string; body: string; expected: string }
+export type { Submission }
 
 export interface Job {
   id: string
@@ -33,15 +34,12 @@ export function serialize(model: VideoModel, text: string, seconds: number, rati
 // This endpoint uses the selected API key, never the console login or its retry interceptors.
 export function videoClient(key: string) {
   async function request(path: string, signal: AbortSignal, post?: Submission) {
-    const response = await fetch('/v1/videos' + path, {
-      method: post ? 'POST' : 'GET', signal, mode: 'same-origin', credentials: 'omit',
-      redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer',
-      headers: {
-        Authorization: 'Bearer ' + key,
-        ...(post ? { 'Content-Type': 'application/json', 'Idempotency-Key': post.uuid, 'X-Video-Expected-Cost': post.expected } : {})
-      },
-      body: post?.body
-    })
+    const response = post || path === '/models'
+      ? await mediaRequest('video', key, signal, post)
+      : await fetch(endpoints.video.create + path, {
+        method: 'GET', signal, mode: 'same-origin', credentials: 'omit', redirect: 'error',
+        cache: 'no-store', referrerPolicy: 'no-referrer', headers: { Authorization: 'Bearer ' + key }
+      })
     if (post && response.status === 412 && (await response.json())?.error?.code === 'video_price_changed') {
       throw new VideoPriceChanged()
     }
@@ -52,10 +50,11 @@ export function videoClient(key: string) {
   return {
     async catalog(signal: AbortSignal): Promise<VideoModel[]> {
       const data = (await request('/models', signal))?.data
-      const models = Array.isArray(data) ? data.filter(m => m && typeof m === 'object' && !('variants' in m) && m.available !== false && (!m?.media_type || m.media_type === 'video')) : null
-      if (!Array.isArray(models) || !models.every(validModel) ||
+      const models = Array.isArray(data) ? data.filter(m => m && typeof m === 'object' && !('variants' in m) && m.available !== false && !m.disabled_reason && (!m?.media_type || m.media_type === 'video')) : null
+      if (!Array.isArray(models) || !models.every(m => validModel(m) && validLimits(m)) ||
         new Set(models.map(m => m.model)).size !== models.length) throw new Error('Invalid catalog')
-      return models.map(({ model, format, unit, prices }) => ({ model, format, unit, prices }))
+      return models.map(({ model, format, unit, prices, resolutions, durations, ratios, supports_image }) =>
+        ({ model, format, unit, prices, resolutions, durations, ratios, supports_image }))
     },
     async job(signal: AbortSignal, input: string | Submission): Promise<Job> {
       const lookup = typeof input === 'string'
