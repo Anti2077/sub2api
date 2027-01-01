@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { routeLocationKey } from 'vue-router'
 import { nextTick } from 'vue'
 
 import type { ApiKey } from '@/types'
@@ -58,6 +59,10 @@ const messages: Record<string, string> = {
   'keys.usage': 'Usage',
 }
 
+const directory = vi.hoisted(() => vi.fn())
+vi.mock('@/api/client', () => ({ apiClient: { get: directory } }))
+const offer = { group_id: 1, group_name: 'Demo', model: 'test-video', unit: 'request', prices: { '720p': 3 },
+  durations: [5], ratios: ['16:9'], supports_image: false, format: 'prompt' }
 vi.mock('@/api', () => ({
   keysAPI: {
     list: listKeys,
@@ -225,9 +230,10 @@ const IconStub = {
   template: '<span data-test="icon">{{ name }}</span>',
 }
 
-const mountView = async () => {
+const mountView = async (query = {}) => {
   const wrapper = mount(KeysView, {
     global: {
+      provide: { [routeLocationKey as symbol]: { query } },
       stubs: {
         AppLayout: AppLayoutStub,
         RouterLink: { props: ['to'], template: '<a :href="JSON.stringify(to)"><slot /></a>' },
@@ -275,6 +281,7 @@ const getButtonByText = (wrapper: VueWrapper, text: string) => {
 describe('user KeysView column settings', () => {
   beforeEach(() => {
     localStorage.clear()
+    directory.mockReset().mockResolvedValue({ data: [offer] })
 
     listKeys.mockReset()
     updateKey.mockReset()
@@ -344,7 +351,26 @@ describe('user KeysView column settings', () => {
     wrapper.unmount()
   })
 
-  it('offers video only for the eligible row, fetching nothing until opened', async () => {
+  it('scopes video actions to groups with actual offers', async () => {
+    directory.mockResolvedValue({ data: [{ ...offer, group_id: 2 }] })
+    const key = { ...createApiKey(), group_id: 1, group: { id: 1, platform: 'openai', subscription_type: 'standard' } }
+    listKeys.mockResolvedValue({ items: [key], total: 1, page: 1, pages: 1, page_size: 20 })
+    const wrapper = await mountView()
+    expect(wrapper.text()).not.toContain('video.action')
+    wrapper.unmount()
+  })
+
+  it('preselects a video-only group without creating a key when none match', async () => {
+    getAvailableGroups.mockResolvedValue([{ id: 1, platform: 'openai', subscription_type: 'standard', name: 'Demo' }])
+    const wrapper = await mountView({ video: offer.model, group: '1' })
+    expect(wrapper.text()).toContain('video.noKey')
+    expect(wrapper.get('#key-form-group').attributes('value')).toBe('1')
+    expect(wrapper.find('[data-testid="key-aggregate-toggle"]').exists()).toBe(false)
+    expect(keysAPI.create).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('offers video only for the eligible row, fetching no key catalog until opened', async () => {
     const key = { ...createApiKey(), group_id: 1, group: { id: 1, platform: 'openai', subscription_type: 'standard' } }
     listKeys.mockResolvedValue({ items: [key, { ...key, id: 2, group_ids: [1, 2] }], total: 2, page: 1, pages: 1, page_size: 20 })
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data: [] }) })

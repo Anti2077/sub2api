@@ -165,6 +165,8 @@ describe('PlazaModelPricingTable', () => {
       videoRateIndependent: true, videoRateMultiplier: 0.5
     })
     expect(wrapper.text()).toContain('720p')
+    expect(wrapper.text()).toContain('availableChannels.pricing.unitPerSecond')
+    expect(wrapper.text()).not.toContain('modelPlaza.table.unitPerMillion')
     expect(wrapper.text()).toContain('$1.00')
     wrapper.unmount()
   })

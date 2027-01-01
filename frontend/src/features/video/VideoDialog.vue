@@ -20,7 +20,10 @@
           </label>
           <div class="grid grid-cols-2 items-end gap-2 min-[380px]:grid-cols-3">
             <label>{{ t('video.duration') }}
-              <input v-model="seconds" class="input" type="number" min="1" max="60" step="1" required data-testid="seconds" />
+              <select v-if="offer" v-model="seconds" class="input" data-testid="seconds">
+                <option v-for="n in offer.durations" :key="n" :value="n">{{ n }}</option>
+              </select>
+              <input v-else v-model="seconds" class="input" type="number" min="1" max="60" step="1" required data-testid="seconds" />
             </label>
             <label>{{ t('video.resolution') }}
               <select v-model="resolution" class="input" data-testid="resolution">
@@ -29,18 +32,19 @@
             </label>
             <label>{{ t('video.ratio') }}
               <select v-model="ratio" class="input">
-                <option v-for="r in ['16:9', '9:16', '1:1']" :key="r">{{ r }}</option>
+                <option v-for="r in offer?.ratios ?? ['16:9', '9:16', '1:1']" :key="r">{{ r }}</option>
               </select>
             </label>
           </div>
           <label class="block">{{ t('video.prompt') }}
             <textarea v-model="prompt" class="input" rows="3" required data-testid="prompt"></textarea>
           </label>
-          <label class="block">{{ t('video.image') }}
+          <label v-if="!offer || offer.supports_image" class="block">{{ t('video.image') }}
             <input v-model="image" class="input" type="url" placeholder="https://" autocomplete="off" data-testid="image" />
           </label>
           <p v-if="!imageValid || !durationValid" role="alert" class="warning">{{ t(!imageValid ? 'video.imageError' : 'video.durationError') }}</p>
-          <p class="input-hint">{{ t('video.limit') }}</p>
+          <p v-if="!offer" class="input-hint">{{ t('video.limit') }}</p>
+          <p v-if="conflict" role="alert" class="warning">{{ t('video.priceConflict') }}</p>
           <div class="quote" aria-live="polite">{{ quote }}</div>
           <button type="submit" class="btn btn-primary w-full" :disabled="!canReview" data-testid="review">{{ t('video.review') }}</button>
         </form>
@@ -66,6 +70,8 @@
           <p role="status" class="quote">{{ t('video.' + job.status) }}</p>
           <p>{{ job.model }} · {{ t(job.status === 'completed' ? 'video.charged' : job.status === 'failed' ? 'video.returned' : 'video.held', { price: credits(job.cost) }) }}</p>
           <p>{{ t('video.id') }} <code class="select-all">{{ job.id }}</code></p>
+          <RouterLink v-if="offers" :to="{ path: '/usage', query: { tab: 'video', task: job.id } }"
+            class="btn btn-secondary">{{ t('video.details') }}</RouterLink>
           <p v-if="running">{{ t('video.tracking') }}</p>
           <template v-if="job.status === 'completed'">
             <a v-if="job.url" class="btn btn-primary" :href="job.url" rel="noopener noreferrer" target="_blank">{{ t('video.open') }}</a>
@@ -99,7 +105,8 @@ import type { ApiKey } from '@/types'
 import { lastSubmission, serialize, validId, videoClient, type Job, type Submission, VideoPriceChanged } from './client'
 import { credits, https, resolutions, type VideoModel } from './pricing'
 
-const props = defineProps<{ apiKey: ApiKey }>()
+import type { Offer } from './directory'
+const props = defineProps<{ apiKey: ApiKey; offers?: Offer[]; initialModel?: string; initialResolution?: string }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
 const client = videoClient(props.apiKey.key)
@@ -114,11 +121,22 @@ const phase = ref<'edit' | 'review' | 'result'>(pending.value || task.value ? 'r
 const loading = ref(false)
 const catalogError = ref(false)
 const models = ref<VideoModel[]>([])
-const selected = ref('')
+const selected = ref(props.initialModel || '')
 const current = computed(() => models.value.find(m => m.model === selected.value))
+const offer = computed(() => props.offers?.find(o => o.model === selected.value && o.group_id === props.apiKey.group_id))
 const choices = computed(() => resolutions.filter(r => current.value?.prices.default || current.value?.prices[r]))
 const resolution = ref<typeof resolutions[number]>('720p')
-watch(current, () => { resolution.value = choices.value.find(r => r === '720p') ?? choices.value[0] })
+watch(current, model => {
+  if (!model) return
+  const spec = offer.value
+  resolution.value = choices.value.find(r => r === props.initialResolution && model.model === props.initialModel)
+    ?? choices.value.find(r => r === '720p') ?? choices.value[0]
+  if (spec) {
+    if (!spec.durations.includes(+seconds.value)) seconds.value = spec.durations[0]
+    if (!spec.ratios.includes(ratio.value)) ratio.value = spec.ratios[0]
+    if (!spec.supports_image) image.value = ''
+  }
+})
 const seconds = ref<number | string>(5)
 const ratio = ref('16:9')
 const prompt = ref('')
@@ -126,13 +144,22 @@ const image = ref('')
 const imageValid = computed(() => !image.value.trim() || (https(image.value.trim()) && !image.value.includes(props.apiKey.key)))
 const durationValid = computed(() => Number.isInteger(seconds.value) && +seconds.value >= 1 && +seconds.value <= 60)
 const rate = computed(() => current.value?.prices.default ?? current.value?.prices[resolution.value])
+const conflict = computed(() => {
+  if (!props.offers) return false
+  const spec = offer.value
+  return !spec || current.value?.format !== spec.format || current.value?.unit !== spec.unit ||
+    rate.value !== (spec.prices.default ?? spec.prices[resolution.value]) ||
+    !spec.durations.includes(+seconds.value) || !spec.ratios.includes(ratio.value) ||
+    (!spec.supports_image && !!image.value)
+})
 const quote = computed(() => {
-  if (!current.value || !rate.value || !durationValid.value) return t('video.noQuote')
+  if (conflict.value || !current.value || !rate.value || !durationValid.value) return t('video.noQuote')
   const { unit } = current.value
   const count = unit === 'second' ? +seconds.value : 1
-  return t('video.quote', { unit: t('video.' + unit), price: credits(rate.value), count, total: credits(rate.value, count) })
+  const prefix = offer.value?.price_cny ? t('video.rmb', { price: offer.value.price_cny }) + ' · ' : ''
+  return prefix + t('video.quote', { unit: t('video.' + unit), price: credits(rate.value), count, total: credits(rate.value, count) })
 })
-const canReview = computed(() => !!(rate.value && durationValid.value && imageValid.value && prompt.value.trim()))
+const canReview = computed(() => !!(!conflict.value && rate.value && durationValid.value && imageValid.value && prompt.value.trim()))
 const panel = ref<HTMLElement>()
 const heading = ref<HTMLElement>()
 const opener = document.activeElement as HTMLElement | null
@@ -167,8 +194,16 @@ async function load() {
   try {
     const data = await client.catalog(controller.signal)
     if (controller !== request) return
-    models.value = data
-    if (!data.some(m => m.model === selected.value)) selected.value = data[0]?.model ?? ''
+    const available = props.offers
+      ? data.filter(m => props.offers?.some(o => o.model === m.model && o.group_id === props.apiKey.group_id))
+      : data
+    if (props.initialModel && !available.some(m => m.model === props.initialModel)) {
+      models.value = []
+      catalogError.value = true
+      return
+    }
+    models.value = available
+    if (!available.some(m => m.model === selected.value)) selected.value = available[0]?.model ?? ''
   } catch {
     if (controller === request) catalogError.value = true
   } finally {
@@ -182,7 +217,7 @@ function review() {
   change('review')
 }
 function submit() {
-  if (phase.value !== 'review' || busy.value || pending.value || !body || !current.value || !rate.value) return
+  if (phase.value !== 'review' || conflict.value || busy.value || pending.value || !body || !current.value || !rate.value) return
   if (!window.crypto?.randomUUID) {
     uuidError.value = true
     return
