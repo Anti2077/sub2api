@@ -72,7 +72,8 @@ func Parse(raw any) (Config, error) {
 		}
 		seen[name] = true
 		for tier, p := range t.Prices {
-			if (!validResolution(tier) && !(monomedia.Kind(name) == "video" && extendedResolution(tier)) && (tier != "default" || len(t.Prices) != 1)) || !validRate(p) || !validRate(t.Costs[tier]) {
+			allowed := validResolution(tier) || (extendedResolution(tier) && monomedia.Kind(name) == "video") || (tier == "default" && len(t.Prices) == 1)
+			if !allowed || !validRate(p) || !validRate(t.Costs[tier]) {
 				return Config{}, ErrConfig
 			}
 		}

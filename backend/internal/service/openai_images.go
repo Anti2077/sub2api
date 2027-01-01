@@ -275,7 +275,7 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 		return nil, errMonoRequest
 	}
 	if req.IsMonoImage() && monoToken(c.Request.Header) == "" {
-		return nil, fmt.Errorf("Mono image requires X-Image-Request-Id (lowercase UUIDv4)")
+		return nil, fmt.Errorf("mono image requires X-Image-Request-Id (lowercase UUIDv4)")
 	}
 	if req.IsMonoImage() {
 		prices := c.Request.Header.Values("X-Image-Expected-Cost")
