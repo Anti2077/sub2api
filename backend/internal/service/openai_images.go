@@ -108,6 +108,7 @@ type OpenAIImagesRequest struct {
 	MarkupUpload       *OpenAIImagesUpload
 	Body               []byte
 	bodyHash           string
+	mono               *monoInput
 }
 
 // Keep SVG author options separate from the image model and its complexity.
@@ -274,7 +275,7 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 		return nil, errMonoRequest
 	}
 	if req.IsMonoImage() && monoToken(c.Request.Header) == "" {
-		return nil, fmt.Errorf("sr-5.5 requires X-Image-Request-Id (lowercase UUIDv4)")
+		return nil, fmt.Errorf("Mono image requires X-Image-Request-Id (lowercase UUIDv4)")
 	}
 	if req.IsMonoImage() {
 		prices := c.Request.Header.Values("X-Image-Expected-Cost")
@@ -284,12 +285,12 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 		if len(prices) == 1 {
 			expected, e := strconv.ParseFloat(prices[0], 64)
 			k := getAPIKeyFromContext(c)
-			if e != nil || len(prices[0]) > 32 || expected != 0.20 || k == nil || k.IsMultiGroup() || monoImagePrice(k.Group) != expected {
+			if e != nil || len(prices[0]) > 32 || expected != 0.20 || k == nil || k.IsMultiGroup() || !imageGroupPriced(k.Group, req.Model, req.Size) {
 				return nil, ErrImagePriceChanged
 			}
 		}
 	}
-	if req.IsMonoImage() && !validMonoImage(req) {
+	if req.IsMonoImage() && (!req.parseMono() || req.mono.ID != monoImageVariant && len(c.Request.Header.Values("X-Image-Expected-Cost")) != 1) {
 		return nil, errMonoRequest
 	}
 	req.SizeTier = normalizeOpenAIImageSizeTier(req.Size)
@@ -678,7 +679,7 @@ func isGeminiCompatibleImageModel(model string) bool {
 }
 
 func validateCompatibleImagesModel(model string) error {
-	if model == monoImageModel || isGeminiCompatibleImageModel(model) {
+	if isMonoImageModel(model) || isGeminiCompatibleImageModel(model) {
 		return nil
 	}
 	return validateOpenAIImagesModel(model)
@@ -687,7 +688,7 @@ func validateCompatibleImagesModel(model string) error {
 // RequiredCapabilityForModel also applies the API-key-only fence when channel
 // mapping introduces a compatible provider model after request parsing.
 func (req *OpenAIImagesRequest) RequiredCapabilityForModel(model string) OpenAIImagesCapability {
-	if model == monoImageModel || isGeminiCompatibleImageModel(model) {
+	if isMonoImageModel(model) || isGeminiCompatibleImageModel(model) {
 		return OpenAIImagesCapabilityAPIKey
 	}
 	return req.RequiredCapability
@@ -709,7 +710,7 @@ func classifyOpenAIImagesCapability(req *OpenAIImagesRequest) OpenAIImagesCapabi
 	if req == nil {
 		return OpenAIImagesCapabilityNative
 	}
-	if req.Model == monoImageModel || isGeminiCompatibleImageModel(req.Model) {
+	if req.IsMonoImage() || isGeminiCompatibleImageModel(req.Model) {
 		return OpenAIImagesCapabilityAPIKey
 	}
 	if req.ExplicitModel || req.ExplicitSize {
@@ -778,7 +779,7 @@ func (s *OpenAIGatewayService) ForwardImages(
 	if parsed == nil {
 		return nil, fmt.Errorf("parsed images request is required")
 	}
-	if (parsed.Model == monoImageModel || strings.TrimSpace(channelMappedModel) == monoImageModel) && !account.IsOpenAIApiKey() {
+	if (parsed.IsMonoImage() || isMonoImageModel(strings.TrimSpace(channelMappedModel))) && !account.IsOpenAIApiKey() {
 		return nil, errMonoRequest
 	}
 	switch account.Type {
@@ -812,8 +813,8 @@ func (s *OpenAIGatewayService) forwardOpenAIImagesAPIKey(
 		return nil, err
 	}
 	SetOpsUpstreamModel(c, upstreamModel)
-	if parsed.Model == monoImageModel || requestModel == monoImageModel || upstreamModel == monoImageModel || isMonoImageBase(account) {
-		if requestModel != monoImageModel || upstreamModel != monoImageModel {
+	if parsed.IsMonoImage() || isMonoImageModel(requestModel) || isMonoImageModel(upstreamModel) || isMonoImageBase(account) {
+		if !parsed.IsMonoImage() || requestModel != parsed.Model || upstreamModel != parsed.Model {
 			return nil, errMonoRequest
 		}
 		return s.forwardMonoImage(ctx, c, account, parsed)

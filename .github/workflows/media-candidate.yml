@@ -1,7 +1,7 @@
 name: Media candidate runtime
 on:
   push:
-    branches: [momo/monoai-06575, momo/monoai-groups-0101]
+    branches: [momo/monoai-06575, momo/monoai-groups-0101, momo/monoai-runtime-0101]
 permissions:
   contents: read
 concurrency:

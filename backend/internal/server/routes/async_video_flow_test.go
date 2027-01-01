@@ -56,6 +56,7 @@ func (s *videoFlowSettings) GetMultiple(context.Context, []string) (map[string]s
 }
 
 type mockVideoVendor struct {
+	custom   *variantVendor
 	settings videoFlowSettings
 	service.HTTPUpstream
 	muse          bool
@@ -71,6 +72,9 @@ type mockVideoVendor struct {
 }
 
 func (v *mockVideoVendor) Do(req *http.Request, proxy string, account int64, n int) (*http.Response, error) {
+	if v.custom != nil {
+		return v.custom.Do(req, proxy, account, n)
+	}
 	if req.URL.Host == "test.r2.cloudflarestorage.com" || req.URL.Host == testMonoHost {
 		if req.Method != "GET" || req.Header.Get("Authorization") != "" || req.Header.Get("Cookie") != "" || req.Header.Get("X-Forwarded-For") != "" || proxy != "" || !service.HTTPUpstreamRedirectsDisabled(req.Context()) || !service.HTTPUpstreamPublicHostsOnly(req.Context()) {
 			return nil, fmt.Errorf("unsafe media request")
@@ -155,6 +159,9 @@ func newVideoFlow(t *testing.T, db *sql.DB, v *mockVideoVendor) (*gin.Engine, *s
 		accounts.account.Extra = nil
 		accounts.account.Credentials["base_url"] = "https://ops.monoai.cc/v1"
 		accounts.account.Credentials["model_mapping"] = map[string]any{"sr-5.5": "sr-5.5"}
+	}
+	if v.custom != nil {
+		v.custom.configure(group, &accounts.account)
 	}
 	rates := &videoRouteRateRepo{}
 	auth := service.NewAPIKeyService(keys, &consoleVideoUsers{}, &videoRouteGroupRepo{groups: map[int64]*service.Group{gid: group}}, nil, rates, nil, cfg)

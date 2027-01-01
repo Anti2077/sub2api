@@ -137,7 +137,7 @@ func TestMonoImage(t *testing.T) {
 		require.NotContains(t, w.Body.String(), secret)
 	}
 	tr.accepted = true
-	got, e := s.monoGenerate(t.Context(), a, "cloud", &ImagePurchase{})
+	got, e := s.monoGenerate(t.Context(), a, "cloud", &ImagePurchase{}, legacyImageSKU(), nil)
 	require.NoError(t, e)
 	require.Equal(t, buf.Bytes(), got)
 	require.Equal(t, 2, tr.posts)
@@ -145,18 +145,18 @@ func TestMonoImage(t *testing.T) {
 	require.Equal(t, 2, tr.downloads)
 	tr.accepted = false
 	tr.redirect = true
-	_, e = s.monoGenerate(t.Context(), a, "cloud", &ImagePurchase{})
+	_, e = s.monoGenerate(t.Context(), a, "cloud", &ImagePurchase{}, legacyImageSKU(), nil)
 	require.Error(t, e)
 	require.Equal(t, 3, tr.posts)
 	var reply monoImageReply
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &reply))
-	_, e = s.monoImageBytes(t.Context(), a, reply, &ImagePurchase{})
+	_, e = s.monoImageBytes(t.Context(), a, reply, &ImagePurchase{}, legacyImageSKU())
 	require.NoError(t, e)
 	for _, link := range []string{"http://" + monoMediaHost + "/x", "https://" + monoMediaHost + ".example.com/x", "https://127.0.0.1/x", "https://user@" + monoMediaHost + "/x", "https://" + monoMediaHost + ":443/x"} {
 		reply.Data[0].URL = link
 		reply.Data[0].Base64 = ""
 		reply.Expires = time.Now().Unix() + 100
-		_, e = s.monoImageBytes(t.Context(), a, reply, &ImagePurchase{})
+		_, e = s.monoImageBytes(t.Context(), a, reply, &ImagePurchase{}, legacyImageSKU())
 		require.Error(t, e)
 	}
 	require.Equal(t, 3, tr.downloads)

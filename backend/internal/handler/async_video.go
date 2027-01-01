@@ -45,7 +45,7 @@ func (h *OpenAIGatewayHandler) AsyncVideoModels(c *gin.Context) {
 }
 
 func writeVideoReceipt(c *gin.Context, code int, receipt service.VideoReceipt, err error) {
-	if err == nil && service.ManagedVideo(receipt.Model) && receipt.URL != "" {
+	if err == nil && (service.ManagedVideo(receipt.Model) || receipt.Managed) && receipt.URL != "" {
 		receipt.URL = "/v1/videos/" + receipt.ID + "/content"
 	}
 	switch {
@@ -95,6 +95,11 @@ func (h *OpenAIGatewayHandler) AsyncVideoSubmit(c *gin.Context) {
 		return
 	}
 	info := service.GrokMediaRequestInfo{Prompt: input.Prompt, InputImageURLs: input.Images}
+	for _, a := range input.Assets {
+		if a.Type == "image" {
+			info.InputImageURLs = append(info.InputImageURLs, a.URL)
+		}
+	}
 	if len(input.Content) > 0 {
 		info.Prompt = input.Content[0].Text
 		for _, part := range input.Content[1:] {

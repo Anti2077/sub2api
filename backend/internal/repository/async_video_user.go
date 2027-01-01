@@ -30,8 +30,8 @@ func (r *videoJobs) VideoGroupIDs(ctx context.Context) ([]int64, error) {
 }
 func (r *videoJobs) UserVideoResult(ctx context.Context, uid int64, id string) (service.VideoJob, error) {
 	var j service.VideoJob
-	err := r.db.QueryRowContext(ctx, `SELECT id,model,account_id,status,result_ciphertext,mono_media,COALESCE(media_expires_at,0) FROM async_video_jobs
- WHERE user_id=$1 AND id=$2 AND status='completed'`, uid, id).Scan(&j.ID, &j.Model, &j.AccountID, &j.Status, &j.Ciphertext, &j.MonoMedia, &j.ExpiresAt)
+	err := r.db.QueryRowContext(ctx, `SELECT id,model,account_id,status,result_ciphertext,mono_media,COALESCE(media_expires_at,0),COALESCE(mono_variant,''),COALESCE(media_sha256,'') FROM async_video_jobs
+ WHERE user_id=$1 AND id=$2 AND status='completed'`, uid, id).Scan(&j.ID, &j.Model, &j.AccountID, &j.Status, &j.Ciphertext, &j.MonoMedia, &j.ExpiresAt, &j.Variant, &j.Digest)
 	if errors.Is(err, sql.ErrNoRows) {
 		return j, service.ErrVideoNotFound
 	}
@@ -55,14 +55,14 @@ func (r *videoJobs) ListUserVideoTasks(ctx context.Context, uid int64, f service
 		return page, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT id,model,api_key_id,CASE WHEN status='submitting' THEN 'queued' ELSE status END,
- created_at,updated_at,charge,seconds,resolution,COALESCE(ratio,''),COALESCE(media_expires_at,0)`+filters+` ORDER BY created_at DESC,id DESC LIMIT $6 OFFSET $7`, append(args, f.PageSize, (f.Page-1)*f.PageSize)...)
+ created_at,updated_at,charge,seconds,resolution,COALESCE(ratio,''),COALESCE(media_expires_at,0),mono_media`+filters+` ORDER BY created_at DESC,id DESC LIMIT $6 OFFSET $7`, append(args, f.PageSize, (f.Page-1)*f.PageSize)...)
 	if err != nil {
 		return page, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var t service.UserVideoTask
-		if err = rows.Scan(&t.ID, &t.Model, &t.KeyID, &t.Status, &t.Created, &t.Updated, &t.Cost, &t.Seconds, &t.Resolution, &t.Ratio, &t.ExpiresAt); err != nil {
+		if err = rows.Scan(&t.ID, &t.Model, &t.KeyID, &t.Status, &t.Created, &t.Updated, &t.Cost, &t.Seconds, &t.Resolution, &t.Ratio, &t.ExpiresAt, &t.MonoMedia); err != nil {
 			return page, err
 		}
 		page.Items = append(page.Items, t)

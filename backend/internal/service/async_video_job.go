@@ -16,6 +16,9 @@ var (
 )
 
 type VideoJob struct {
+	Variant, Digest                                              string
+	Width, Height, ReferenceSeconds                              int
+	Spend                                                        *float64
 	VendorResolvedModel                                          string
 	MonoMedia                                                    bool
 	ExpiresAt                                                    int64

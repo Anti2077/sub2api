@@ -55,6 +55,12 @@ jobs:
       - name: Unit tests
         working-directory: backend
         run: make test-unit
+      - name: Ensure media decoders for isolated integration tests
+        run: |
+          if ! test -x /usr/bin/ffmpeg || ! test -x /usr/bin/ffprobe; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
       - name: Integration tests
         working-directory: backend
         run: make test-integration

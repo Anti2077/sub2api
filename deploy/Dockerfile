@@ -112,6 +112,7 @@ RUN apk upgrade --no-cache && apk add --no-cache \
     'ca-certificates>=20261020-r0' \
     tzdata \
     curl \
+    ffmpeg \
     su-exec \
     tini \
     && rm -rf /var/cache/apk/* /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \

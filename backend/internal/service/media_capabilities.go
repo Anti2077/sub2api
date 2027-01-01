@@ -40,23 +40,23 @@ func (spec videoSpec) matchesSupplier(model string) bool {
 // Public variants contain only retail prices. The balance charge can differ
 // from the CNY total on legacy groups with a recharge multiplier.
 type MediaVariant struct {
-	ID             string   `json:"id"`
-	Mode           string   `json:"mode"`
-	Size           string   `json:"size,omitempty"`
-	Quality        string   `json:"quality,omitempty"`
-	N              int      `json:"n,omitempty"`
-	Resolution     string   `json:"resolution,omitempty"`
-	Seconds        int      `json:"seconds,omitempty"`
-	Ratio          string   `json:"ratio"`
-	Assets         []string `json:"assets"`
-	Unit           string   `json:"unit"`
-	Price          float64  `json:"price"`
-	Cost           float64  `json:"cost"`
-	PriceCNY       float64  `json:"price_cny"`
-	TotalCost      float64  `json:"total_cost"`
-	TotalCNY       float64  `json:"total_cny"`
-	Available      bool     `json:"available"`
-	DisabledReason string   `json:"disabled_reason"`
+	ID             string           `json:"id"`
+	Mode           string           `json:"mode"`
+	Size           string           `json:"size,omitempty"`
+	Quality        string           `json:"quality,omitempty"`
+	N              int              `json:"n,omitempty"`
+	Resolution     string           `json:"resolution,omitempty"`
+	Seconds        int              `json:"seconds,omitempty"`
+	Ratio          string           `json:"ratio"`
+	Assets         []monomedia.Rule `json:"assets"`
+	Unit           string           `json:"unit"`
+	Price          float64          `json:"price"`
+	Cost           float64          `json:"cost"`
+	PriceCNY       float64          `json:"price_cny"`
+	TotalCost      float64          `json:"total_cost"`
+	TotalCNY       float64          `json:"total_cny"`
+	Available      bool             `json:"available"`
+	DisabledReason string           `json:"disabled_reason"`
 }
 
 type KeyVideoModel struct {
@@ -78,13 +78,17 @@ type VideoCapabilities struct {
 
 func videoModelInfo(m asyncvideo.Model) KeyVideoModel {
 	out := KeyVideoModel{Model: m}
+	if len(m.SKUs) > 0 {
+		out.VideoCapabilities = monoVideoInfo(m)
+		return out
+	}
 	if spec, ok := videoSpecs[m.Model]; ok {
 		charge := m.Prices[spec.resolution]
 		cny := charge
 		if m.Model == museVideoModel {
 			cny = musePriceCNY
 		}
-		variant := MediaVariant{ID: spec.id, Mode: "text_to_video", Resolution: spec.resolution, Seconds: spec.seconds, Ratio: "16:9", Assets: []string{}, Unit: m.Unit, Price: charge, Cost: charge, TotalCost: charge, PriceCNY: cny, TotalCNY: cny, Available: true}
+		variant := MediaVariant{ID: spec.id, Mode: "text_to_video", Resolution: spec.resolution, Seconds: spec.seconds, Ratio: "16:9", Assets: []monomedia.Rule{}, Unit: m.Unit, Price: charge, Cost: charge, TotalCost: charge, PriceCNY: cny, TotalCNY: cny, Available: true}
 		out.VideoCapabilities = &VideoCapabilities{Variants: []MediaVariant{variant}, MediaType: "video", Brand: spec.brand, IconKey: spec.icon, Available: true, Resolutions: []string{spec.resolution}, Durations: []int{spec.seconds}, Ratios: []string{"16:9"}}
 	}
 	return out
@@ -104,6 +108,14 @@ func MediaCategory(model string) (kind, brand, icon string) {
 	}
 	if model == monoImageModel {
 		return "image", "Seedream", "seedream"
+	}
+	if kind := monomedia.Kind(model); kind != "" {
+		for _, pair := range [][2]string{{"sr-", "Seedream"}, {"sd-", "Seedance"}, {"muse-", "Muse"}, {"kling-", "Kling"}, {"z-img", "ZImage"}, {"wan", "Wan"}, {"magi-", "MAGI"}, {"m-img", "Image2"}, {"gpt-img", "Image2"}, {"nb-", "NanoBanana"}, {"hw", "HappyWan"}} {
+			if strings.HasPrefix(model, pair[0]) {
+				return kind, pair[1], strings.ToLower(pair[1])
+			}
+		}
+		return kind, "", ""
 	}
 	if strings.Contains(model, "*") {
 		return "", "", ""

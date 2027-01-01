@@ -472,7 +472,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	durationMs := int(result.Duration.Milliseconds())
 	accountRateMultiplier := account.BillingRateMultiplier()
 	requestID := resolveUsageBillingRequestID(ctx, result.RequestID)
-	if result.Model == monoImageModel && result.ImageEndpoint && result.ImageCount == 1 && strings.HasPrefix(result.RequestID, "image:") {
+	if isMonoImageModel(result.Model) && result.ImageEndpoint && result.ImageCount == 1 && strings.HasPrefix(result.RequestID, "image:") {
 		// The server-generated ledger reference links this purchase and the usage row.
 		requestID = result.RequestID
 	}

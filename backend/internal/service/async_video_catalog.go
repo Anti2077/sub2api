@@ -80,7 +80,19 @@ func (s *OpenAIGatewayService) groupVideoOffers(ctx context.Context, user *User,
 				}
 			}
 			mono := asyncvideo.IsMono(a.GetCredential("base_url"))
-			if mono || m == magiVideoModel {
+			if _, configured := a.Extra[MonoVariantsExtraKey]; mono && configured {
+				mult, err := s.mediaBalanceMultiplier(ctx)
+				if err != nil {
+					return nil, err
+				}
+				if a.ProxyID != nil || mult != 1 || rate != 1 || !group.IsActive() || !group.VideoRateIndependent || group.VideoRateMultiplier != 1 || !group.ModelAllowlistEnabled() || !slices.Contains(group.ModelAllowlist.Models, m) || a.GetModelMapping()[m] != m {
+					continue
+				}
+				public = monoVideoCatalog(a, t, public)
+				if len(public.SKUs) == 0 {
+					continue
+				}
+			} else if mono || m == magiVideoModel {
 				spec, known := videoSpecs[m]
 				mult, err := s.mediaBalanceMultiplier(ctx)
 				if err != nil {

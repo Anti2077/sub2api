@@ -30,7 +30,7 @@ const monoRequestHeader = "X-Image-Request-Id"
 
 var ErrImageReconcile = errors.New("image request already submitted or requires reconciliation; do not resubmit")
 
-func (r *OpenAIImagesRequest) IsMonoImage() bool { return r != nil && r.Model == monoImageModel }
+func (r *OpenAIImagesRequest) IsMonoImage() bool { return r != nil && isMonoImageModel(r.Model) }
 
 func monoToken(h http.Header) string {
 	v := h.Values(monoRequestHeader)

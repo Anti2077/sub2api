@@ -13,10 +13,10 @@ import (
 
 type videoJobs struct{ db *sql.DB }
 
-const videoColumns = `id,user_id,api_key_id,group_id,account_id,account_fingerprint,idempotency_key,request_hash,model,resolution,seconds,unit,COALESCE(ratio,''),base_cost,charge,purchase,multiplier,status,COALESCE(upstream_id,''),COALESCE(result_ciphertext,''),attempts,mono_media,COALESCE(media_expires_at,0),COALESCE(vendor_refund_cny,0),COALESCE(vendor_resolved_model,'')`
+const videoColumns = `id,user_id,api_key_id,group_id,account_id,account_fingerprint,idempotency_key,request_hash,model,resolution,seconds,unit,COALESCE(ratio,''),base_cost,charge,purchase,multiplier,status,COALESCE(upstream_id,''),COALESCE(result_ciphertext,''),attempts,mono_media,COALESCE(media_expires_at,0),COALESCE(vendor_refund_cny,0),COALESCE(vendor_resolved_model,''),COALESCE(mono_variant,''),COALESCE(expected_width,0),COALESCE(expected_height,0),COALESCE(reference_seconds,0),COALESCE(media_sha256,''),vendor_spend_cny`
 
 func scanVideo(row *sql.Row) (j service.VideoJob, err error) {
-	err = row.Scan(&j.ID, &j.UserID, &j.KeyID, &j.GroupID, &j.AccountID, &j.Fingerprint, &j.Token, &j.Hash, &j.Model, &j.Resolution, &j.Seconds, &j.Unit, &j.Ratio, &j.Quote.Base, &j.Quote.Charge, &j.Quote.Purchase, &j.Multiplier, &j.Status, &j.UpstreamID, &j.Ciphertext, &j.Attempts, &j.MonoMedia, &j.ExpiresAt, &j.RefundedCNY, &j.VendorResolvedModel)
+	err = row.Scan(&j.ID, &j.UserID, &j.KeyID, &j.GroupID, &j.AccountID, &j.Fingerprint, &j.Token, &j.Hash, &j.Model, &j.Resolution, &j.Seconds, &j.Unit, &j.Ratio, &j.Quote.Base, &j.Quote.Charge, &j.Quote.Purchase, &j.Multiplier, &j.Status, &j.UpstreamID, &j.Ciphertext, &j.Attempts, &j.MonoMedia, &j.ExpiresAt, &j.RefundedCNY, &j.VendorResolvedModel, &j.Variant, &j.Width, &j.Height, &j.ReferenceSeconds, &j.Digest, &j.Spend)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = service.ErrVideoNotFound
 	}
@@ -34,9 +34,9 @@ func (r *videoJobs) ReserveVideo(ctx context.Context, j service.VideoJob) (servi
 	}
 	defer func() { _ = tx.Rollback() }()
 	res, err := tx.ExecContext(ctx, `INSERT INTO async_video_jobs
- (id,user_id,api_key_id,group_id,account_id,account_fingerprint,idempotency_key,request_hash,model,resolution,seconds,unit,base_cost,charge,purchase,multiplier,ratio,status,poll_after,mono_media)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,NULLIF($17,''),'submitting',now()+interval '2 minutes',$18)
- ON CONFLICT(api_key_id,idempotency_key) DO NOTHING`, j.ID, j.UserID, j.KeyID, j.GroupID, j.AccountID, j.Fingerprint, j.Token, j.Hash, j.Model, j.Resolution, j.Seconds, j.Unit, j.Quote.Base, j.Quote.Charge, j.Quote.Purchase, j.Multiplier, j.Ratio, j.MonoMedia)
+ (id,user_id,api_key_id,group_id,account_id,account_fingerprint,idempotency_key,request_hash,model,resolution,seconds,unit,base_cost,charge,purchase,multiplier,ratio,status,poll_after,mono_media,mono_variant,expected_width,expected_height,reference_seconds)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,NULLIF($17,''),'submitting',now()+interval '2 minutes',$18,NULLIF($19,''),NULLIF($20,0),NULLIF($21,0),$22)
+ ON CONFLICT(api_key_id,idempotency_key) DO NOTHING`, j.ID, j.UserID, j.KeyID, j.GroupID, j.AccountID, j.Fingerprint, j.Token, j.Hash, j.Model, j.Resolution, j.Seconds, j.Unit, j.Quote.Base, j.Quote.Charge, j.Quote.Purchase, j.Multiplier, j.Ratio, j.MonoMedia, j.Variant, j.Width, j.Height, j.ReferenceSeconds)
 	if err != nil {
 		return j, false, err
 	}
@@ -149,7 +149,7 @@ func (r *videoJobs) UpdateVideo(ctx context.Context, claim service.VideoJob, sta
 	default:
 		return j, service.ErrVideoConflict
 	}
-	saved, err := scanVideo(tx.QueryRowContext(ctx, `UPDATE async_video_jobs SET status=$2,upstream_id=NULLIF($3,''),result_ciphertext=NULLIF($4,''),media_expires_at=NULLIF($6::bigint,0),vendor_refund_cny=NULLIF($7::numeric,0),vendor_resolved_model=COALESCE(NULLIF($8::text,''),vendor_resolved_model),updated_at=now(),poll_after=now()+$5::int*interval '1 second' WHERE id=$1 RETURNING `+videoColumns, j.ID, status, upstream, ciphertext, next, claim.ExpiresAt, claim.RefundedCNY, claim.VendorResolvedModel))
+	saved, err := scanVideo(tx.QueryRowContext(ctx, `UPDATE async_video_jobs SET vendor_spend_cny=COALESCE($9::numeric,vendor_spend_cny),media_sha256=NULLIF($10,''),status=$2,upstream_id=NULLIF($3,''),result_ciphertext=NULLIF($4,''),media_expires_at=NULLIF($6::bigint,0),vendor_refund_cny=NULLIF($7::numeric,0),vendor_resolved_model=COALESCE(NULLIF($8::text,''),vendor_resolved_model),updated_at=now(),poll_after=now()+$5::int*interval '1 second' WHERE id=$1 RETURNING `+videoColumns, j.ID, status, upstream, ciphertext, next, claim.ExpiresAt, claim.RefundedCNY, claim.VendorResolvedModel, claim.Spend, claim.Digest))
 	if err != nil {
 		return j, err
 	}

@@ -25,6 +25,8 @@ const (
 // Result contains no raw vendor errors, prompts or credentials.
 type Result struct {
 	ID            string
+	Spend         *float64
+	Model         string
 	ResolvedModel string
 	Status        State
 	URL           string
@@ -61,6 +63,15 @@ func Exchange(ctx context.Context, do Transport, base, key, id string, input *Re
 		}
 		if _, err = Decode(b); err != nil {
 			return Result{}, err
+		}
+		if input.VariantID != "" || len(input.Assets) > 0 {
+			if !IsMono(base) {
+				return Result{}, ErrRequest
+			}
+			b, err = input.supplierBody()
+			if err != nil {
+				return Result{}, err
+			}
 		}
 		body = bytes.NewReader(b)
 	} else {
@@ -152,6 +163,8 @@ func IsMono(base string) bool {
 func parseResult(data []byte, expected string) (Result, error) {
 	var wire struct {
 		ID       string          `json:"id"`
+		Model    string          `json:"model"`
+		Usage    json.RawMessage `json:"usage"`
 		TaskID   string          `json:"task_id"`
 		Status   string          `json:"status"`
 		URL      string          `json:"url"`
@@ -173,7 +186,14 @@ func parseResult(data []byte, expected string) (Result, error) {
 	if !taskID.MatchString(wire.ID) || (expected != "" && expected != wire.ID) {
 		return Result{Status: Unknown}, ErrUncertain
 	}
-	r := Result{ID: wire.ID}
+	r := Result{ID: wire.ID, Model: wire.Model}
+	var usage struct {
+		Currency string
+		Cost     *float64 `json:"cost_rmb"`
+	}
+	if json.Unmarshal(wire.Usage, &usage) == nil && usage.Currency == "CNY" && usage.Cost != nil && *usage.Cost >= 0 && *usage.Cost < 1e8 {
+		r.Spend = usage.Cost
+	}
 	// Provider-reported alias is diagnostic only. It never determines the
 	// requested product, media permissions, customer price or duration.
 	var resolved string

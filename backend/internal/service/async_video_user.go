@@ -1,8 +1,12 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/url"
@@ -97,7 +101,7 @@ func (s *OpenAIGatewayService) UserVideoModels(ctx context.Context, keys *APIKey
 			return nil, e
 		}
 		for name, offer := range offers {
-			if !ManagedVideo(name) {
+			if !ManagedVideo(name) && len(offer.public.SKUs) == 0 {
 				continue
 			}
 			m := UserVideoModel{KeyVideoModel: videoModelInfo(offer.public), GroupID: gid, GroupName: g.I18n.LocalizeName(lang, g.Name)}
@@ -122,6 +126,7 @@ type VideoTaskFilter struct {
 	TaskID, Model, Status string
 }
 type UserVideoTask struct {
+	MonoMedia  bool             `json:"-"`
 	ExpiresAt  int64            `json:"expires_at,omitempty"`
 	ID         string           `json:"id"`
 	Model      string           `json:"model"`
@@ -165,7 +170,7 @@ func (s *OpenAIGatewayService) UserVideoTasks(ctx context.Context, uid int64, f 
 	}
 	for i := range page.Items {
 		t := &page.Items[i]
-		if t.Status == asyncvideo.Completed && ManagedVideo(t.Model) && !videoExpired(t.ExpiresAt) && ValidVideoTaskID(t.ID) {
+		if t.Status == asyncvideo.Completed && (t.MonoMedia || ManagedVideo(t.Model)) && !videoExpired(t.ExpiresAt) && ValidVideoTaskID(t.ID) {
 			t.URL = "/api/v1/video/tasks/" + t.ID + "/content"
 		}
 	}
@@ -188,7 +193,7 @@ func (s *OpenAIGatewayService) VideoContent(ctx context.Context, uid int64, key 
 	} else {
 		j, err = s.video.jobs.UserVideoResult(ctx, uid, id)
 	}
-	if err != nil || j.Status != asyncvideo.Completed || !ManagedVideo(j.Model) {
+	if err != nil || j.Status != asyncvideo.Completed || !j.MonoMedia && !ManagedVideo(j.Model) {
 		return nil, ErrVideoNotFound
 	}
 	if videoExpired(j.ExpiresAt) {
@@ -215,6 +220,14 @@ func (s *OpenAIGatewayService) VideoContent(ctx context.Context, uid int64, key 
 	if resp.StatusCode != http.StatusOK || resp.ContentLength < 12 || resp.ContentLength > 128<<20 || (kind != "video/mp4" && kind != "application/octet-stream") {
 		_ = resp.Body.Close()
 		return nil, ErrVideoUnavailable
+	}
+	if j.Variant != "" {
+		defer func() { _ = resp.Body.Close() }()
+		b, e := io.ReadAll(io.LimitReader(resp.Body, resp.ContentLength+1))
+		if e != nil || int64(len(b)) != resp.ContentLength || fmt.Sprintf("%x", sha256.Sum256(b)) != j.Digest {
+			return nil, ErrVideoUnavailable
+		}
+		return &http.Response{Body: io.NopCloser(bytes.NewReader(b)), ContentLength: int64(len(b)), Header: resp.Header, StatusCode: 200}, nil
 	}
 	return resp, nil
 }
