@@ -159,7 +159,7 @@
         </template>
 
         <template #cell-billing_mode="{ row }">
-          <span v-if="row.video_task_id && !showAccountBilling" class="text-xs">{{ t('video.videoUse') }}</span>
+          <span v-if="usageMedia(row) === 'video' && !showAccountBilling" class="text-xs">{{ t('video.videoUse') }}</span>
           <span v-else class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium" :class="getBillingModeBadgeClass(getDisplayBillingMode(row))">
             {{ getBillingModeLabel(getDisplayBillingMode(row), t) }}
           </span>
@@ -170,7 +170,7 @@
           <div v-if="usageMedia(row) === 'video' && !showAccountBilling" class="flex items-center gap-1.5 text-sm">
             <MediaIcon kind="video" /> {{ t('video.video') }}
           </div>
-          <div v-else-if="isImageUsage(row)" class="flex items-center gap-1.5">
+          <div v-else-if="isImageUsage(row) || (!showAccountBilling && usageMedia(row) === 'image')" class="flex items-center gap-1.5">
             <MediaIcon kind="image" />
             <span class="font-medium text-gray-900 dark:text-white">{{ row.image_count }}{{ t('usage.imageUnit') }}</span>
             <span class="text-gray-400">({{ formatImageBillingSize(row, t) }})</span>
@@ -858,8 +858,8 @@ const hideTokenTooltip = () => {
   tokenTooltipData.value = null
 }
 
-function usageMedia(row: { video_task_id?: string; billing_mode?: string | null; image_count: number }) {
-  if (row.video_task_id || row.billing_mode === 'video') return 'video'
-  return isImageUsage(row) || row.billing_mode === 'image' ? 'image' : undefined
+function usageMedia(row: { media_type?: string; video_task_id?: string; billing_mode?: string | null; image_count: number }) {
+  if (row.video_task_id || row.media_type === 'video' || row.billing_mode === 'video') return 'video'
+  return row.media_type === 'image' || isImageUsage(row) || row.billing_mode === 'image' ? 'image' : undefined
 }
 </script>

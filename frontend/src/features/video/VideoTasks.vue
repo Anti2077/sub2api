@@ -52,7 +52,7 @@
           <template v-if="row.status === 'completed'">
             <VideoMedia :id="row.id" :expires-at="row.expires_at" :path="row.url" :model="row.model" />
           </template>
-          <RouterLink v-if="groupFor(row)" :to="{ path: '/keys', query: { video: row.model, group: groupFor(row), resolution: row.resolution } }"
+          <RouterLink v-if="groupFor(row)" :to="{ path: '/keys', query: { video: row.model, group: groupFor(row), resolution: row.resolution, ...(row.variant_id ? { variant: row.variant_id } : {}) } }"
             class="btn btn-secondary">{{ t(row.status === 'failed' ? 'video.retry' : 'video.again') }}</RouterLink>
         </div>
       </li>
@@ -79,7 +79,7 @@ const states = ['submitting', 'queued', 'in_progress', 'completed', 'failed', 'u
 type State = typeof states[number]
 interface Task {
   id: string; model: string; api_key_id: number; status: State; cost: number
-  resolution: string; seconds: number; ratio?: string; created_at: string; url?: string; expires_at?: string | number
+  variant_id?: string; resolution: string; seconds: number; ratio?: string; created_at: string; url?: string; expires_at?: string | number
 }
 const props = defineProps<{ keys: ApiKey[]; initialTask?: string; initialKey?: number }>()
 const { t, locale } = useI18n()

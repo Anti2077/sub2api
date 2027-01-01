@@ -86,7 +86,7 @@
           <button type="button" class="btn btn-secondary" @click="retryImages">{{ t('common.tryAgain') }}</button>
         </div>
         <div v-if="visibleOffers.length || references.length" class="grid gap-4 lg:grid-cols-2">
-          <VideoOffer v-for="item in visibleOffers" :key="item.group_id + '/' + item.model" :offer="item" />
+          <VideoOffer v-for="item in visibleOffers" :key="(item.media_type || 'video') + item.group_id + '/' + item.model" :offer="item" />
           <article v-for="ref in references" :key="ref.id" class="card min-w-0 space-y-2 p-4 text-sm [overflow-wrap:anywhere]">
             <p class="tide-kicker">{{ ref.name }} · {{ t(ref.disabled ? 'video.disabled' : 'video.reference') }}</p>
             <h3 class="font-semibold"><MediaIcon :kind="ref.kind" /> {{ ref.model }}</h3>
@@ -157,8 +157,8 @@ const showChannels = computed(() => props.embedded && isAuthenticated.value && !
 const route = inject(routeLocationKey, null)
 const kinds = ['all', 'text', 'images', 'video'] as const
 const category = ref<typeof kinds[number]>(route?.query.kind === 'video' ? 'video' : route?.query.kind === 'images' ? 'images' : 'all')
-const { offers, busy, failed, reload } = useVideoDirectory(isAuthenticated)
-const { offers: images, busy: loadingImages, failed: imageFailed, reload: retryImages } = useImageDirectory(isAuthenticated)
+const { catalog: offers, busy, failed, reload } = useVideoDirectory(isAuthenticated)
+const { catalog: images, busy: loadingImages, failed: imageFailed, reload: retryImages } = useImageDirectory(isAuthenticated)
 const selectedPlatform = ref<string>('all')
 const selectedGroupId = ref<number | 'all'>('all')
 const selectedRate = ref<number | 'all'>('all')

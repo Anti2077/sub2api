@@ -243,7 +243,7 @@ const mountView = async (query = {}) => {
         BaseDialog: {
           props: ['show', 'title'],
           emits: ['close'],
-          template: '<div v-if="show" role="dialog"><button data-test="close-dialog" @click="$emit(\'close\')">Close</button><slot /><slot name="footer" /></div>',
+          template: '<div v-if="show" role="dialog" :aria-label="title"><button data-test="close-dialog" @click="$emit(\'close\')">Close</button><slot /><slot name="footer" /></div>',
         },
         ConfirmDialog: true,
         EmptyState: true,
@@ -348,6 +348,19 @@ describe('user KeysView column settings', () => {
     finish()
     await flushPromises()
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it.each([{ variants: [] }, { variants: null }, { variants: [{ id: 'bad', available: false }] }])('blocks invalid variants without falling back to legacy prices %#', async ({ variants }) => {
+    const row = { media_type: 'image', unit: 'image', model: 'test-image', group_id: 4,
+      group_name: 'Images', prices: { default: 0.2 }, sizes: ['square'], available: true, variants }
+    directory.mockImplementation(async path => ({ data: path === '/image/models' ? [row] : [] }))
+    getAvailableGroups.mockResolvedValue([{ id: 4, platform: 'openai', name: 'Images', media_type: 'image' }])
+    const wrapper = await mountView({ image: row.model, group: '4' })
+    expect(wrapper.get('[role=dialog]').attributes('aria-label')).toBe('video.chooseImageKey')
+    expect(wrapper.text()).toContain('video.unavailable')
+    expect(wrapper.find('#key-form').exists()).toBe(false)
+    expect(keysAPI.create).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

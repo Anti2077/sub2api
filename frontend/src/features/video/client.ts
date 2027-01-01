@@ -52,7 +52,7 @@ export function videoClient(key: string) {
   return {
     async catalog(signal: AbortSignal): Promise<VideoModel[]> {
       const data = (await request('/models', signal))?.data
-      const models = Array.isArray(data) ? data.filter(m => m?.available !== false && (!m?.media_type || m.media_type === 'video')) : null
+      const models = Array.isArray(data) ? data.filter(m => m && typeof m === 'object' && !('variants' in m) && m.available !== false && (!m?.media_type || m.media_type === 'video')) : null
       if (!Array.isArray(models) || !models.every(validModel) ||
         new Set(models.map(m => m.model)).size !== models.length) throw new Error('Invalid catalog')
       return models.map(({ model, format, unit, prices }) => ({ model, format, unit, prices }))
@@ -74,8 +74,8 @@ export function videoClient(key: string) {
 
 // Only opaque references survive a dialog close. Never persist prompts, links or credentials.
 const fallback = new Map<string, string>()
-export function lastSubmission(user: number, key: number) {
-  const scope = 'video:' + user + ':' + key
+export function lastSubmission(user: number, key: number, kind = 'video') {
+  const scope = kind + ':' + user + (kind === 'image' ? '' : ':' + key)
   return {
     read() {
       try { return sessionStorage.getItem(scope) || '' } catch { return fallback.get(scope) || '' }

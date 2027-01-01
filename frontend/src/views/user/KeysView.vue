@@ -427,7 +427,11 @@
 
           <template #cell-actions="{ row }">
             <div class="key-tools">
-              <button v-if="canGenerate(row)" type="button" class="key-use" @click="openVideo(row)">
+              <button v-if="variantsFor(row).length" type="button" class="key-use" @click="openVariant(row)">
+                <MediaIcon :kind="variantsFor(row)[0].media_type!" />
+                <span class="text-xs">{{ t(variantsFor(row)[0].unit === 'image' ? 'video.imageUse' : 'video.action') }}</span>
+              </button>
+              <button v-if="canGenerate(row) && offers.some(o => !o.variants && o.group_id === row.group_id)" type="button" class="key-use" @click="openVideo(row)">
                 <Icon name="play" size="sm" />
                 <span class="text-xs">{{ t('video.action') }}</span>
               </button>
@@ -538,7 +542,7 @@
             </button>
           </div>
           <div v-if="purpose !== 'general'" class="mt-3 space-y-2 text-sm" aria-live="polite">
-            <p v-if="fromPlaza">{{ t('video.noKey') }}</p>
+            <p v-if="fromPlaza">{{ t(purpose === 'imageUse' ? 'video.noImageKey' : 'video.noKey') }}</p>
             <p v-if="mediaBusy" role="status">{{ t('video.loading') }}</p>
             <p v-else-if="mediaFailed" role="alert">{{ t(purpose === 'imageUse' ? 'video.imageErrorList' : 'video.loadError') }}
               <button type="button" class="btn btn-secondary" @click="refreshVideo">{{ t('common.tryAgain') }}</button>
@@ -546,7 +550,7 @@
             <p v-else-if="!formGroupOptions.length" role="status">{{ t(purpose === 'imageUse' ? 'video.noImages' : 'video.noOffers') }}</p>
             <p v-else-if="!formData.group_id">{{ t(purpose === 'imageUse' ? 'video.imageGroup' : 'video.oneGroup') }}</p>
             <div v-if="selectedProducts.length" class="max-h-48 space-y-3 overflow-auto rounded-xl bg-[var(--well)] p-3" tabindex="0">
-              <MediaSummary v-for="o in selectedProducts" :key="o.model" :offer="o" compact />
+              <MediaSummary v-for="o in selectedProducts" :key="o.model" :preferred="preferred(o)" :offer="o" compact />
             </div>
           </div>
         </fieldset>
@@ -1158,8 +1162,10 @@
             <span aria-live="polite">{{ copiedKeyId === createdKey.id ? t('keys.copied') : t('keys.copyToClipboard') }}</span>
           </button>
         </div>
-        <ImageGuide v-if="createdImage" :offer="createdImage" :size="imageSize" />
-        <template v-else-if="canGenerate(createdKey)">
+        <button v-if="createdProduct?.variants && variantsFor(createdKey).length" class="btn btn-primary w-full" type="button"
+          @click="openVariant(createdKey, createdProduct)">{{ t(createdProduct.unit === 'image' ? 'video.imageUse' : 'video.action') }}</button>
+        <ImageGuide v-else-if="createdImage && !createdImage.variants" :offer="createdImage" :size="imageSize" />
+        <template v-else-if="canGenerate(createdKey) && !createdOffer?.variants">
           <button type="button" class="btn btn-primary w-full" @click="openVideo(createdKey, createdOffer)">
             {{ t('video.action') }}
           </button>
@@ -1222,7 +1228,7 @@
       @cancel="showResetRateLimitDialog = false"
     />
 
-    <BaseDialog :show="matching || !!matchError || matches.length > 0" :title="t('video.chooseKey')" width="narrow" @close="dismissMatch">
+    <BaseDialog :show="matching || !!matchError || matches.length > 0" :title="t(typeof route?.query.image === 'string' ? 'video.chooseImageKey' : 'video.chooseKey')" width="narrow" @close="dismissMatch">
       <p v-if="matching" role="status">{{ t('video.match') }}</p>
       <div v-else-if="matchError" role="alert">
         {{ t(matchError) }}
@@ -1231,13 +1237,14 @@
       </div>
       <div v-else-if="incoming" class="space-y-3">
         <p class="break-all font-semibold">{{ incoming.model }}</p>
-        <p class="text-sm">{{ t('video.chooseKeyHint', { group: publicName(incoming.group_name, t('video.videoUse')) }) }}</p>
+        <p class="text-sm">{{ t('video.chooseKeyHint', { group: publicName(incoming.group_name, t(incoming.unit === 'image' ? 'video.imageUse' : 'video.videoUse')) }) }}</p>
         <button v-for="item in matches" :key="item.id" type="button" class="btn btn-secondary w-full break-all"
-          @click="openVideo(item, incoming)">{{ item.name }} →</button>
+          @click="incoming.variants ? openVariant(item, incoming) : openVideo(item, incoming as Offer)">{{ item.name }} →</button>
         <button type="button" class="btn btn-secondary" @click="createForVideo">{{ t('video.createInstead') }}</button>
       </div>
     </BaseDialog>
-    <VideoDialog v-if="videoKey" :api-key="videoKey" :offers="offers.filter(o => o.group_id === videoKey?.group_id)"
+    <VariantDialog v-if="variantSession" v-bind="variantSession" @close="variantSession = null" />
+    <VideoDialog v-if="videoKey" :api-key="videoKey" :offers="offers.filter(o => !o.variants && o.group_id === videoKey?.group_id)"
       :initial-model="chosenModel" :initial-resolution="chosenResolution" @close="videoKey = null" />
 
     <!-- Use Key Modal -->
@@ -1401,6 +1408,9 @@
 <script setup lang="ts">
 import { inject } from 'vue'
 import { routeLocationKey } from 'vue-router'
+import VariantDialog from '@/features/media/VariantDialog.vue'
+import { options } from '@/features/media/variants'
+import type { Product } from '@/features/media/catalog'
 import MediaIcon from '@/features/media/MediaIcon.vue'
 import ImageGuide from '@/features/media/ImageGuide.vue'
 import MediaSummary from '@/features/media/MediaSummary.vue'
@@ -1821,16 +1831,19 @@ const createProviderOptions = computed(() => KEY_GROUP_PROVIDERS.map((value) => 
 const purposes = ['general', 'imageUse', 'videoUse'] as const
 const purpose = ref<typeof purposes[number]>('general')
 const route = inject(routeLocationKey, null)
-const { offers, busy: directoryBusy, failed: directoryFailed, reload } = useVideoDirectory(computed(() => true))
-const { offers: images, busy: imagesBusy, failed: imagesFailed, reload: reloadImages } = useImageDirectory(computed(() => true))
+const { catalog: videoCatalog, offers, busy: directoryBusy, failed: directoryFailed, reload } = useVideoDirectory(computed(() => true))
+const { catalog: imageCatalog, offers: images, busy: imagesBusy, failed: imagesFailed, reload: reloadImages } = useImageDirectory(computed(() => true))
+function legacyImages(g: Group) {
+  return !imageCatalog.value.some(o => o.group_id === g.id && o.variants) && supportsExistingImages(g)
+}
 const createdImage = ref<ImageOffer>()
 const imageSize = ref('')
 const mediaBusy = computed(() => purpose.value === 'imageUse'
-  ? imagesBusy.value && !groups.value.some(g => g.id === formData.value.group_id && supportsExistingImages(g))
+  ? imagesBusy.value
   : directoryBusy.value)
 const mediaFailed = computed(() => groupsFailed.value || (purpose.value === 'imageUse' ? imagesFailed.value : directoryFailed.value))
 function kindOf(group: Partial<Group>) {
-  return groupKind(group, offers.value, images.value)
+  return groupKind(group, videoCatalog.value, imageCatalog.value)
 }
 function groupLabel(group: Group) {
   const kind = kindOf(group)
@@ -1845,8 +1858,36 @@ const selectedProducts = computed(() => (purpose.value === 'imageUse' ? images.v
 const matching = ref(false)
 const matches = ref<ApiKey[]>([])
 const matchError = ref('')
-const incoming = ref<Offer>()
+const incoming = ref<Product>()
+const variantSession = ref<{ apiKey: ApiKey; products: Product[]; initialModel: string; initialVariant?: string } | null>(null)
+function preferred(o: Product) {
+  const q = route?.query
+  return q && q[o.unit === 'image' ? 'image' : 'video'] === o.model && Number(q.group) === o.group_id &&
+    typeof q.variant === 'string' ? q.variant : undefined
+}
+function allowedSelection(o: Product) {
+  if (route?.query.variant == null) return true
+  return options(o).some(v => v.id === preferred(o))
+}
+function variantsFor(key: ApiKey) {
+  const group = groups.value.find(g => g.id === key.group_id) ?? key.group
+  if (!group || group.status === 'inactive' || group.available === false || key.group?.available === false ||
+      key.group?.status === 'inactive' || !key.key || key.status !== 'active' || !key.group_id ||
+      (key.group_ids?.length && (key.group_ids.length !== 1 || key.group_ids[0] !== key.group_id)) ||
+      (key.expires_at && !(Date.parse(key.expires_at) > Date.now())) || (key.quota && key.quota_used >= key.quota)) return []
+  const list = kindOf(group) === 'image' ? images.value : canGenerate(key) ? offers.value : []
+  return list.filter(o => o.group_id === key.group_id && !!o.variants)
+}
+function openVariant(key: ApiKey, item?: Product) {
+  const products = variantsFor(key)
+  const initial = item ?? products[0]
+  if (!initial || !products.some(p => p.model === initial.model && p.group_id === initial.group_id)) return
+  dismissMatch()
+  createdKey.value = null
+  variantSession.value = { apiKey: key, products, initialModel: initial.model, initialVariant: item && preferred(item) }
+}
 const createdOffer = ref<Offer>()
+const createdProduct = computed(() => createdImage.value ?? createdOffer.value)
 const fromPlaza = ref(false)
 const chosenModel = ref('')
 const chosenResolution = ref('')
@@ -1864,7 +1905,7 @@ const formOffers = computed(() => offers.value.filter(o => o.group_id === formDa
 const eligibleGroups = computed(() => groupOptions.value.filter(option => {
     const g = groups.value.find(group => group.id === option.value)
     return g && g.available !== false && g.status !== 'inactive' &&
-      (!option.mediaType || !!option.description || (option.mediaType === 'image' && supportsExistingImages(g)))
+      (!option.mediaType || !!option.description || (option.mediaType === 'image' && legacyImages(g)))
   }))
 const formGroupOptions = computed(() => showEditModal.value
   ? eligibleGroups.value
@@ -1873,7 +1914,7 @@ const formGroupOptions = computed(() => showEditModal.value
     if (!g || g.status === 'inactive' || g.available === false) return false
     if (purpose.value === 'videoUse') return group.mediaType === 'video' && offers.value.some(o => o.group_id === group.value)
     if (purpose.value === 'imageUse') return group.mediaType !== 'video' && g.media_type !== 'text' &&
-      (images.value.some(o => o.group_id === group.value) || supportsExistingImages(g))
+      (images.value.some(o => o.group_id === group.value) || legacyImages(g))
     return !group.mediaType && getKeyGroupProvider(group.platform) === createProvider.value
   })
 )
@@ -1924,7 +1965,7 @@ function createForVideo() {
   if (!incoming.value) return
   const noKey = !matches.value.length
   dismissMatch()
-  setPurpose('videoUse')
+  setPurpose(incoming.value.unit === 'image' ? 'imageUse' : 'videoUse')
   fromPlaza.value = noKey
   formData.value.group_id = incoming.value.group_id
   formData.value.name = suggestedName.value = incoming.value.model
@@ -1932,24 +1973,22 @@ function createForVideo() {
 }
 
 async function matchVideo() {
-  if (typeof route?.query.image === 'string') {
-    const item = images.value.find(o => o.group_id === Number(route.query.group) && o.model === route.query.image)
-    if (!item || !groups.value.some(g => g.id === item.group_id && g.status !== 'inactive' && g.available !== false && kindOf(g) === 'image')) {
-      matchError.value = imagesFailed.value || groupsFailed.value ? 'video.imageErrorList' : 'video.unavailable'
-      return
-    }
-    matchError.value = ''
-    setPurpose('imageUse')
-    formData.value.group_id = item.group_id
-    formData.value.name = suggestedName.value = item.model
-    showCreateModal.value = true
+  const image = typeof route?.query.image === 'string'
+  const name = image ? route?.query.image : route?.query.video
+  if (typeof name !== 'string') return
+  dismissMatch()
+  const offer = (image ? images.value : offers.value).find(o => o.model === name && o.group_id === Number(route?.query.group))
+  if (!offer || !allowedSelection(offer) || !groups.value.some(g => g.id === offer.group_id &&
+      kindOf(g) === (image ? 'image' : 'video') && g.status !== 'inactive' && g.available !== false)) {
+    matchError.value = groupsFailed.value || (image ? imagesFailed.value : directoryFailed.value)
+      ? image ? 'video.imageErrorList' : 'video.loadError' : 'video.unavailable'
     return
   }
-  if (typeof route?.query.video !== 'string') return
-  dismissMatch()
-  const offer = offers.value.find(o => o.model === route.query.video && o.group_id === Number(route.query.group))
-  if (!offer || !groups.value.some(g => g.id === offer.group_id && kindOf(g) === 'video' && g.status !== 'inactive' && g.available !== false)) {
-    matchError.value = directoryFailed.value || groupsFailed.value ? 'video.loadError' : 'video.unavailable'
+  if (image && !offer.variants) {
+    setPurpose('imageUse')
+    formData.value.group_id = offer.group_id
+    formData.value.name = suggestedName.value = offer.model
+    showCreateModal.value = true
     return
   }
   incoming.value = offer
@@ -1960,11 +1999,15 @@ async function matchVideo() {
     for (let page = 1; ; page++) {
       const result = await keysAPI.list(page, 100, { status: 'active', group_id: offer.group_id }, { signal: controller.signal })
       if (controller.signal.aborted) return
-      eligible.push(...result.items.filter(k => k.group_id === offer.group_id && canGenerate(k)))
+      eligible.push(...result.items.filter(k => k.group_id === offer.group_id &&
+        (offer.variants ? variantsFor(k).some(o => o.model === offer.model) : canGenerate(k))))
       if (!result.items.length || page >= result.pages || page * result.page_size >= result.total) break
     }
     if (eligible.length === 0) createForVideo()
-    else if (eligible.length === 1) openVideo(eligible[0], offer)
+    else if (eligible.length === 1) {
+      if (offer.variants) openVariant(eligible[0], offer)
+      else if (offer.unit !== 'image') openVideo(eligible[0], offer)
+    }
     else matches.value = eligible
   } catch {
     if (!controller.signal.aborted) matchError.value = 'video.matchingError'

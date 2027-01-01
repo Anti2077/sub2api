@@ -4,6 +4,8 @@ import type { Group } from '@/types'
 
 export type Media = 'image' | 'video'
 export interface Metadata {
+  variants?: import('./variants').Variant[]
+  disabled_reason?: string
   media_type?: Media
   brand?: string
   icon_key?: string
@@ -43,11 +45,11 @@ export function groupKind(group: Partial<Group>, videos: Offer[], images: ImageO
   return mediaKind(group.name ?? '', group.media_type) ?? (group.image_count_billing && group.allow_image_generation ? 'image' : undefined)
 }
 
-/** The supplemental image endpoint only describes the dedicated sr-5.5 adapter.
+/** Keep old image groups independent of supplemental catalogs.
  * Older groups remain available under their existing group permissions. */
 export function supportsExistingImages(group: Pick<Group, 'allow_image_generation' | 'model_allowlist'>) {
   const list = group.model_allowlist
-  return !!group.allow_image_generation && !(list?.enabled && list.models?.length === 1 && list.models[0] === 'sr-5.5')
+  return !!group.allow_image_generation && (!list?.enabled || !!list.models?.some(name => /^(?:gpt-image-|dall-e-)/i.test(name)))
 }
 
 // Only public labels belong in the media UI. Never display account descriptions or endpoints.
