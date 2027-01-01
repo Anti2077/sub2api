@@ -31,6 +31,8 @@ export default {
   oneGroup: "Video jobs require a single video group and are billed per job.",
   selectSpec: "Choose an available specification for this model.",
   pendingHint: "Awaiting reconciliation. Do not submit again.",
+  mediaLoading: 'Loading video…',
+  mediaError: 'Video unavailable or expired. Refresh and try again.',
   play: "Play video",
   download: "Open or save video",
   again: "Create another",

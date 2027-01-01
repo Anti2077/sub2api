@@ -74,7 +74,9 @@
             class="btn btn-secondary">{{ t('video.details') }}</RouterLink>
           <p v-if="running">{{ t('video.tracking') }}</p>
           <template v-if="job.status === 'completed'">
-            <a v-if="job.url" class="btn btn-primary" :href="job.url" rel="noopener noreferrer" target="_blank">{{ t('video.open') }}</a>
+            <VideoMedia v-if="job.url && mediaPath(job.id, job.url, true)" :id="job.id" :model="job.model"
+              :path="job.url" :credential="apiKey.key" />
+            <a v-else-if="job.url && https(job.url)" class="btn btn-primary" :href="job.url" rel="noopener noreferrer" target="_blank">{{ t('video.open') }}</a>
             <p v-else class="warning">{{ t('video.unsafe') }}</p>
           </template>
         </div>
@@ -102,7 +104,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import type { ApiKey } from '@/types'
-import { lastSubmission, serialize, validId, videoClient, type Job, type Submission, VideoPriceChanged } from './client'
+import VideoMedia from './VideoMedia.vue'
+import { mediaPath, lastSubmission, serialize, validId, videoClient, type Job, type Submission, VideoPriceChanged } from './client'
 import { credits, https, resolutions, type VideoModel } from './pricing'
 
 import type { Offer } from './directory'

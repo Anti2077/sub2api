@@ -31,6 +31,8 @@ export default {
   oneGroup: "视频任务使用单个视频分组，按单计费。",
   selectSpec: "请选择当前模型支持的规格。",
   pendingHint: "结果仍在核对，请勿重复提交。",
+  mediaLoading: '正在加载视频…',
+  mediaError: '视频暂时不可用或链接已过期，请刷新后重试。',
   play: "播放视频",
   download: "打开或保存视频",
   again: "再生成一单",

@@ -4,7 +4,7 @@
       <label>{{ t('video.orderStatus') }}
         <select v-model="status" class="input" @change="load(1)">
           <option value="">{{ t('video.allOrders') }}</option>
-          <option v-for="name in states" :key="name" :value="name">{{ t('video.states.' + name) }}</option>
+          <option v-for="name in states.filter(state => state !== 'submitting')" :key="name" :value="name">{{ t('video.states.' + name) }}</option>
         </select>
       </label>
       <label>{{ t('keys.apiKey') }}
@@ -50,18 +50,12 @@
         <p v-if="row.status === 'unknown'" role="status">{{ t('video.pendingHint') }}</p>
         <div v-if="row.status === 'completed' || row.status === 'failed'" class="flex flex-wrap items-center gap-2">
           <template v-if="row.status === 'completed'">
-            <template v-if="https(row.url)">
-              <button type="button" class="btn btn-primary" :aria-expanded="playing === row.id"
-                @click="playing = playing === row.id ? '' : row.id">{{ t(playing === row.id ? 'common.close' : 'video.play') }}</button>
-              <a class="btn btn-secondary" :href="row.url" target="_blank" rel="noopener noreferrer" download>{{ t('video.download') }}</a>
-            </template>
+            <VideoMedia v-if="mediaPath(row.id, row.url)" :id="row.id" :path="row.url" :model="row.model" />
             <p v-else>{{ t('video.unsafe') }}</p>
           </template>
           <RouterLink v-if="groupFor(row)" :to="{ path: '/keys', query: { video: row.model, group: groupFor(row), resolution: row.resolution } }"
             class="btn btn-secondary">{{ t(row.status === 'failed' ? 'video.retry' : 'video.again') }}</RouterLink>
         </div>
-        <video v-if="playing === row.id && row.status === 'completed' && https(row.url)" controls playsinline
-          preload="none" class="max-h-[60vh] w-full rounded-xl" :aria-label="row.model" :src="row.url" />
       </li>
     </ul>
     <div v-if="!dirty && !busy && !failed && (total > size || page > 1)" class="flex flex-wrap items-center justify-between gap-2">
@@ -76,8 +70,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiClient } from '@/api/client'
 import type { ApiKey } from '@/types'
-import { validId } from './client'
-import { credits, https } from './pricing'
+import VideoMedia from './VideoMedia.vue'
+import { validId, mediaPath } from './client'
+import { credits } from './pricing'
 
 const states = ['submitting', 'queued', 'in_progress', 'completed', 'failed', 'unknown'] as const
 type State = typeof states[number]
@@ -91,7 +86,6 @@ const status = ref('')
 const task = ref(props.initialTask ?? '')
 const model = ref('')
 const keyId = ref<number | ''>(props.initialKey ?? '')
-const playing = ref('')
 const rows = ref<Task[]>([])
 const busy = ref(false)
 const failed = ref(false)
@@ -128,7 +122,6 @@ async function load(number: number) {
   const controller = request = new AbortController()
   busy.value = true
   dirty.value = failed.value = false
-  playing.value = ''
   rows.value = []
   page.value = number
   try {
