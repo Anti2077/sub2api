@@ -69,7 +69,7 @@ func checkVideoMuse(t *testing.T, db *sql.DB) {
 		Data json.RawMessage `json:"data"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(museRead(t, r, "self", "models", 200)), &result))
-	require.JSONEq(t, `[{"model":"muse-video-2.0","format":"prompt","unit":"request","prices":{"720p":3},"durations":[5],"ratios":["16:9"],"supports_image":false,"group_id":701,"group_name":"Studio"}]`, string(result.Data))
+	require.JSONEq(t, `[{"model":"muse-video-2.0","format":"prompt","unit":"request","prices":{"720p":3},"price_cny":3,"durations":[5],"ratios":["16:9"],"supports_image":false,"group_id":701,"group_name":"Studio"}]`, string(result.Data))
 	require.NoError(t, json.Unmarshal([]byte(museRead(t, r, "other", "models", 200)), &result))
 	require.JSONEq(t, "[]", string(result.Data))
 	for _, q := range []string{"api_key_id=0", "page=-1", "page_size=101", "status=oops", "task_id=oops", "api_key_id=-1"} {
@@ -79,6 +79,10 @@ func checkVideoMuse(t *testing.T, db *sql.DB) {
 		require.Equal(t, 400, musePost(r, uuid.NewString(), body, "3").Code)
 	}
 	require.Equal(t, 412, musePost(r, uuid.NewString(), museBody, "3.01").Code)
+	v.settings.multiplier = "2"
+	require.JSONEq(t, `{"data":[]}`, videoHTTP(r, museKey, "GET", "/models", "", "").Body.String())
+	require.Equal(t, 412, musePost(r, uuid.NewString(), museBody, "3").Code)
+	v.settings.multiplier = "1"
 	require.Zero(t, v.posts.Load())
 	videoBalances(t, db, 6, 0, 0)
 	token := uuid.NewString()
@@ -126,6 +130,7 @@ func checkVideoMuse(t *testing.T, db *sql.DB) {
 	require.Equal(t, 404, videoHTTP(r, "sk-mock-other", "GET", "/"+j.ID+"/content", "", "").Code)
 	require.Zero(t, v.mediaRequests.Load())
 	require.Equal(t, routeTestMP4Bytes(), []byte(museRead(t, r, "self", path, 200)))
+	v.settings.multiplier = "2" // idempotent result survives a conversion change
 	w = musePost(r, token, museBody, "3")
 	require.Equal(t, 202, w.Code)
 	require.Contains(t, w.Body.String(), "/v1/videos/"+j.ID+"/content")

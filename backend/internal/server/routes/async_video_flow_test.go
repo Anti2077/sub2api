@@ -46,7 +46,17 @@ func (a *videoFakeAccounts) GetByID(_ context.Context, id int64) (*service.Accou
 	return &a.account, nil
 }
 
+type videoFlowSettings struct {
+	service.SettingRepository
+	multiplier string
+}
+
+func (s *videoFlowSettings) GetMultiple(context.Context, []string) (map[string]string, error) {
+	return map[string]string{service.SettingBalanceRechargeMult: s.multiplier, service.SettingRechargeFeeRate: "0"}, nil
+}
+
 type mockVideoVendor struct {
+	settings videoFlowSettings
 	service.HTTPUpstream
 	muse          bool
 	mediaRequests atomic.Int32
@@ -121,7 +131,8 @@ func newVideoFlow(t *testing.T, db *sql.DB, v *mockVideoVendor) (*gin.Engine, *s
 	}
 	rates := &videoRouteRateRepo{}
 	auth := service.NewAPIKeyService(keys, &consoleVideoUsers{}, &videoRouteGroupRepo{groups: map[int64]*service.Group{gid: group}}, nil, rates, nil, cfg)
-	gateway := service.NewOpenAIGatewayService(accounts, nil, nil, nil, nil, rates, nil, cfg, nil, nil, nil, nil, nil, v, nil, nil, nil, nil, nil, nil, nil, nil)
+	v.settings.multiplier = "1"
+	gateway := service.NewOpenAIGatewayService(accounts, nil, nil, nil, nil, rates, nil, cfg, nil, nil, nil, nil, nil, v, nil, nil, nil, nil, nil, nil, service.NewSettingService(&v.settings, cfg), nil)
 	runtime := gateway.ConfigureVideoJobs(repository.NewVideoJobs(db), cipher, nil)
 	t.Cleanup(gateway.CloseOpenAIWSPool)
 	h := &handler.Handlers{Gateway: &handler.GatewayHandler{}, OpenAIGateway: handler.NewOpenAIGatewayHandler(gateway, nil, nil, auth, nil, nil, nil, nil, cfg), AsyncImage: handler.NewAsyncImageHandler(nil, nil)}

@@ -79,10 +79,14 @@ func (s *OpenAIGatewayService) groupVideoOffers(ctx context.Context, user *User,
 				}
 			}
 			if m == museVideoModel {
-				if !approvedMuse(public) {
+				price, priceErr := s.museBalancePrice(ctx)
+				if priceErr != nil {
+					return nil, priceErr
+				}
+				if !approvedMuse(public, price) {
 					continue
 				}
-				public.Prices = map[string]float64{"720p": museVideoPrice}
+				public.Prices = map[string]float64{"720p": price}
 			}
 			if len(public.Prices) > 0 {
 				offers[m] = videoOffer{a, t, public, rate}

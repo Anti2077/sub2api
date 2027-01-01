@@ -18,6 +18,16 @@ type museCatalogAccounts struct {
 func (a *museCatalogAccounts) ListByGroup(context.Context, int64) ([]Account, error) {
 	return []Account{a.account}, nil
 }
+
+type museTestSettings struct {
+	SettingRepository
+	values map[string]string
+	err    error
+}
+
+func (r *museTestSettings) GetMultiple(context.Context, []string) (map[string]string, error) {
+	return r.values, r.err
+}
 func TestAsyncVideoMusePolicy(t *testing.T) {
 	a := testVideoAccount()
 	a.GroupIDs = []int64{22}
@@ -25,7 +35,8 @@ func TestAsyncVideoMusePolicy(t *testing.T) {
 	a.Extra = map[string]any{VideoAdapterExtraKey: map[string]any{"enabled": true, "models": []any{tariff}}}
 	g := &Group{ID: 22, Platform: PlatformOpenAI, SubscriptionType: SubscriptionTypeStandard, Status: StatusActive, RateMultiplier: 2, VideoRateIndependent: true, VideoRateMultiplier: 1, AllowImageGeneration: true}
 	k := &APIKey{ID: 7, GroupID: &g.ID, Group: g, UserID: 4, User: &User{ID: 4, Status: StatusActive}}
-	s := &OpenAIGatewayService{accountRepo: &museCatalogAccounts{account: *a}}
+	settings := &museTestSettings{values: map[string]string{}}
+	s := &OpenAIGatewayService{settingService: NewSettingService(settings, nil), accountRepo: &museCatalogAccounts{account: *a}}
 	list := func() []asyncvideo.Model {
 		m, e := s.AsyncVideoModels(t.Context(), k)
 		require.NoError(t, e)
@@ -33,6 +44,20 @@ func TestAsyncVideoMusePolicy(t *testing.T) {
 	}
 	require.Len(t, list(), 1)
 	require.Equal(t, 3.0, list()[0].Prices["720p"])
+	for _, v := range []string{"0", "-1", "NaN", "Inf", "bad", "1.0000001", "2"} {
+		settings.values[SettingBalanceRechargeMult] = v
+		require.Empty(t, list(), v)
+	}
+	tariff["prices"] = map[string]float64{"720p": 6}
+	require.Equal(t, 6.0, list()[0].Prices["720p"])
+	settings.values[SettingRechargeFeeRate] = "1"
+	require.Empty(t, list())
+	settings.values = map[string]string{SettingBalanceRechargeMult: "1", SettingRechargeFeeRate: "0"}
+	settings.err = context.Canceled
+	_, readErr := s.AsyncVideoModels(t.Context(), k)
+	require.ErrorIs(t, readErr, ErrVideoUnavailable)
+	settings.err = nil
+	tariff["prices"] = map[string]float64{"720p": 3}
 	g.VideoRateIndependent = false
 	require.Empty(t, list())
 	g.VideoRateIndependent = true

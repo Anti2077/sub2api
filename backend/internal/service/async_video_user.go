@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -15,12 +17,39 @@ import (
 )
 
 const museVideoModel = "muse-video-2.0"
-const museVideoPrice = 3
+const musePriceCNY = 3
+
+// Use the same base credit conversion as the site's CNY recharge flow. The
+// subscription exchange rate and optional bonus credits do not price a job.
+// An unknown conversion or additional payment fee cannot back this offer.
+func (s *OpenAIGatewayService) museBalancePrice(ctx context.Context) (float64, error) {
+	if s.settingService == nil || s.settingService.settingRepo == nil {
+		return 0, ErrVideoUnavailable
+	}
+	values, err := s.settingService.settingRepo.GetMultiple(ctx, []string{SettingBalanceRechargeMult, SettingRechargeFeeRate})
+	if err != nil {
+		return 0, ErrVideoUnavailable
+	}
+	mult := defaultBalanceRechargeMultiplier
+	if raw, ok := values[SettingBalanceRechargeMult]; ok {
+		mult, err = strconv.ParseFloat(strings.TrimSpace(raw), 64)
+		if err != nil || math.IsNaN(mult) || math.IsInf(mult, 0) || mult <= 0 || balanceRechargeMultiplierHasExcessPrecision(mult) {
+			return 0, nil
+		}
+	}
+	if raw, ok := values[SettingRechargeFeeRate]; ok {
+		fee, e := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+		if e != nil || fee != 0 {
+			return 0, nil
+		}
+	}
+	return calculateCreditedBalance(musePriceCNY, mult), nil
+}
 
 // Fail closed on tariff or effective multiplier drift. Other adapters retain
 // their configured tariffs. The approved SKU never falls back to an untested tier.
-func approvedMuse(m asyncvideo.Model) bool {
-	return m.Model == museVideoModel && m.Format == "prompt" && m.Unit == "request" && m.Prices["720p"] == museVideoPrice
+func approvedMuse(m asyncvideo.Model, price float64) bool {
+	return m.Model == museVideoModel && m.Format == "prompt" && m.Unit == "request" && price > 0 && m.Prices["720p"] == price
 }
 func approvedMuseInput(r asyncvideo.Request) bool {
 	return r.Model == museVideoModel && r.Duration == "5" && r.Ratio == "16:9" && r.Resolution == "720p" && len(r.Images) == 0 && len(r.Content) == 0
@@ -28,6 +57,7 @@ func approvedMuseInput(r asyncvideo.Request) bool {
 
 type UserVideoModel struct {
 	asyncvideo.Model
+	PriceCNY      float64  `json:"price_cny"`
 	GroupID       int64    `json:"group_id"`
 	GroupName     string   `json:"group_name"`
 	Durations     []int    `json:"durations"`
@@ -64,7 +94,7 @@ func (s *OpenAIGatewayService) UserVideoModels(ctx context.Context, keys *APIKey
 			return nil, e
 		}
 		if offer, ok := offers[museVideoModel]; ok {
-			out = append(out, UserVideoModel{Model: offer.public, GroupID: gid, GroupName: g.I18n.LocalizeName(lang, g.Name), Durations: []int{5}, Ratios: []string{"16:9"}})
+			out = append(out, UserVideoModel{Model: offer.public, PriceCNY: musePriceCNY, GroupID: gid, GroupName: g.I18n.LocalizeName(lang, g.Name), Durations: []int{5}, Ratios: []string{"16:9"}})
 		}
 	}
 	return out, nil
