@@ -35,7 +35,7 @@
           <path v-else d="M6 16h5l3-8 4 16 3-8h5" />
         </svg>
         <span class="record-model">
-          <strong>{{ row.model || '—' }}</strong>
+          <strong>{{ 'status_code' in row ? row.model || '—' : usageName(row, t) }}</strong>
           <time class="caption" :datetime="row.created_at">{{ formatDateTime(row.created_at) }}</time>
         </span>
         <span v-if="'status_code' in row" class="text-right">
@@ -43,13 +43,13 @@
           <span class="caption">{{ t(`usage.errors.categories.${row.category}`) }}</span>
         </span>
         <span v-else class="text-right">
-          <strong>{{ t('dashboard.actual') }} {{ reading(row.actual_cost, 'actual_cost', true) }}</strong>
-          <span class="caption">{{ t('dashboard.standard') }} {{ reading(row.total_cost, 'actual_cost', true) }}</span>
+          <strong>{{ t('dashboard.actual') }} {{ usageMedia(row) ? usageCharge(row.actual_cost, t) : reading(row.actual_cost, 'actual_cost', true) }}</strong>
+          <span class="caption">{{ t('dashboard.standard') }} {{ usageMedia(row) ? usageCharge(row.total_cost, t) : reading(row.total_cost, 'actual_cost', true) }}</span>
         </span>
         <Icon name="chevronDown" size="sm" class="arrow" aria-hidden="true" />
       </summary>
       <dl>
-        <div v-if="row.inbound_endpoint"><dt>{{ t('usage.endpoint') }}</dt><dd>{{ row.inbound_endpoint }}</dd></div>
+        <div v-if="row.inbound_endpoint && ('status_code' in row || !usageMedia(row))"><dt>{{ t('usage.endpoint') }}</dt><dd>{{ row.inbound_endpoint }}</dd></div>
         <template v-if="'status_code' in row">
           <div><dt>{{ t('usage.errors.keyName') }}</dt><dd>{{ row.key_name || '—' }} {{ row.key_deleted ? t('usage.errors.keyDeleted') : '' }}</dd></div>
           <div v-if="row.group_name"><dt>{{ t('dashboard.group') }}</dt><dd>{{ row.group_name }}</dd></div>
@@ -57,9 +57,10 @@
         </template>
         <template v-else>
           <div v-if="row.api_key?.name"><dt>{{ t('usage.errors.keyName') }}</dt><dd>{{ row.api_key.name }}</dd></div>
-          <div><dt>{{ t('dashboard.tokens') }}</dt><dd>{{ Number.isFinite(row.input_tokens) && Number.isFinite(row.output_tokens) ? reading(row.input_tokens + row.output_tokens, 'total_tokens') : '—' }}</dd></div>
-          <div><dt>{{ t('dashboard.input') }} / {{ t('dashboard.output') }}</dt><dd>{{ reading(row.input_tokens, 'total_tokens') }} / {{ reading(row.output_tokens, 'total_tokens') }}</dd></div>
-          <div v-if="row.image_count"><dt>{{ t('usage.imageCount') }}</dt><dd>{{ row.image_count }}</dd></div>
+          <div v-if="usageMedia(row)"><dt>{{ t('video.' + usageMedia(row) + 'Use') }}</dt><dd>{{ [usageUnit(row, t), usageDetails(row)].filter(Boolean).join(' · ') || '—' }}</dd></div>
+          <div v-else><dt>{{ t('dashboard.tokens') }}</dt><dd>{{ Number.isFinite(row.input_tokens) && Number.isFinite(row.output_tokens) ? reading(row.input_tokens + row.output_tokens, 'total_tokens') : '—' }}</dd></div>
+          <div v-if="!usageMedia(row)"><dt>{{ t('dashboard.input') }} / {{ t('dashboard.output') }}</dt><dd>{{ reading(row.input_tokens, 'total_tokens') }} / {{ reading(row.output_tokens, 'total_tokens') }}</dd></div>
+          <div v-if="row.image_count && !usageMedia(row)"><dt>{{ t('usage.imageCount') }}</dt><dd>{{ row.image_count }}</dd></div>
           <div v-if="row.duration_ms != null"><dt>{{ t('usage.duration') }}</dt><dd>{{ row.duration_ms }} ms</dd></div>
           <div v-if="row.first_token_ms != null"><dt>{{ t('usage.firstToken') }}</dt><dd>{{ row.first_token_ms }} ms</dd></div>
           <div v-if="row.request_id" class="request-id">
@@ -87,6 +88,7 @@ import { vTideTrack } from '@/components/common/tideTrack'
 import { useCopyFeedback } from '@/composables/useCopyFeedback'
 import { formatDateTime } from '@/utils/format'
 import { reading } from './usageLens'
+import { usageCharge, usageDetails, usageMedia, usageName, usageUnit } from '@/features/media/usage'
 import type { UsageLog, UserErrorRequest } from '@/types'
 import DashboardNotice from './DashboardNotice.vue'
 

@@ -148,6 +148,27 @@ const baseImageRow = {
 }
 
 describe('customer media usage', () => {
+  it.each([
+    { fields: { media_unit: 'second' }, expected: 'second' },
+    { fields: { unit: 'second' }, expected: 'second' },
+    { fields: { unit: 'request' }, expected: 'request' },
+    { fields: {}, expected: '' }
+  ])('renders recorded usage unit $expected and output without repricing', ({ fields, expected }) => {
+    const row = { ...baseImageRow, ...fields, media_type: 'video', billing_mode: 'video', model: 'neutral',
+      video_count: 1, video_duration_seconds: 3, video_resolution: '320p', actual_cost: 0.57, total_cost: 9.19,
+      account: { name: 'private-account' }, upstream_response_model: 'private-model', upstream_model_mismatch: true }
+    const w = mount(UsageTable, {
+      props: { data: [row], loading: false, columns: [], showAccountBilling: false, showUpstreamEndpoint: false },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } }
+    })
+    expect(w.text()).toContain('×1 · 320p · 3 s')
+    expect(w.text()).toContain('0.57 video.balance')
+    expect(w.text()).not.toMatch(/private-|9[.]19|1[.]71/)
+    if (expected) expect(w.text()).toContain('video.units.' + expected)
+    else expect(w.text()).not.toContain('video.units.')
+    w.unmount()
+  })
+
   it('uses credits and never exposes mapped models for media rows', () => {
     const rows = [baseImageRow, {
       ...baseImageRow, image_count: 0, billing_mode: 'per_request', actual_cost: 3, model: 'muse-video-2.0',

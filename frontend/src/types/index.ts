@@ -587,6 +587,7 @@ export type GroupI18n = Record<string, GroupLocaleText>
 
 // 用户侧接口返回的 name / description 已由后端按请求语言（Accept-Language）选好
 export interface Group {
+  media_models?: import('@/features/media/variants').Listing[]
   media_type?: "image" | "video" | "text"
   available?: boolean
   id: number
@@ -1872,6 +1873,12 @@ export type ImageSizeSource = 'output' | 'input' | 'default' | 'legacy'
 export type ImageSizeBreakdown = Record<string, number>
 
 export interface UsageLog {
+  media_type?: 'image' | 'video' | 'text'
+  unit?: 'image' | 'request' | 'second'
+  media_unit?: 'image' | 'request' | 'second'
+  video_count?: number
+  video_resolution?: string | null
+  video_duration_seconds?: number | null
   video_task_id?: string
   id: number
   user_id: number

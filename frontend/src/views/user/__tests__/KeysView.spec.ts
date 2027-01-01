@@ -1,3 +1,4 @@
+import { fixtures, loginRow } from '@/features/media/__tests__/fixtures'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { routeLocationKey } from 'vue-router'
@@ -362,6 +363,32 @@ describe('user KeysView column settings', () => {
     expect(wrapper.find('#key-form').exists()).toBe(false)
     expect(keysAPI.create).not.toHaveBeenCalled()
     wrapper.unmount()
+  })
+
+  it.each(fixtures)('binds $model from a mixed group using only its declared retail variants', async m => {
+    directory.mockImplementation(async path => ({ data: path === '/' + m.media_type + '/models' ? [loginRow(m)] : [] }))
+    getAvailableGroups.mockResolvedValue([{ id: 3, platform: 'openai', subscription_type: 'standard',
+      name: '内部线路', description: 'private-account', media_models: [m] }])
+    const w = await mountView({ [m.media_type]: m.model, group: '3', variant: m.variants[0].id })
+    expect(w.get('#key-form-group').attributes('value')).toBe('3')
+    expect(w.text()).toContain(m.media_type === 'image' ? '¥0.47' : '¥0.57')
+    expect(w.html()).not.toMatch(/private-|purchase_fen|内部线路/)
+    expect(keysAPI.create).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it.each([[], null, [fixtures[0], fixtures[0]], [{ ...fixtures[0], media_type: 'other' }],
+    [{ ...fixtures[0], available: false }], [{ ...fixtures[0], variants: [{ ...fixtures[0].variants[0], total_cost: 0.1 }] }]
+  ].map(media_models => ({ media_models })))('never uses legacy permits over a declared restriction %#', async ({ media_models }) => {
+    const m = fixtures[0]
+    directory.mockImplementation(async path => ({ data: path === '/image/models' ? [loginRow(m)] : [] }))
+    getAvailableGroups.mockResolvedValue([{ id: 3, platform: 'openai', name: '图片生成', media_type: 'image',
+      allow_image_generation: true, media_models }])
+    const w = await mountView({ image: m.model, group: '3', variant: m.variants[0].id })
+    expect(w.text()).toContain('video.unavailable')
+    expect(w.find('#key-form').exists()).toBe(false)
+    expect(keysAPI.create).not.toHaveBeenCalled()
+    w.unmount()
   })
 
   it('carries the image size to the key receipt and hides the route description', async () => {
@@ -939,6 +966,27 @@ describe('user KeysView column settings', () => {
 
     beforeEach(() => {
       getAvailableGroups.mockResolvedValue(availableGroups)
+    })
+
+    it.each(['active', 'empty', 'failed'])('preserves the ordinary option and blocks unrelated products in a mixed group (%s)', async state => {
+      const m = fixtures[1]
+      getAvailableGroups.mockResolvedValue([{ id: 3, name: '图片生成', platform: 'openai',
+        media_models: state === 'empty' ? [] : [m], allow_image_generation: true }])
+      directory.mockImplementation(async path => {
+        if (state === 'failed') throw { status: 503 }
+        return { data: [loginRow(path === '/video/models' ? m : fixtures[0])] }
+      })
+      const w = await openCreate()
+      await flushPromises()
+      expect(optionIds(w)).toEqual([3])
+      await getButtonByText(w, 'video.imageUse').trigger('click')
+      await flushPromises()
+      expect(optionIds(w)).toEqual([])
+      await getButtonByText(w, 'video.videoUse').trigger('click')
+      await flushPromises()
+      expect(optionIds(w)).toEqual(state === 'active' ? [3] : [])
+      expect(keysAPI.create).not.toHaveBeenCalled()
+      w.unmount()
     })
 
     it.each(['ready', 'empty', 'error', 'legacy'])('retains authorized images when adapter catalog is %s', async mode => {

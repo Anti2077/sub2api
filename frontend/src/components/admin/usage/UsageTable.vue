@@ -63,7 +63,7 @@
               class="block min-h-9 font-medium text-[var(--link)] underline underline-offset-2"
               @click="emit('videoTask', row.video_task_id)">{{ t('video.details') }}</button>
             <div v-if="!showAccountBilling && !showUpstreamEndpoint && usageMedia(row)" class="flex items-center gap-1 break-all font-medium">
-              <MediaIcon :kind="usageMedia(row)!" /> {{ publicName(row.model, t('video.' + usageMedia(row) + 'Use')) }}
+              <MediaIcon :kind="usageMedia(row)!" /> {{ usageName(row, t) }}
             </div>
             <div v-else-if="row.model_mapping_chain && row.model_mapping_chain.includes('→')" class="space-y-0.5">
               <div v-for="(step, stepIndex) in modelMappingSteps(row.model_mapping_chain)" :key="stepIndex"
@@ -127,7 +127,7 @@
           <div class="max-w-[320px] space-y-1 text-xs">
             <div class="break-all text-gray-700 dark:text-gray-300">
               <span class="font-medium text-gray-500 dark:text-gray-400">{{ t('usage.inbound') }}:</span>
-              <span class="ml-1">{{ row.inbound_endpoint?.trim() || '-' }}</span>
+              <span class="ml-1">{{ (!showUpstreamEndpoint && usageMedia(row) ? publicName(row.inbound_endpoint || '', '') : row.inbound_endpoint?.trim()) || '-' }}</span>
             </div>
             <div v-if="showUpstreamEndpoint" class="break-all text-gray-700 dark:text-gray-300">
               <span class="font-medium text-gray-500 dark:text-gray-400">{{ t('usage.upstream') }}:</span>
@@ -159,7 +159,9 @@
         </template>
 
         <template #cell-billing_mode="{ row }">
-          <span v-if="usageMedia(row) === 'video' && !showAccountBilling" class="text-xs">{{ t('video.videoUse') }}</span>
+          <span v-if="usageMedia(row) && !showAccountBilling" class="text-xs">
+            {{ t('video.' + usageMedia(row) + 'Use') }}<template v-if="usageUnit(row, t)"> · {{ usageUnit(row, t) }}</template>
+          </span>
           <span v-else class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium" :class="getBillingModeBadgeClass(getDisplayBillingMode(row))">
             {{ getBillingModeLabel(getDisplayBillingMode(row), t) }}
           </span>
@@ -168,12 +170,12 @@
         <template #cell-tokens="{ row }">
           <!-- 图片生成请求（仅按次计费时显示图片格式） -->
           <div v-if="usageMedia(row) === 'video' && !showAccountBilling" class="flex items-center gap-1.5 text-sm">
-            <MediaIcon kind="video" /> {{ t('video.video') }}
+            <MediaIcon kind="video" /> {{ t('video.video') }} {{ usageDetails(row) }}
           </div>
           <div v-else-if="isImageUsage(row) || (!showAccountBilling && usageMedia(row) === 'image')" class="flex items-center gap-1.5">
             <MediaIcon kind="image" />
             <span class="font-medium text-gray-900 dark:text-white">{{ row.image_count }}{{ t('usage.imageUnit') }}</span>
-            <span class="text-gray-400">({{ formatImageBillingSize(row, t) }})</span>
+            <span class="text-gray-400">({{ !showAccountBilling && usageMedia(row) && row.image_size ? publicName(row.image_size, '—') : formatImageBillingSize(row, t) }})</span>
           </div>
           <!-- Token 请求 -->
           <div v-else class="flex items-center gap-1.5">
@@ -229,7 +231,7 @@
 
         <template #cell-cost="{ row }">
           <div v-if="!showAccountBilling && !showUpstreamEndpoint && usageMedia(row)" class="text-sm font-medium tabular-nums">
-            {{ Number.isFinite(row.actual_cost) && row.actual_cost >= 0 ? credits(row.actual_cost) + ' ' + t('video.balance') : '—' }}
+            {{ usageCharge(row.actual_cost, t) }}
           </div>
           <div v-else class="text-sm">
             <div class="flex items-center gap-1.5">
@@ -573,7 +575,7 @@
 <script setup lang="ts">
 import MediaIcon from '@/features/media/MediaIcon.vue'
 import { publicName } from '@/features/media/catalog'
-import { credits } from '@/features/video/pricing'
+import { usageCharge, usageDetails, usageMedia, usageName, usageUnit } from '@/features/media/usage'
 import { computed, nextTick, ref, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -858,8 +860,4 @@ const hideTokenTooltip = () => {
   tokenTooltipData.value = null
 }
 
-function usageMedia(row: { media_type?: string; video_task_id?: string; billing_mode?: string | null; image_count: number }) {
-  if (row.video_task_id || row.media_type === 'video' || row.billing_mode === 'video') return 'video'
-  return row.media_type === 'image' || isImageUsage(row) || row.billing_mode === 'image' ? 'image' : undefined
-}
 </script>

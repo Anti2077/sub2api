@@ -45,6 +45,7 @@ export interface PlazaTimePricing {
 }
 
 export interface PlazaModel {
+  variants?: import('@/features/media/variants').Variant[]
   media_type?: 'video' | 'image' | 'text'
   available?: boolean
   unit?: 'request' | 'second' | 'image'

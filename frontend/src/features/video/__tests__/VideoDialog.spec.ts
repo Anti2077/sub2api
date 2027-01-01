@@ -45,6 +45,17 @@ describe('video dialog', () => {
     vi.unstubAllGlobals()
     document.body.innerHTML = ''
   })
+  it('honors key-only limits when the server supplies them', async () => {
+    reply({ data: [{ ...model, resolutions: ['1440p'], ratios: ['7:3'], durations: [13], supports_image: false }] })
+    await open()
+    expect(field('seconds').text()).toBe('13')
+    expect(field('resolution').text()).toBe('1440p')
+    expect(wrapper.find('[data-testid=image]').exists()).toBe(false)
+    await field('prompt').setValue('demo')
+    await wrapper.get('form').trigger('submit.prevent')
+    expect(wrapper.text()).toContain('13s · 1440p · 7:3')
+    expect(posts()).toHaveLength(0)
+  })
   it('confirms once, backs off and resumes with a GET only', async () => {
     reply({ data: [model] })
     reply(job)

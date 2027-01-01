@@ -19,6 +19,10 @@ export function readAdapter(raw?: unknown) {
     draft.unit = m.unit
     draft.format = m.format
     draft.tiered = !m.prices.default
+    // Preserve catalog tiers unknown to the older account editor on round trips.
+    for (const tier of Object.keys(m.prices)) {
+      if (!draft.rows.some(row => row.tier === tier)) draft.rows.push({ tier, selected: false, price: '', cost: '' })
+    }
     for (const row of draft.rows) {
       const price = m.prices[row.tier]
       const cost = m.costs[row.tier]

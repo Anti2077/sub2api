@@ -123,6 +123,8 @@ import { vTideResults } from '@/components/common/tideResults'
 import { routeLocationKey } from 'vue-router'
 import VideoOffer from '@/features/video/VideoOffer.vue'
 import MediaIcon from '@/features/media/MediaIcon.vue'
+import { legacyLabel } from '@/features/media/legacy'
+import { dimensions, listedSales, quote, restrictProduct, type Listing } from '@/features/media/variants'
 import { mediaKind, publicName, type Media, type Product } from '@/features/media/catalog'
 import { useImageDirectory, useVideoDirectory } from '@/features/video/directory'
 import { marked } from 'marked'
@@ -193,15 +195,27 @@ function rowRate(g: ModelPlazaGroup, m: ModelPlazaGroup['models'][number]): numb
 }
 
 const sources = computed(() => props.response?.groups ?? [])
-function kindFor(g: ModelPlazaGroup, m: ModelPlazaGroup['models'][number]) {
-  return mediaKind(m.name, m.media_type ?? g.media_type ?? m.pricing?.billing_mode)
+type Model = ModelPlazaGroup['models'][number]
+function kindFor(g: ModelPlazaGroup, m: Model) {
+  if ('variants' in m) return mediaKind('', m.media_type)
+  const kind = mediaKind('', m.media_type ?? g.media_type, m.pricing?.billing_mode, m.unit)
+  if (kind || m.media_type || g.media_type || m.pricing?.billing_mode || g.models.some(row => 'variants' in row)) return kind
+  return legacyLabel(m.name)
+}
+function declaration(m: Model) {
+  return { model: m.name, media_type: m.media_type, unit: m.unit, available: m.available, variants: m.variants } as Listing
 }
 function inCategory(kind?: Media) {
   return category.value === 'all' || category.value === (kind === 'image' ? 'images' : kind ?? 'text')
 }
-const products = computed<Product[]>(() => [...offers.value, ...images.value].filter(o => {
+const products = computed<Product[]>(() => [...offers.value, ...images.value].flatMap<Product>(o => {
   const group = sources.value.find(g => g.id === o.group_id)
-  return group?.available !== false && group?.models.find(m => m.name === o.model)?.available !== false
+  const rows = group?.models.filter(m => m.name === o.model) ?? []
+  const row = rows[0]
+  if (group?.available === false || rows.length > 1 || row?.available === false) return []
+  if (row && 'variants' in row) return restrictProduct(o, [declaration(row)]) ?? []
+  if (group?.models.some(m => 'variants' in m) || (row?.media_type && row.media_type !== (o.media_type ?? 'video'))) return []
+  return [o]
 }))
 function isProduct(g: ModelPlazaGroup, name: string) {
   return products.value.some(o => o.group_id === g.id && o.model === name)
@@ -217,10 +231,18 @@ const visibleOffers = computed(() => products.value.filter(o =>
 const references = computed(() => sources.value.flatMap(g => g.models.flatMap(m => {
   const kind = kindFor(g, m)
   if (!kind || !inCategory(kind) || isProduct(g, m.name) || !matchMedia(g.id, m.name) || !publicName(m.name, '')) return []
-  const unit = kind === 'image' ? 'image' : m.unit ?? (m.pricing?.billing_mode === 'per_request' ? 'request' : undefined)
+  if ('variants' in m) {
+    const same = g.models.filter(other => other.name === m.name)
+    if (same[0] !== m) return []
+    const sales = g.available === false || same.length !== 1 ? [] : listedSales(declaration(m))
+    const prices = [...new Set(sales.map(v => dimensions(v, t) + ' · ' + quote(v, t)))]
+    return [{ id: g.id + '/' + m.name, kind, model: m.name, group: g.id, prices,
+      name: publicName(g.name, t('video.' + kind + 'Use')), disabled: !sales.length }]
+  }
+  const unit = m.unit ?? (m.pricing?.billing_mode === 'per_request' ? 'request' : kind === 'image' ? 'image' : undefined)
   const intervals = m.pricing?.intervals?.filter(i => i.per_request_price != null)
   const tiers = intervals?.length ? intervals : [{ tier_label: '', per_request_price: m.pricing?.per_request_price }]
-  const prices = !unit || m.pricing?.billing_mode === 'token' || m.time_pricing?.periods.length || g.peak_rate_enabled ? [] :
+  const prices = !unit || !['request', 'image', 'second'].includes(unit) || m.pricing?.billing_mode === 'token' || m.time_pricing?.periods.length || g.peak_rate_enabled ? [] :
     tiers.flatMap(i => {
       const price = (i.per_request_price ?? 0) * rowRate(g, m)
       if (!(price > 0 && Number.isFinite(price))) return []
@@ -230,7 +252,8 @@ const references = computed(() => sources.value.flatMap(g => g.models.flatMap(m 
     name: publicName(g.name, t('video.' + kind + 'Use')), disabled: m.available === false || g.available === false }]
 })))
 const textGroups = computed(() => sources.value.map(g => ({ ...g,
-  models: g.models.filter(m => !isProduct(g, m.name) && !kindFor(g, m) && inCategory())
+  ...(g.models.some(m => 'variants' in m) ? { name: publicName(g.name, t('keys.group')), description: '' } : {}),
+  models: g.models.filter(m => !('variants' in m) && (!m.media_type || m.media_type === 'text') && !isProduct(g, m.name) && !kindFor(g, m) && inCategory())
 })).filter(g => g.models.length))
 const groupOptions = computed(() => {
   const list = new Map<number, { id: number; name: string; platform: string; rates: number[]; kind?: Media }>()

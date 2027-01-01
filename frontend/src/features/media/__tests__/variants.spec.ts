@@ -1,7 +1,8 @@
+import { fixtures, loginRow } from './fixtures'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
-import { normalize, options, matchesKey, material, payload, quote, type Variant } from '../variants'
+import { listedSales, normalize, options, matchesKey, material, payload, quote, type Variant } from '../variants'
 import type { Product } from '../catalog'
 import type { ApiKey } from '@/types'
 import VideoOffer from '../../video/VideoOffer.vue'
@@ -104,6 +105,49 @@ describe('bound media combinations', () => {
       seconds: 7, content: [{ type: 'text', text: 'sea' }], assets: [{ type: 'video' }, { type: 'audio' }]
     })
   })
+  it.each(['image', 'video'] as const)('carries a new %s combination from card through key review to one POST', async kind => {
+    const image = kind === 'image'
+    const spec = image
+      ? { ...img.variants![0], id: 'panorama', size: '1760x880', ratio: '2:1', quality: 'ultra',
+          price: 0.19, total_cost: 0.19, total_cny: 0.15 }
+      : { ...base, id: 'cinema', resolution: '6K', ratio: '7:3', seconds: 13,
+          price: 0.17, total_cost: 2.21, total_cny: 1.93 }
+    const product = { ...(image ? img : vid), model: image ? 'novel.canvas-v7' : 'novel.motion-v7', variants: [spec] }
+    w = mount(VideoOffer, { props: { offer: normalizeRow(product) }, global })
+    const { query } = JSON.parse(w.get('a').attributes('href'))
+    expect(query).toEqual({ [kind]: product.model, group: key.group_id, variant: spec.id })
+    await w.get('button').trigger('click')
+    const example = JSON.parse(w.get('pre').text())
+    expect(example).toMatchObject(image ? { size: '1760x880', aspect_ratio: '2:1', quality: 'ultra' }
+      : { resolution: '6K', duration: '13', ratio: '7:3' })
+    w.unmount()
+    open(product, query.variant)
+    reply({ data: [product] })
+    reply(image ? {} : { error: { code: 'video_price_changed' } }, 412)
+    await review()
+    expect(w.text()).toContain(String(spec.total_cny))
+    const confirm = w.get('[data-testid=confirm]')
+    await Promise.all([confirm.trigger('click'), confirm.trigger('click')])
+    await flushPromises()
+    expect(send.mock.calls.map(([path]) => path)).toEqual(image
+      ? ['/v1/images/models', '/v1/images/generations'] : ['/v1/videos/models', '/v1/videos'])
+    const init = send.mock.calls[1][1]
+    expect(init.headers[image ? 'X-Image-Expected-Cost' : 'X-Video-Expected-Cost']).toBe(String(spec.total_cost))
+    expect(JSON.parse(init.body)).toEqual({ ...example, prompt: 'meadow' })
+    expect(w.text()).toContain('价格已变化')
+    expect(w.find('[data-testid=confirm]').exists()).toBe(false)
+  })
+  it('treats video 412 without an explicit price error as an unconfirmed order', async () => {
+    open(vid)
+    reply({ data: [vid] })
+    reply({}, 412)
+    await review()
+    await w.get('[data-testid=confirm]').trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('核对账单')
+    expect(w.find('[data-testid=confirm]').exists()).toBe(false)
+    expect(send).toHaveBeenCalledTimes(2)
+  })
   it('submits the full frame pair once after key verification with exact total', async () => {
     open(vid, 'c')
     reply({ data: [vid] })
@@ -185,4 +229,48 @@ describe('bound media combinations', () => {
     expect(w.get('[role=alert]').text()).toBeTruthy()
     expect(send.mock.calls.some(([, init]) => init.method === 'POST')).toBe(false)
   })
+})
+
+describe('configuration contract with one required reference', () => {
+  it.each(fixtures)('uses the declared unit and the full charge for $model', async listing => {
+    const row = loginRow(listing) as Product
+    const spec = listing.variants[0]
+    const image = listing.media_type === 'image'
+    expect(normalizeRow(row).unit).toBe(listing.unit)
+    open(row, spec.id)
+    await review()
+    expect(send).not.toHaveBeenCalled()
+    const url = 'https://example.invalid/ref.png'
+    await w.get('[data-role=reference]').setValue(url)
+    reply({ data: [row] })
+    reply({ error: { code: 'video_price_changed' } }, 412)
+    await review()
+    expect(w.text()).toContain(image ? '¥0.47' : '¥0.57')
+    expect(w.html()).not.toMatch(/private-|purchase_fen|内部线路/)
+    await w.get('[data-testid=confirm]').trigger('click')
+    await flushPromises()
+    expect(send.mock.calls.map(([path]) => path)).toEqual(image
+      ? ['/v1/images/models', '/v1/images/generations'] : ['/v1/videos/models', '/v1/videos'])
+    const req = send.mock.calls[1][1]
+    expect(req.headers[image ? 'X-Image-Expected-Cost' : 'X-Video-Expected-Cost']).toBe(image ? '0.47' : '0.57')
+    expect(req.headers[image ? 'X-Image-Request-Id' : 'Idempotency-Key']).toBeTruthy()
+    expect(JSON.parse(req.body)).toEqual({ model: listing.model, prompt: 'meadow', variant_id: spec.id,
+      assets: [{ type: 'image', role: 'reference', url }],
+      ...(image ? { aspect_ratio: '5:4', size: '640x512', quality: 'fine', n: 1, response_format: 'b64_json' }
+        : { ratio: '5:4', resolution: '320p', duration: '3' }) })
+    expect(w.text()).toContain('价格已变化')
+  })
+  it.each([{ total_cost: 0.19 }, { total_cny: 0.19 }, { price: 0.22 }, { cost: 0.56 },
+    { price_cny: 0.20 }, { unit: 'request' }, { available: false }, { mode: 'future' }])(
+    'denies malformed or stale authorization before posting %#', async diff => {
+      const row = loginRow(fixtures[1]) as Product
+      open(row)
+      const changed = { ...row, variants: [{ ...row.variants![0], ...diff }] }
+      expect(listedSales({ ...fixtures[1], variants: changed.variants as Variant[] })).toEqual([])
+      reply({ data: [changed] })
+      await w.get('[data-role=reference]').setValue('https://example.invalid/ref.png')
+      await review()
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(w.find('[data-testid=confirm]').exists()).toBe(false)
+    })
 })
