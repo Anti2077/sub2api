@@ -1,0 +1,119 @@
+name: Pinned media 9ed360d9 OCI
+on:
+  push:
+    branches: [momo/oci-9ed360d9]
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: media-9ed360d9-publish
+  cancel-in-progress: false
+env:
+  SOURCE: 9ed360d9e620e0557c6ff4f82b08ba7e44aeaaa5
+  TREE: bf0b51e843f30477015d73ce929970a4441048dd
+  IMAGE: ghcr.io/anti2077/sub2api
+  VERSION: media-9ed360d9e620e0557c6ff4f82b08ba7e44aeaaa5
+jobs:
+  publish:
+    if: github.repository == 'Anti2077/sub2api'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Verify application commit, tree and clean source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          test -z "$(git status --porcelain)"
+          test "$VERSION" = "media-$SOURCE"
+      - name: Verify container lifecycle fixtures
+        run: node --test deploy/tests/container-lifecycle.test.cjs deploy/tests/identity-server-stop.test.cjs deploy/tests/smoke-process-tree.test.cjs
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push by digest only
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          outputs: type=image,name=ghcr.io/anti2077/sub2api,push-by-digest=true,name-canonical=true,push=true
+          no-cache-filters: runtime
+          cache-from: |
+            type=registry,ref=ghcr.io/anti2077/sub2api:buildcache-dev
+            type=gha,scope=identity-smoke
+          provenance: mode=max
+          sbom: true
+          labels: |
+            org.opencontainers.image.source=https://github.com/Anti2077/sub2api
+            org.opencontainers.image.revision=${{ env.SOURCE }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            COMMIT=${{ env.SOURCE }}
+            BUILD_TYPE=container
+            UPDATE_REPO=Anti2077/sub2api
+            UPDATE_BRANCH=momo/monoai-06575
+            UPDATE_IMAGE=${{ env.IMAGE }}:${{ env.VERSION }}
+      - name: Verify worker, backend and database startup together on published amd64 digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          child=$(docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" | jq -er '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64").digest] | select(length == 1) | .[0]')
+          docker pull --platform linux/amd64 "$IMAGE@$child"
+          docker tag "$IMAGE@$child" media-check:amd64
+          test "$(docker inspect -f '{{.Architecture}}' media-check:amd64)" = amd64
+          test "$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' media-check:amd64)" = "$SOURCE"
+          /bin/sh deploy/tests/single-image-smoke-test.sh media-check:amd64
+      - name: Scan runtime amd64 HIGH and CRITICAL
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          version: v0.76.1
+          image-ref: media-check:amd64
+          scanners: vuln
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Pull and verify arm64
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          child=$(docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" | jq -er '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == "arm64").digest] | select(length == 1) | .[0]')
+          docker pull --platform linux/arm64 "$IMAGE@$child"
+          docker tag "$IMAGE@$child" media-check:arm64
+          test "$(docker inspect -f '{{.Architecture}}' media-check:arm64)" = arm64
+          test "$(docker inspect -f '{{.Architecture}}' media-check:arm64)" = arm64
+          test "$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' media-check:arm64)" = "$SOURCE"
+      - name: Scan runtime arm64 HIGH and CRITICAL
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          version: v0.76.1
+          image-ref: media-check:arm64
+          scanners: vuln
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Publish single fixed media tag and verify raw index
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          test "$VERSION" = "media-$SOURCE"
+          if docker buildx imagetools inspect --raw "$IMAGE:$VERSION" > "$RUNNER_TEMP/existing" 2>"$RUNNER_TEMP/lookup"; then
+            test "sha256:$(sha256sum "$RUNNER_TEMP/existing" | cut -d' ' -f1)" = "$DIGEST"
+          else
+            grep -Eiq 'not found|manifest unknown|404' "$RUNNER_TEMP/lookup"
+            docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE@$DIGEST"
+          fi
+          docker buildx imagetools inspect --raw "$IMAGE:$VERSION" > "$RUNNER_TEMP/index"
+          test "sha256:$(sha256sum "$RUNNER_TEMP/index" | cut -d' ' -f1)" = "$DIGEST"
+          echo "$IMAGE@$DIGEST" >> "$GITHUB_STEP_SUMMARY"
