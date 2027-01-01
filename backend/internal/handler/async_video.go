@@ -29,7 +29,19 @@ func (h *OpenAIGatewayHandler) AsyncVideoModels(c *gin.Context) {
 		videoError(c, 503, "Video catalog unavailable")
 		return
 	}
-	c.JSON(200, gin.H{"data": service.VideoCatalogWithCapabilities(models)})
+	type keyOffer struct {
+		service.KeyVideoModel
+		GroupID int64 `json:"group_id,omitempty"`
+	}
+	rows := make([]keyOffer, 0, len(models))
+	for _, m := range service.VideoCatalogWithCapabilities(models) {
+		row := keyOffer{KeyVideoModel: m}
+		if m.VideoCapabilities != nil {
+			row.GroupID = *k.GroupID
+		}
+		rows = append(rows, row)
+	}
+	c.JSON(200, gin.H{"data": rows})
 }
 
 func writeVideoReceipt(c *gin.Context, code int, receipt service.VideoReceipt, err error) {

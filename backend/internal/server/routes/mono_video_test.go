@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 )
 
 const testMonoHost = "bd-canvas-migration-sg-20260814-1348939546.cos.ap-singapore.myqcloud.com"
+const magiVariantBody = `{"model":"magi-2-pack","variant_id":"magi-1080-7-landscape","prompt":"clouds","duration":"7","resolution":"1080p","ratio":"16:9"}`
 const magiBody = `{"model":"magi-2-pack","prompt":"clouds","duration":"7","resolution":"1080p","ratio":"16:9"}`
 
 func monoPoll(t *testing.T, db *sql.DB, worker *service.VideoRuntime) {
@@ -30,17 +32,25 @@ func checkMonoContent(t *testing.T, db *sql.DB) {
 	v := &mockVideoVendor{mono: true, muse: true, poll: fmt.Sprintf(`{"id":"mock-task","status":"succeeded","resolved_model":"vendor-pack","video_url":"https://%s/a.mp4?signature=sensitive","expires_at":%d}`, testMonoHost, expires)}
 	r, w, _ := newVideoFlow(t, db, v)
 	m := museRead(t, r, "self", "models", 200)
+	t.Logf("jwt-video=%s", m)
+	keyList := videoHTTP(r, museKey, "GET", "/models", "", "")
+	require.Equal(t, 200, keyList.Code)
+	t.Logf("key-video=%s", keyList.Body.String())
+	require.NotContains(t, keyList.Body.String(), "4.68")
 	require.Contains(t, m, `"durations":[7]`)
 	require.Contains(t, m, `"brand":"MAGI"`)
 	require.NotContains(t, m, "4.68")
 	require.Equal(t, 412, musePost(r, uuid.NewString(), magiBody, "3").Code)
 	token := uuid.NewString()
 	var j service.VideoReceipt
-	resp := musePost(r, token, magiBody, "5.9")
+	require.Equal(t, 400, musePost(r, token, strings.Replace(magiVariantBody, "magi-1080-7-landscape", "muse-720-5-landscape", 1), "5.9").Code)
+	require.Equal(t, 412, musePost(r, token, magiVariantBody, "4").Code)
+	require.Zero(t, v.posts.Load())
+	resp := musePost(r, token, magiVariantBody, "5.9")
 	require.Equal(t, 202, resp.Code, resp.Body.String())
 	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &j))
 	monoPoll(t, db, w)
-	read := musePost(r, token, magiBody, "5.9")
+	read := musePost(r, token, magiVariantBody, "5.9")
 	require.NotContains(t, read.Body.String(), testMonoHost)
 	require.NotContains(t, read.Body.String(), "vendor-pack")
 	require.NotContains(t, museRead(t, r, "self", "tasks", 200), "vendor-pack")

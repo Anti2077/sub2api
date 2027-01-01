@@ -154,6 +154,9 @@ func (s *OpenAIGatewayService) SubmitVideo(ctx context.Context, k *APIKey, token
 		}
 		return VideoReceipt{}, ErrVideoNotFound
 	}
+	if input.VariantID != "" && (!ManagedVideo(input.Model) || expectedCost == "") {
+		return VideoReceipt{}, asyncvideo.ErrRequest
+	}
 	if ManagedVideo(input.Model) && !validManagedInput(input) {
 		return VideoReceipt{}, asyncvideo.ErrRequest
 	}
@@ -186,6 +189,7 @@ func (s *OpenAIGatewayService) SubmitVideo(ctx context.Context, k *APIKey, token
 	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 55*time.Second)
 	defer cancel()
 	v.invalidate(work, j)
+	input.VariantID = "" // local identity participates in idempotency, never in supplier payloads
 	result, e := s.exchangeVideo(work, o.account, "", &input)
 	if e != nil {
 		result = asyncvideo.Result{Status: asyncvideo.Unknown}

@@ -86,7 +86,7 @@ func (s *OpenAIGatewayService) groupVideoOffers(ctx context.Context, user *User,
 				if err != nil {
 					return nil, err
 				}
-				if !mono || !known || a.ProxyID != nil || mult != 1 || !group.VideoRateIndependent || group.VideoRateMultiplier != 1 || !group.ModelAllowlistEnabled() || !slices.Contains(group.ModelAllowlist.Models, m) || t.Unit != "request" || t.Format != "prompt" || t.Costs[spec.resolution] < spec.cost || public.Prices[spec.resolution] <= 0 {
+				if !mono || !known || !spec.matchesSupplier(m) || a.ProxyID != nil || mult != 1 || !group.VideoRateIndependent || group.VideoRateMultiplier != 1 || !group.ModelAllowlistEnabled() || !slices.Contains(group.ModelAllowlist.Models, m) || t.Unit != "request" || t.Format != "prompt" || t.Costs[spec.resolution] != spec.cost || public.Prices[spec.resolution] <= spec.cost {
 					continue
 				}
 				public.Prices = map[string]float64{spec.resolution: public.Prices[spec.resolution]}

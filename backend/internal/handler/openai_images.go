@@ -69,6 +69,10 @@ func (h *OpenAIGatewayHandler) Images(c *gin.Context) {
 	}
 
 	parsed, err := h.gatewayService.ParseOpenAIImagesRequest(c, body)
+	if errors.Is(err, service.ErrImagePriceChanged) {
+		h.errorResponse(c, http.StatusPreconditionFailed, "image_price_changed", err.Error())
+		return
+	}
 	if err != nil {
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return

@@ -270,8 +270,24 @@ func (s *OpenAIGatewayService) ParseOpenAIImagesRequest(c *gin.Context, body []b
 	if err := validateCompatibleImagesModel(req.Model); err != nil {
 		return nil, err
 	}
+	if !req.IsMonoImage() && !req.Multipart && gjson.GetBytes(body, "variant_id").Exists() {
+		return nil, errMonoRequest
+	}
 	if req.IsMonoImage() && monoToken(c.Request.Header) == "" {
 		return nil, fmt.Errorf("sr-5.5 requires X-Image-Request-Id (lowercase UUIDv4)")
+	}
+	if req.IsMonoImage() {
+		prices := c.Request.Header.Values("X-Image-Expected-Cost")
+		if len(prices) > 1 || len(prices) == 0 && gjson.GetBytes(body, "variant_id").Exists() {
+			return nil, errMonoRequest
+		}
+		if len(prices) == 1 {
+			expected, e := strconv.ParseFloat(prices[0], 64)
+			k := getAPIKeyFromContext(c)
+			if e != nil || len(prices[0]) > 32 || expected != 0.20 || k == nil || k.IsMultiGroup() || monoImagePrice(k.Group) != expected {
+				return nil, ErrImagePriceChanged
+			}
+		}
 	}
 	if req.IsMonoImage() && !validMonoImage(req) {
 		return nil, errMonoRequest

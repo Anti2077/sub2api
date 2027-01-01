@@ -109,6 +109,24 @@ func (h *OpenAIGatewayHandler) writeVideoContent(c *gin.Context, uid int64, key 
 	}
 }
 
+func (h *OpenAIGatewayHandler) KeyImageModels(c *gin.Context) {
+	uid, ok := videoOwner(c)
+	if !ok {
+		return
+	}
+	key, _ := middleware.GetAPIKeyFromContext(c)
+	if !key.AsyncVideoGroup() || key.UserID != uid || key.ID <= 0 {
+		videoError(c, 403, "Image catalog unavailable")
+		return
+	}
+	rows, err := h.gatewayService.KeyImageModels(c.Request.Context(), key, c.GetHeader("Accept-Language"))
+	if err != nil {
+		videoError(c, 503, "Image catalog unavailable")
+		return
+	}
+	c.JSON(200, gin.H{"data": rows})
+}
+
 func (h *OpenAIGatewayHandler) UserImageModels(c *gin.Context) {
 	uid, ok := videoOwner(c)
 	if !ok {

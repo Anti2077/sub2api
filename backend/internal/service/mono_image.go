@@ -17,17 +17,25 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/asyncvideo"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/monomedia"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
 
 const monoImageSize = "1024x1024"
+const monoImageVariant = "sr-square-1k"
+
+func imageSelection() monomedia.Selection {
+	return monomedia.Selection{Group: "特价生图专线", Model: monoImageModel, Quality: "1k", Ratio: "1:1"}
+}
+
 const monoImageLimit = 12 << 20
 
 var (
-	errMonoRequest = errors.New("unsupported image model, price or parameters")
-	errMonoResult  = errors.New("image result unavailable")
-	monoImageID    = regexp.MustCompile(`^img_[a-zA-Z0-9_-]{1,124}$`)
+	ErrImagePriceChanged = errors.New("refresh the image price before submitting")
+	errMonoRequest       = errors.New("unsupported image model, price or parameters")
+	errMonoResult        = errors.New("image result unavailable")
+	monoImageID          = regexp.MustCompile(`^img_[a-zA-Z0-9_-]{1,124}$`)
 )
 
 // The published quote, moderation and upstream request must describe the
@@ -37,17 +45,31 @@ func validMonoImage(r *OpenAIImagesRequest) bool {
 		return false
 	}
 	var in struct {
-		Model   string `json:"model"`
-		Prompt  string `json:"prompt"`
-		Size    string `json:"size"`
-		Quality string `json:"quality"`
-		N       int    `json:"n"`
-		Format  string `json:"response_format"`
+		VariantID string `json:"variant_id"`
+		Ratio     string `json:"aspect_ratio"`
+		Model     string `json:"model"`
+		Prompt    string `json:"prompt"`
+		Size      string `json:"size"`
+		Quality   string `json:"quality"`
+		N         int    `json:"n"`
+		Format    string `json:"response_format"`
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(r.Body, &fields) != nil {
+		return false
+	}
+	for key, value := range fields {
+		if key != strings.ToLower(key) || string(value) == "null" {
+			return false
+		}
 	}
 	in.N = 1
 	d := json.NewDecoder(bytes.NewReader(r.Body))
 	d.DisallowUnknownFields()
-	return d.Decode(&in) == nil && in.Model == r.Model && strings.TrimSpace(in.Prompt) == r.Prompt && in.N == 1 && in.Size == r.Size && (in.Quality == "" || in.Quality == "1k") && (in.Format == "" || in.Format == "b64_json")
+	if d.Decode(&in) != nil || (fields["aspect_ratio"] != nil && in.Ratio != "1:1") || (fields["variant_id"] != nil && (fields["n"] == nil || in.VariantID != monoImageVariant || in.Quality != "1k" || in.Format != "b64_json")) {
+		return false
+	}
+	return in.Model == r.Model && strings.TrimSpace(in.Prompt) == r.Prompt && in.N == 1 && in.Size == r.Size && (in.Quality == "" || in.Quality == "1k") && (in.Format == "" || in.Format == "b64_json")
 }
 func isMonoImageBase(a *Account) bool {
 	return a != nil && asyncvideo.IsMono(a.GetCredential("base_url"))
@@ -67,27 +89,30 @@ func monoImagePrice(g *Group) float64 {
 		return 0
 	}
 	p := *g.ImagePrice1K
-	if p != 0.20 {
+	fen, err := monomedia.EstimateFen(imageSelection())
+	if p != 0.20 || err != nil || fen != 16 {
 		return 0
 	}
 	return p
 }
 
 type UserImageModel struct {
-	PriceCNY     float64            `json:"price_cny"`
-	GroupID      int64              `json:"group_id"`
-	GroupName    string             `json:"group_name"`
-	Model        string             `json:"model"`
-	MediaType    string             `json:"media_type"`
-	Brand        string             `json:"brand"`
-	IconKey      string             `json:"icon_key"`
-	Unit         string             `json:"unit"`
-	Prices       map[string]float64 `json:"prices"`
-	Sizes        []string           `json:"sizes"`
-	Qualities    []string           `json:"qualities"`
-	SupportsEdit bool               `json:"supports_edit"`
-	MaxImages    int                `json:"max_images"`
-	Available    bool               `json:"available"`
+	Variants       []MediaVariant     `json:"variants"`
+	DisabledReason string             `json:"disabled_reason"`
+	PriceCNY       float64            `json:"price_cny"`
+	GroupID        int64              `json:"group_id"`
+	GroupName      string             `json:"group_name"`
+	Model          string             `json:"model"`
+	MediaType      string             `json:"media_type"`
+	Brand          string             `json:"brand"`
+	IconKey        string             `json:"icon_key"`
+	Unit           string             `json:"unit"`
+	Prices         map[string]float64 `json:"prices"`
+	Sizes          []string           `json:"sizes"`
+	Qualities      []string           `json:"qualities"`
+	SupportsEdit   bool               `json:"supports_edit"`
+	MaxImages      int                `json:"max_images"`
+	Available      bool               `json:"available"`
 }
 
 func (s *OpenAIGatewayService) UserImageModels(ctx context.Context, keys *APIKeyService, uid int64, lang string) ([]UserImageModel, error) {
@@ -98,6 +123,16 @@ func (s *OpenAIGatewayService) UserImageModels(ctx context.Context, keys *APIKey
 	if err != nil {
 		return nil, err
 	}
+	return s.imageOffers(ctx, groups, lang)
+}
+
+func (s *OpenAIGatewayService) KeyImageModels(ctx context.Context, k *APIKey, lang string) ([]UserImageModel, error) {
+	if s == nil || s.accountRepo == nil || !k.AsyncVideoGroup() || k.ID <= 0 || k.UserID <= 0 || k.User == nil || k.User.ID != k.UserID || !k.User.IsActive() {
+		return nil, errMonoRequest
+	}
+	return s.imageOffers(ctx, []Group{*k.Group}, lang)
+}
+func (s *OpenAIGatewayService) imageOffers(ctx context.Context, groups []Group, lang string) ([]UserImageModel, error) {
 	out := make([]UserImageModel, 0)
 	for i := range groups {
 		g := &groups[i]
@@ -121,7 +156,8 @@ func (s *OpenAIGatewayService) UserImageModels(ctx context.Context, keys *APIKey
 				continue
 			}
 			kind, brand, icon := MediaCategory(monoImageModel)
-			out = append(out, UserImageModel{PriceCNY: price, GroupID: g.ID, GroupName: g.I18n.LocalizeName(lang, g.Name), Model: monoImageModel, MediaType: kind, Brand: brand, IconKey: icon, Unit: "image", Prices: map[string]float64{monoImageSize: price}, Sizes: []string{monoImageSize}, Qualities: []string{"1k"}, MaxImages: 1, Available: true})
+			variant := MediaVariant{ID: monoImageVariant, Mode: "text_to_image", Size: monoImageSize, Quality: "1k", Ratio: "1:1", N: 1, Unit: "image", Assets: []string{}, Price: price, PriceCNY: price, Cost: price, TotalCost: price, TotalCNY: price, Available: true}
+			out = append(out, UserImageModel{Variants: []MediaVariant{variant}, PriceCNY: price, GroupID: g.ID, GroupName: g.I18n.LocalizeName(lang, g.Name), Model: monoImageModel, MediaType: kind, Brand: brand, IconKey: icon, Unit: "image", Prices: map[string]float64{monoImageSize: price}, Sizes: []string{monoImageSize}, Qualities: []string{"1k"}, MaxImages: 1, Available: true})
 			break
 		}
 	}
@@ -226,7 +262,7 @@ func (s *OpenAIGatewayService) monoGenerate(ctx context.Context, a *Account, pro
 		return nil, errMonoRequest
 	}
 	endpoint := buildOpenAIImagesGenerationsURLForMono(base)
-	body, err := json.Marshal(gin.H{"model": monoImageModel, "prompt": prompt, "quality": "1k", "size": monoImageSize, "aspect_ratio": "1:1", "n": 1, "async": false})
+	body, err := monomedia.TextDraft(imageSelection(), prompt)
 	if err != nil {
 		return nil, errMonoRequest
 	}

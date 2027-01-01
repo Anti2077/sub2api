@@ -143,6 +143,7 @@ type Part struct {
 	Image *Image `json:"image_url,omitempty"`
 }
 type Request struct {
+	VariantID  string   `json:"variant_id,omitempty"`
 	Model      string   `json:"model"`
 	Prompt     string   `json:"prompt,omitempty"`
 	Duration   string   `json:"duration,omitempty"`

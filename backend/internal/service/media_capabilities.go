@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/asyncvideo"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/monomedia"
 )
 
 const monoMediaHost = "bd-canvas-migration-sg-20260814-1348939546.cos.ap-singapore.myqcloud.com"
@@ -14,21 +15,48 @@ const monoImageModel = "sr-5.5"
 // Only these text-only SKUs have a customer playback policy. A supplier
 // catalog entry alone cannot enable an offer or authorize a price.
 type videoSpec struct {
-	brand, icon, resolution string
-	seconds                 int
-	cost                    float64
+	id, brand, icon, resolution string
+	seconds                     int
+	cost                        float64
 }
 
 var videoSpecs = map[string]videoSpec{
-	museVideoModel: {"Muse", "muse", "720p", 5, 0.40},
-	magiVideoModel: {"MAGI", "magi", "1080p", 7, 4.68},
+	museVideoModel: {"muse-720-5-landscape", "Muse", "muse", "720p", 5, 0.40},
+	magiVideoModel: {"magi-1080-7-landscape", "MAGI", "magi", "1080p", 7, 4.68},
 }
 
 func ManagedVideo(model string) bool { _, ok := videoSpecs[model]; return ok }
 func videoExpired(at int64) bool     { return at != 0 && at <= time.Now().Unix() }
 func validManagedInput(r asyncvideo.Request) bool {
 	spec, ok := videoSpecs[r.Model]
-	return ok && r.Length() == spec.seconds && r.Resolution == spec.resolution && r.Ratio == "16:9" && len(r.Images) == 0 && len(r.Content) == 0
+	return ok && (r.VariantID == "" || r.VariantID == spec.id) && r.Length() == spec.seconds && r.Resolution == spec.resolution && r.Ratio == "16:9" && len(r.Images) == 0 && len(r.Content) == 0
+}
+
+func (spec videoSpec) matchesSupplier(model string) bool {
+	fen, err := monomedia.EstimateFen(monomedia.Selection{Group: "特价视频专线", Model: model, Quality: spec.resolution, Ratio: "16:9", Seconds: spec.seconds})
+	return err == nil && float64(fen)/100 == spec.cost
+}
+
+// Public variants contain only retail prices. The balance charge can differ
+// from the CNY total on legacy groups with a recharge multiplier.
+type MediaVariant struct {
+	ID             string   `json:"id"`
+	Mode           string   `json:"mode"`
+	Size           string   `json:"size,omitempty"`
+	Quality        string   `json:"quality,omitempty"`
+	N              int      `json:"n,omitempty"`
+	Resolution     string   `json:"resolution,omitempty"`
+	Seconds        int      `json:"seconds,omitempty"`
+	Ratio          string   `json:"ratio"`
+	Assets         []string `json:"assets"`
+	Unit           string   `json:"unit"`
+	Price          float64  `json:"price"`
+	Cost           float64  `json:"cost"`
+	PriceCNY       float64  `json:"price_cny"`
+	TotalCost      float64  `json:"total_cost"`
+	TotalCNY       float64  `json:"total_cny"`
+	Available      bool     `json:"available"`
+	DisabledReason string   `json:"disabled_reason"`
 }
 
 type KeyVideoModel struct {
@@ -36,20 +64,28 @@ type KeyVideoModel struct {
 	*VideoCapabilities
 }
 type VideoCapabilities struct {
-	MediaType     string   `json:"media_type"`
-	Brand         string   `json:"brand"`
-	IconKey       string   `json:"icon_key"`
-	Available     bool     `json:"available"`
-	Resolutions   []string `json:"resolutions"`
-	Durations     []int    `json:"durations"`
-	Ratios        []string `json:"ratios"`
-	SupportsImage bool     `json:"supports_image"`
+	Variants       []MediaVariant `json:"variants"`
+	DisabledReason string         `json:"disabled_reason"`
+	MediaType      string         `json:"media_type"`
+	Brand          string         `json:"brand"`
+	IconKey        string         `json:"icon_key"`
+	Available      bool           `json:"available"`
+	Resolutions    []string       `json:"resolutions"`
+	Durations      []int          `json:"durations"`
+	Ratios         []string       `json:"ratios"`
+	SupportsImage  bool           `json:"supports_image"`
 }
 
 func videoModelInfo(m asyncvideo.Model) KeyVideoModel {
 	out := KeyVideoModel{Model: m}
 	if spec, ok := videoSpecs[m.Model]; ok {
-		out.VideoCapabilities = &VideoCapabilities{MediaType: "video", Brand: spec.brand, IconKey: spec.icon, Available: true, Resolutions: []string{spec.resolution}, Durations: []int{spec.seconds}, Ratios: []string{"16:9"}}
+		charge := m.Prices[spec.resolution]
+		cny := charge
+		if m.Model == museVideoModel {
+			cny = musePriceCNY
+		}
+		variant := MediaVariant{ID: spec.id, Mode: "text_to_video", Resolution: spec.resolution, Seconds: spec.seconds, Ratio: "16:9", Assets: []string{}, Unit: m.Unit, Price: charge, Cost: charge, TotalCost: charge, PriceCNY: cny, TotalCNY: cny, Available: true}
+		out.VideoCapabilities = &VideoCapabilities{Variants: []MediaVariant{variant}, MediaType: "video", Brand: spec.brand, IconKey: spec.icon, Available: true, Resolutions: []string{spec.resolution}, Durations: []int{spec.seconds}, Ratios: []string{"16:9"}}
 	}
 	return out
 }
