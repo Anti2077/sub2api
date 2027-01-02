@@ -79,8 +79,16 @@ type DashboardStats struct {
 	Tpm int64 `json:"tpm"` // 近5分钟平均每分钟Token数
 }
 
+// MediaSnapshot is omitted for mixed and incomplete settlement histories.
+type MediaSnapshot struct {
+	MediaType   string `json:"media_type,omitempty"`
+	BillingMode string `json:"billing_mode,omitempty"`
+	Unit        string `json:"unit,omitempty"`
+}
+
 // TrendDataPoint represents a single point in trend data
 type TrendDataPoint struct {
+	MediaSnapshot
 	Date                string  `json:"date"`
 	Requests            int64   `json:"requests"`
 	InputTokens         int64   `json:"input_tokens"`
@@ -94,6 +102,7 @@ type TrendDataPoint struct {
 
 // ModelStat represents usage statistics for a single model
 type ModelStat struct {
+	MediaSnapshot
 	Model               string  `json:"model"`
 	Requests            int64   `json:"requests"`
 	InputTokens         int64   `json:"input_tokens"`
@@ -229,6 +238,7 @@ type APIKeyUsageTrendPoint struct {
 
 // APIKeyDailyUsagePoint represents one day of usage for a single API key.
 type APIKeyDailyUsagePoint struct {
+	MediaSnapshot
 	Date             string  `json:"date"`
 	Requests         int64   `json:"requests"`
 	InputTokens      int64   `json:"input_tokens"`

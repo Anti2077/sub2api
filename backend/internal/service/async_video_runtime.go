@@ -17,11 +17,13 @@ import (
 )
 
 type VideoReceipt struct {
-	ID     string           `json:"id"`
-	Model  string           `json:"model"`
-	Status asyncvideo.State `json:"status"`
-	Cost   float64          `json:"cost"`
-	URL    string           `json:"url,omitempty"`
+	Managed   bool             `json:"-"`
+	ExpiresAt int64            `json:"expires_at,omitempty"`
+	ID        string           `json:"id"`
+	Model     string           `json:"model"`
+	Status    asyncvideo.State `json:"status"`
+	Cost      float64          `json:"cost"`
+	URL       string           `json:"url,omitempty"`
 }
 
 type VideoRuntime struct {
@@ -86,7 +88,7 @@ func (v *VideoRuntime) invalidate(ctx context.Context, j VideoJob) {
 }
 
 func (v *VideoRuntime) receipt(j VideoJob) (VideoReceipt, error) {
-	r := VideoReceipt{ID: j.ID, Model: j.Model, Status: j.Status, Cost: j.Quote.Charge}
+	r := VideoReceipt{Managed: j.MonoMedia, ID: j.ID, Model: j.Model, Status: j.Status, Cost: j.Quote.Charge}
 	if j.Status == "submitting" {
 		r.Status = asyncvideo.Queued
 	}
@@ -96,7 +98,10 @@ func (v *VideoRuntime) receipt(j VideoJob) (VideoReceipt, error) {
 		if err != nil || !ok || !asyncvideo.PublicURL(link) {
 			return VideoReceipt{}, asyncvideo.ErrUncertain
 		}
-		r.URL = link
+		r.ExpiresAt = j.ExpiresAt
+		if !videoExpired(j.ExpiresAt) {
+			r.URL = link
+		}
 	}
 	return r, nil
 }
@@ -145,16 +150,32 @@ func (s *OpenAIGatewayService) SubmitVideo(ctx context.Context, k *APIKey, token
 	}
 	o, ok := offers[input.Model]
 	if !ok {
-		if input.Model == museVideoModel && expectedCost != "" {
+		if ManagedVideo(input.Model) && expectedCost != "" {
 			return VideoReceipt{}, ErrVideoPriceChanged
 		}
 		return VideoReceipt{}, ErrVideoNotFound
 	}
-	if input.Model == museVideoModel && !approvedMuseInput(input) {
-		return VideoReceipt{}, asyncvideo.ErrRequest
+	spec, matched := o.matchMono(input)
+	if len(o.public.SKUs) > 0 {
+		if !matched || expectedCost == "" {
+			return VideoReceipt{}, asyncvideo.ErrRequest
+		}
+	} else {
+		if len(input.Assets) > 0 {
+			return VideoReceipt{}, asyncvideo.ErrRequest
+		}
+		if input.VariantID != "" && (!ManagedVideo(input.Model) || expectedCost == "") {
+			return VideoReceipt{}, asyncvideo.ErrRequest
+		}
+		if ManagedVideo(input.Model) && !validManagedInput(input) {
+			return VideoReceipt{}, asyncvideo.ErrRequest
+		}
 	}
 	quote, err := o.tariff.Quote(input, o.multiplier)
-	if err != nil || quote.Charge < quote.Purchase {
+	if matched {
+		quote.Purchase = float64(spec.Fen) / 100
+	}
+	if err != nil || quote.Purchase <= 0 || quote.Charge < quote.Purchase {
 		return VideoReceipt{}, asyncvideo.ErrRequest
 	}
 	// A UI confirmation authorizes only the displayed total. Resolve old
@@ -171,7 +192,10 @@ func (s *OpenAIGatewayService) SubmitVideo(ctx context.Context, k *APIKey, token
 	if allowAccount == nil || !allowAccount(o.account.ID) {
 		return VideoReceipt{}, ErrVideoUnavailable
 	}
-	j, fresh, err := v.jobs.ReserveVideo(ctx, VideoJob{ID: "vid_" + uuid.NewString(), Token: token, Hash: hash, Fingerprint: videoFingerprint(o.account), Model: input.Model, Resolution: input.Resolution, Ratio: input.Ratio, Unit: o.tariff.Unit, UserID: k.UserID, KeyID: k.ID, GroupID: *k.GroupID, AccountID: o.account.ID, Seconds: input.Length(), Multiplier: o.multiplier, Quote: quote})
+	if matched && !s.checkMonoAssets(ctx, o.account, spec, input.Assets) {
+		return VideoReceipt{}, asyncvideo.ErrRequest
+	}
+	j, fresh, err := v.jobs.ReserveVideo(ctx, VideoJob{Variant: spec.ID, Width: spec.Width, Height: spec.Height, ReferenceSeconds: spec.ReferenceSeconds, ID: "vid_" + uuid.NewString(), MonoMedia: o.account.receiptProtocol(), Token: token, Hash: hash, Fingerprint: videoFingerprint(o.account), Model: input.Model, Resolution: input.Resolution, Ratio: input.Ratio, Unit: o.tariff.Unit, UserID: k.UserID, KeyID: k.ID, GroupID: *k.GroupID, AccountID: o.account.ID, Seconds: input.Length(), Multiplier: o.multiplier, Quote: quote})
 	if err != nil {
 		return VideoReceipt{}, err
 	}
@@ -182,12 +206,21 @@ func (s *OpenAIGatewayService) SubmitVideo(ctx context.Context, k *APIKey, token
 	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 55*time.Second)
 	defer cancel()
 	v.invalidate(work, j)
+	if matched {
+		input.ReferenceSeconds = spec.ReferenceSeconds
+	} else {
+		input.VariantID = ""
+	}
 	result, e := s.exchangeVideo(work, o.account, "", &input)
 	if e != nil {
 		result = asyncvideo.Result{Status: asyncvideo.Unknown}
 		if errors.Is(e, asyncvideo.ErrConfig) || errors.Is(e, asyncvideo.ErrRequest) {
 			result.Status = asyncvideo.Failed
 		}
+	}
+	if j.MonoMedia {
+		j.VendorResolvedModel = result.ResolvedModel
+		j.Spend = result.Spend
 	}
 	if result.ID != "" && (result.Status == asyncvideo.Completed || result.Status == asyncvideo.Failed) {
 		// Persist a recoverable upstream handle before attempting final settlement.
@@ -206,10 +239,34 @@ func (s *OpenAIGatewayService) SubmitVideo(ctx context.Context, k *APIKey, token
 func (v *VideoRuntime) apply(ctx context.Context, j VideoJob, r asyncvideo.Result) (VideoJob, error) {
 	// A completed provider receipt can still point to an unsupported origin.
 	// Keep the hold for reconciliation instead of charging for a blocked URL.
-	if j.Model == museVideoModel && r.Status == asyncvideo.Completed && !v.gateway.allowedMuseMedia(r.URL) {
+	if j.MonoMedia && r.ResolvedModel != "" {
+		j.VendorResolvedModel = r.ResolvedModel
+	}
+	if j.MonoMedia && r.Status == asyncvideo.Failed {
+		j.RefundedCNY = r.RefundedCNY
+	}
+	if j.MonoMedia && r.Spend != nil {
+		j.Spend = r.Spend
+	}
+	if (j.MonoMedia || ManagedVideo(j.Model)) && r.Status == asyncvideo.Completed && (!v.gateway.allowedVideoMedia(r.URL, j.MonoMedia) || videoExpired(r.ExpiresAt) || (j.MonoMedia && r.ExpiresAt == 0)) {
 		r.Status = asyncvideo.Unknown
 	}
+	if j.Variant != "" && r.Status == asyncvideo.Completed {
+		validation, stop := context.WithTimeout(ctx, 35*time.Second)
+		valid := v.validateMonoVideo(validation, &j, r)
+		stop()
+		if !valid {
+			r.Status = asyncvideo.Failed
+		}
+		// A late decoder timeout must not prevent the final settlement.
+		persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		ctx = persist
+	}
 	var ciphertext string
+	if r.Status == asyncvideo.Completed {
+		j.ExpiresAt = r.ExpiresAt
+	}
 	if r.Status == asyncvideo.Completed {
 		if !asyncvideo.PublicURL(r.URL) {
 			return j, asyncvideo.ErrUncertain
@@ -244,7 +301,7 @@ func (v *VideoRuntime) PollOne(ctx context.Context) (bool, error) {
 		switch {
 		case e != nil && !errors.Is(e, ErrAccountNotFound):
 			r.Status = asyncvideo.Running
-		case e == nil && a != nil && a.ID == j.AccountID && a.IsActive() && a.Schedulable && a.IsOpenAIApiKey() && a.IsVideoOnly() && a.matchesSchedulingGroup(&j.GroupID) && videoFingerprint(a) == j.Fingerprint:
+		case e == nil && a != nil && a.ID == j.AccountID && a.IsActive() && a.Schedulable && a.IsOpenAIApiKey() && a.IsVideoOnly() && a.matchesSchedulingGroup(&j.GroupID) && a.receiptProtocol() == j.MonoMedia && videoFingerprint(a) == j.Fingerprint:
 			if cfg, ce := a.videoConfig(); ce == nil && cfg.Enabled {
 				result, pe := v.gateway.exchangeVideo(work, a, j.UpstreamID, nil)
 				if pe == nil {

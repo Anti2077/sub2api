@@ -11,7 +11,7 @@ vi.mock('vue-i18n', () => ({
 }))
 const key = { user_id: 1, id: 2, name: 'Demo', key: 'synthetic-secret' } as ApiKey
 const model = { model: 'demo', format: 'prompt', unit: 'request', prices: { default: 3 } }
-const job = { id: 'vid_demo', model: 'demo', cost: 3, status: 'queued' }
+const job = { id: 'vid_11111111-1111-4111-8111-111111111111', model: 'demo', cost: 3, status: 'queued' }
 const fetchMock = vi.fn()
 function reply(data: unknown) {
   fetchMock.mockResolvedValueOnce({ ok: true, json: async () => data })
@@ -19,7 +19,7 @@ function reply(data: unknown) {
 let wrapper: VueWrapper
 async function open() {
   wrapper = mount(VideoDialog, {
-    props: { apiKey: key }, attachTo: document.body, global: { stubs: { teleport: true } }
+    props: { apiKey: key }, attachTo: document.body, global: { stubs: { teleport: true, RouterLink: true } }
   })
   await flushPromises()
 }
@@ -44,6 +44,17 @@ describe('video dialog', () => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
     document.body.innerHTML = ''
+  })
+  it('honors key-only limits when the server supplies them', async () => {
+    reply({ data: [{ ...model, resolutions: ['1440p'], ratios: ['7:3'], durations: [13], supports_image: false }] })
+    await open()
+    expect(field('seconds').text()).toBe('13')
+    expect(field('resolution').text()).toBe('1440p')
+    expect(wrapper.find('[data-testid=image]').exists()).toBe(false)
+    await field('prompt').setValue('demo')
+    await wrapper.get('form').trigger('submit.prevent')
+    expect(wrapper.text()).toContain('13s · 1440p · 7:3')
+    expect(posts()).toHaveLength(0)
   })
   it('confirms once, backs off and resumes with a GET only', async () => {
     reply({ data: [model] })
@@ -73,12 +84,11 @@ describe('video dialog', () => {
     await vi.advanceTimersByTimeAsync(60000)
     expect(fetchMock).toHaveBeenCalledTimes(3)
     await open()
-    expect(fetchMock.mock.calls[3][0]).toBe('/v1/videos/vid_demo')
-    expect(wrapper.get('a').attributes()).toMatchObject({
-      href: 'https://example.org/result', target: '_blank', rel: 'noopener noreferrer'
-    })
+    expect(fetchMock.mock.calls[3][0]).toBe('/v1/videos/vid_11111111-1111-4111-8111-111111111111')
+    expect(wrapper.find('a').exists()).toBe(false)
+    expect(wrapper.text()).toContain('video.unsafe')
     for (const [url, options] of fetchMock.mock.calls) {
-      expect(url).toMatch(/^\/v1\/videos(\/models|\/vid_demo)?$/)
+      expect(url).toMatch(/^\/v1\/videos(\/models|\/vid_11111111-1111-4111-8111-111111111111)?$/)
       expect(options).toMatchObject({ mode: 'same-origin', credentials: 'omit', redirect: 'error', headers: { Authorization: 'Bearer ' + key.key } })
     }
     expect(sessionStorage.getItem('video:1:2')).toBe(job.id)

@@ -174,6 +174,59 @@ describe('KeyUsageView daily detail', () => {
   })
 
   it.each([
+    { label: 'null', fields: { actual_cost: null }, expected: '—' },
+    { label: 'absent', fields: {}, expected: '—' },
+    { label: 'zero', fields: { actual_cost: 0 }, expected: '$0.00' },
+    { label: 'settled', fields: { actual_cost: 0.57 }, expected: '$0.57' },
+    { label: 'recorded unit', fields: { media_type: 'video', unit: 'second', video_count: 1,
+      video_duration_seconds: 3, video_resolution: '320p', actual_cost: 0.57 }, expected: '0.57 video.balance' }
+  ])('renders $label actual_cost on both model and daily rows without substituting cost', async ({ fields, expected, label }) => {
+    const aggregate = { media_type: '', billing_mode: '', unit: '', cost: 9.19, ...fields }
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({
+      mode: 'quota_limited', isValid: true, status: 'active',
+      model_stats: [{ model: 'neutral', ...aggregate }], daily_usage: [{ date: '2026-11-28', ...aggregate }]
+    }) } as Response)
+    const w = mount(KeyUsageView, { global: { stubs: { RouterLink: true, LocaleSwitcher: true, Icon: true } } })
+    await w.get('input').setValue('synthetic')
+    await w.get('input').trigger('keydown.enter')
+    await flushPromises()
+    for (const name of ['neutral', '2026-11-28']) {
+      const tr = w.findAll('tbody tr').find(r => r.text().includes(name))!
+      expect(tr.get('td:last-child').text()).toBe(expected)
+      expect(tr.text()).not.toContain('9.19')
+      if (label === 'recorded unit') {
+        expect(tr.text()).toContain('video.units.second')
+        expect(tr.text()).toContain('320p · 3 s')
+      } else expect(tr.text()).not.toContain('video.units.')
+    }
+    w.unmount()
+  })
+
+  it('labels historical media cost in credits, preserving unknown and text amounts', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({
+      mode: 'quota_limited', isValid: true, status: 'active', model_stats: [
+        { model: 'new-motion', media_type: 'video', unit: 'second', actual_cost: 0.1275, cost: 8 },
+        { model: 'new-canvas', billing_mode: 'image', actual_cost: null, cost: 9 },
+        { model: 'text-sample', actual_cost: 0.3 }
+      ], daily_usage: [
+        { date: '2026-11-28', media_type: 'image', actual_cost: 0.1928 },
+        { date: '2026-11-29', actual_cost: 1.25 }
+      ]
+    }) } as Response)
+    const w = mount(KeyUsageView, { global: { stubs: { RouterLink: true, LocaleSwitcher: true, Icon: true } } })
+    await w.find('input').setValue('synthetic')
+    await w.find('input').trigger('keydown.enter')
+    await flushPromises()
+    expect(w.text()).toContain('0.1275 video.balance')
+    expect(w.text()).toContain('video.units.second')
+    expect(w.text()).not.toContain('$9.00')
+    expect(w.text()).toContain('$0.30')
+    expect(w.text()).toContain('0.1928 video.balance')
+    expect(w.text()).toContain('$1.25')
+    w.unmount()
+  })
+
+  it.each([
     { phase: 'before the first frame', elapsed: 0 },
     { phase: 'during the start delay', elapsed: 16 },
     { phase: 'during the animation', elapsed: 250 },

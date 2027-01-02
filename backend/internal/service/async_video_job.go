@@ -8,6 +8,7 @@ import (
 )
 
 var (
+	ErrVideoExpired      = errors.New("video expired")
 	ErrVideoPriceChanged = errors.New("video price changed")
 	ErrVideoConflict     = errors.New("video idempotency conflict")
 	ErrVideoUnavailable  = errors.New("video capacity or funds unavailable")
@@ -15,6 +16,13 @@ var (
 )
 
 type VideoJob struct {
+	Variant, Digest                                              string
+	Width, Height, ReferenceSeconds                              int
+	Spend                                                        *float64
+	VendorResolvedModel                                          string
+	MonoMedia                                                    bool
+	ExpiresAt                                                    int64
+	RefundedCNY                                                  float64
 	ID, Token, Hash, Fingerprint, Model, Resolution, Unit, Ratio string
 	UserID, KeyID, GroupID, AccountID                            int64
 	Seconds, Attempts                                            int
@@ -25,6 +33,7 @@ type VideoJob struct {
 }
 
 type VideoJobs interface {
+	ImagePurchases
 	VideoGroupIDs(context.Context) ([]int64, error)
 	ListUserVideoTasks(context.Context, int64, VideoTaskFilter) (VideoTaskPage, error)
 	UserVideoResult(context.Context, int64, string) (VideoJob, error)

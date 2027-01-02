@@ -62,7 +62,10 @@
             <button v-if="!showAccountBilling && !showUpstreamEndpoint && row.video_task_id" type="button"
               class="block min-h-9 font-medium text-[var(--link)] underline underline-offset-2"
               @click="emit('videoTask', row.video_task_id)">{{ t('video.details') }}</button>
-            <div v-if="row.model_mapping_chain && row.model_mapping_chain.includes('→')" class="space-y-0.5">
+            <div v-if="!showAccountBilling && !showUpstreamEndpoint && usageMedia(row)" class="flex items-center gap-1 break-all font-medium">
+              <MediaIcon :kind="usageMedia(row)!" /> {{ usageName(row, t) }}
+            </div>
+            <div v-else-if="row.model_mapping_chain && row.model_mapping_chain.includes('→')" class="space-y-0.5">
               <div v-for="(step, stepIndex) in modelMappingSteps(row.model_mapping_chain)" :key="stepIndex"
                    class="break-all"
                    :class="stepIndex === 0 ? 'font-medium text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400'"
@@ -88,7 +91,7 @@
             </div>
             <span v-else class="font-medium text-gray-900 dark:text-white">{{ row.model }}</span>
             <div
-              v-if="row.upstream_model_mismatch === true && row.upstream_response_model"
+              v-if="(showUpstreamEndpoint || !usageMedia(row)) && row.upstream_model_mismatch === true && row.upstream_response_model"
               class="break-all pl-3 text-[11px]"
               :class="isLikelyModelVariant(row) ? 'text-amber-600 dark:text-amber-400' : 'text-orange-600 dark:text-orange-400'"
               :title="modelAuditTitle(row)"
@@ -124,7 +127,7 @@
           <div class="max-w-[320px] space-y-1 text-xs">
             <div class="break-all text-gray-700 dark:text-gray-300">
               <span class="font-medium text-gray-500 dark:text-gray-400">{{ t('usage.inbound') }}:</span>
-              <span class="ml-1">{{ row.inbound_endpoint?.trim() || '-' }}</span>
+              <span class="ml-1">{{ (!showUpstreamEndpoint && usageMedia(row) ? publicName(row.inbound_endpoint || '', '') : row.inbound_endpoint?.trim()) || '-' }}</span>
             </div>
             <div v-if="showUpstreamEndpoint" class="break-all text-gray-700 dark:text-gray-300">
               <span class="font-medium text-gray-500 dark:text-gray-400">{{ t('usage.upstream') }}:</span>
@@ -135,7 +138,7 @@
 
         <template #cell-group="{ row }">
           <span v-if="row.group" class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200">
-            {{ row.group.name }}
+            {{ !showAccountBilling && usageMedia(row) ? publicName(row.group.name, t('video.' + usageMedia(row) + 'Use')) : row.group.name }}
           </span>
           <span v-else class="text-sm text-gray-400 dark:text-gray-500">-</span>
         </template>
@@ -156,19 +159,23 @@
         </template>
 
         <template #cell-billing_mode="{ row }">
-          <span class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium" :class="getBillingModeBadgeClass(getDisplayBillingMode(row))">
+          <span v-if="usageMedia(row) && !showAccountBilling" class="text-xs">
+            {{ t('video.' + usageMedia(row) + 'Use') }}<template v-if="usageUnit(row, t)"> · {{ usageUnit(row, t) }}</template>
+          </span>
+          <span v-else class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium" :class="getBillingModeBadgeClass(getDisplayBillingMode(row))">
             {{ getBillingModeLabel(getDisplayBillingMode(row), t) }}
           </span>
         </template>
 
         <template #cell-tokens="{ row }">
           <!-- 图片生成请求（仅按次计费时显示图片格式） -->
-          <div v-if="isImageUsage(row)" class="flex items-center gap-1.5">
-            <svg class="h-4 w-4 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-            </svg>
+          <div v-if="usageMedia(row) === 'video' && !showAccountBilling" class="flex items-center gap-1.5 text-sm">
+            <MediaIcon kind="video" /> {{ t('video.video') }} {{ usageDetails(row) }}
+          </div>
+          <div v-else-if="isImageUsage(row) || (!showAccountBilling && usageMedia(row) === 'image')" class="flex items-center gap-1.5">
+            <MediaIcon kind="image" />
             <span class="font-medium text-gray-900 dark:text-white">{{ row.image_count }}{{ t('usage.imageUnit') }}</span>
-            <span class="text-gray-400">({{ formatImageBillingSize(row, t) }})</span>
+            <span class="text-gray-400">({{ !showAccountBilling && usageMedia(row) && row.image_size ? publicName(row.image_size, '—') : formatImageBillingSize(row, t) }})</span>
           </div>
           <!-- Token 请求 -->
           <div v-else class="flex items-center gap-1.5">
@@ -223,7 +230,10 @@
         </template>
 
         <template #cell-cost="{ row }">
-          <div class="text-sm">
+          <div v-if="!showAccountBilling && !showUpstreamEndpoint && usageMedia(row)" class="text-sm font-medium tabular-nums">
+            {{ usageCharge(row.actual_cost, t) }}
+          </div>
+          <div v-else class="text-sm">
             <div class="flex items-center gap-1.5">
               <span class="font-medium text-green-600 dark:text-green-400">${{ row.actual_cost?.toFixed(6) || '0.000000' }}</span>
               <span
@@ -563,6 +573,9 @@
 </template>
 
 <script setup lang="ts">
+import MediaIcon from '@/features/media/MediaIcon.vue'
+import { publicName } from '@/features/media/catalog'
+import { usageCharge, usageDetails, usageMedia, usageName, usageUnit } from '@/features/media/usage'
 import { computed, nextTick, ref, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -846,4 +859,5 @@ const hideTokenTooltip = () => {
   tokenTooltipVisible.value = false
   tokenTooltipData.value = null
 }
+
 </script>

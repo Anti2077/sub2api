@@ -36,12 +36,13 @@
     <ul v-else class="grid gap-3">
       <li v-for="row in rows" :key="row.id" class="card min-w-0 space-y-3 p-4 [overflow-wrap:anywhere]">
         <div class="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 class="text-base font-semibold">{{ row.model }}</h3>
+          <h3 class="text-base font-semibold"><MediaIcon kind="video" /> {{ publicName(row.model, t('video.videoUse')) }}</h3>
           <strong class="rounded-lg bg-[var(--well)] px-3 py-1 text-[var(--link)]">{{ t('video.states.' + row.status) }}</strong>
         </div>
         <div class="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
-          <span>{{ row.resolution }} · {{ row.seconds }} s {{ row.ratio ? ' · ' + row.ratio : '' }}</span>
+          <span>{{ publicName(row.resolution, '—') }} · {{ row.seconds }} s {{ row.ratio ? ' · ' + row.ratio : '' }}</span>
           <span>{{ keys.find(k => k.id === row.api_key_id)?.name || '—' }}</span>
+          <span v-if="usageUnit({ media_type: 'video', unit: row.unit }, t)">{{ t('video.units.' + row.unit) }}</span>
           <strong>{{ t('video.' + payment(row.status), { price: credits(row.cost) }) }}</strong>
         </div>
         <p class="text-xs text-[var(--muted)]">{{ t('video.createdCN') }} {{ date(row.created_at) }}
@@ -50,10 +51,9 @@
         <p v-if="row.status === 'unknown'" role="status">{{ t('video.pendingHint') }}</p>
         <div v-if="row.status === 'completed' || row.status === 'failed'" class="flex flex-wrap items-center gap-2">
           <template v-if="row.status === 'completed'">
-            <VideoMedia v-if="mediaPath(row.id, row.url)" :id="row.id" :path="row.url" :model="row.model" />
-            <p v-else>{{ t('video.unsafe') }}</p>
+            <VideoMedia :id="row.id" :expires-at="row.expires_at" :path="row.url" :model="row.model" />
           </template>
-          <RouterLink v-if="groupFor(row)" :to="{ path: '/keys', query: { video: row.model, group: groupFor(row), resolution: row.resolution } }"
+          <RouterLink v-if="groupFor(row) && publicName(row.model, '')" :to="{ path: '/keys', query: { video: row.model, group: groupFor(row), resolution: row.resolution, ...(row.variant_id ? { variant: row.variant_id } : {}) } }"
             class="btn btn-secondary">{{ t(row.status === 'failed' ? 'video.retry' : 'video.again') }}</RouterLink>
         </div>
       </li>
@@ -70,15 +70,19 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiClient } from '@/api/client'
 import type { ApiKey } from '@/types'
+import MediaIcon from '../media/MediaIcon.vue'
+import { usageUnit } from '../media/usage'
+import { publicName } from '../media/catalog'
 import VideoMedia from './VideoMedia.vue'
-import { validId, mediaPath } from './client'
+import { validId } from './client'
 import { credits } from './pricing'
 
 const states = ['submitting', 'queued', 'in_progress', 'completed', 'failed', 'unknown'] as const
 type State = typeof states[number]
 interface Task {
   id: string; model: string; api_key_id: number; status: State; cost: number
-  resolution: string; seconds: number; ratio?: string; created_at: string; url?: string
+  unit?: 'second' | 'request'
+  variant_id?: string; resolution: string; seconds: number; ratio?: string; created_at: string; url?: string; expires_at?: string | number
 }
 const props = defineProps<{ keys: ApiKey[]; initialTask?: string; initialKey?: number }>()
 const { t, locale } = useI18n()
@@ -94,7 +98,7 @@ const page = ref(1)
 const size = 10
 const total = ref(0)
 const filtered = computed(() => !!(task.value || model.value || keyId.value || status.value))
-const invalid = computed(() => !!task.value && (!validId(task.value) || /^sk[-_]/i.test(task.value)))
+const invalid = computed(() => !!task.value && !validId(task.value))
 let request: AbortController | undefined
 
 function payment(state: State) {
@@ -132,7 +136,7 @@ async function load(number: number) {
     })
     if (controller.signal.aborted) return
     if (!Array.isArray(data.items) || !Number.isSafeInteger(data.total) || data.total < 0 ||
-        !data.items.every(r => validId(r.id) && states.includes(r.status) && Number.isFinite(r.cost) && r.cost >= 0 &&
+        !data.items.every(r => typeof r.model === 'string' && validId(r.id) && states.includes(r.status) && Number.isFinite(r.cost) && r.cost >= 0 &&
           (!task.value || r.id === task.value) && (!keyId.value || r.api_key_id === keyId.value) &&
           (!status.value || r.status === status.value))) throw new Error('Invalid tasks')
     rows.value = data.items

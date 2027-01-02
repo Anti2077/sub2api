@@ -472,6 +472,10 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	durationMs := int(result.Duration.Milliseconds())
 	accountRateMultiplier := account.BillingRateMultiplier()
 	requestID := resolveUsageBillingRequestID(ctx, result.RequestID)
+	if result.mediaCharge > 0 && result.ImageEndpoint && result.ImageCount == 1 && strings.HasPrefix(result.RequestID, "image:") {
+		// The server-generated ledger reference links this purchase and the usage row.
+		requestID = result.RequestID
+	}
 	if result.OpenAIWSMode {
 		if upstreamRequestID := strings.TrimSpace(result.RequestID); upstreamRequestID != "" {
 			requestID = upstreamRequestID
@@ -1104,6 +1108,9 @@ func (s *OpenAIGatewayService) calculateOpenAIImageCost(
 	result *OpenAIForwardResult,
 	multiplier float64,
 ) *CostBreakdown {
+	if result.mediaCharge > 0 && result.ImageEndpoint && result.ImageCount == 1 {
+		return &CostBreakdown{TotalCost: result.mediaCharge, ActualCost: result.mediaCharge, BillingMode: string(BillingModeImage)}
+	}
 	sizeTier := NormalizeImageBillingTierOrDefault(result.ImageSize)
 	resolved := s.resolveOpenAIChannelPricing(ctx, billingModel, apiKey)
 	if resolved != nil && resolved.Source == PricingSourceGroup &&

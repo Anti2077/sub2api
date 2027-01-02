@@ -29,11 +29,23 @@ func (h *OpenAIGatewayHandler) AsyncVideoModels(c *gin.Context) {
 		videoError(c, 503, "Video catalog unavailable")
 		return
 	}
-	c.JSON(200, gin.H{"data": models})
+	type keyOffer struct {
+		service.KeyVideoModel
+		GroupID int64 `json:"group_id,omitempty"`
+	}
+	rows := make([]keyOffer, 0, len(models))
+	for _, m := range service.VideoCatalogWithCapabilities(models) {
+		row := keyOffer{KeyVideoModel: m}
+		if m.VideoCapabilities != nil {
+			row.GroupID = *k.GroupID
+		}
+		rows = append(rows, row)
+	}
+	c.JSON(200, gin.H{"data": rows})
 }
 
 func writeVideoReceipt(c *gin.Context, code int, receipt service.VideoReceipt, err error) {
-	if err == nil && receipt.Model == "muse-video-2.0" && receipt.URL != "" {
+	if err == nil && (service.ManagedVideo(receipt.Model) || receipt.Managed) && receipt.URL != "" {
 		receipt.URL = "/v1/videos/" + receipt.ID + "/content"
 	}
 	switch {
@@ -83,6 +95,11 @@ func (h *OpenAIGatewayHandler) AsyncVideoSubmit(c *gin.Context) {
 		return
 	}
 	info := service.GrokMediaRequestInfo{Prompt: input.Prompt, InputImageURLs: input.Images}
+	for _, a := range input.Assets {
+		if a.Type == "image" {
+			info.InputImageURLs = append(info.InputImageURLs, a.URL)
+		}
+	}
 	if len(input.Content) > 0 {
 		info.Prompt = input.Content[0].Text
 		for _, part := range input.Content[1:] {

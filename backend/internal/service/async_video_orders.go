@@ -13,16 +13,17 @@ import (
 
 // VideoOrder is a read-only projection. Never serialize VideoJob to a panel.
 type VideoOrder struct {
-	ID         string           `json:"id"`
-	Username   string           `json:"username"`
-	Account    string           `json:"account"`
-	Model      string           `json:"model"`
-	Resolution string           `json:"resolution"`
-	Seconds    int              `json:"seconds"`
-	Charge     string           `json:"amount"`
-	Status     asyncvideo.State `json:"status"`
-	Created    time.Time        `json:"created_at"`
-	Updated    time.Time        `json:"updated_at"`
+	ID                  string           `json:"id"`
+	Username            string           `json:"username"`
+	Account             string           `json:"account"`
+	VendorResolvedModel string           `json:"vendor_resolved_model,omitempty"`
+	Model               string           `json:"model"`
+	Resolution          string           `json:"resolution"`
+	Seconds             int              `json:"seconds"`
+	Charge              string           `json:"amount"`
+	Status              asyncvideo.State `json:"status"`
+	Created             time.Time        `json:"created_at"`
+	Updated             time.Time        `json:"updated_at"`
 }
 
 type VideoOrderPage struct {

@@ -1,3 +1,4 @@
+import { fixtures, loginRow } from '@/features/media/__tests__/fixtures'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { routeLocationKey } from 'vue-router'
@@ -243,7 +244,7 @@ const mountView = async (query = {}) => {
         BaseDialog: {
           props: ['show', 'title'],
           emits: ['close'],
-          template: '<div v-if="show" role="dialog"><button data-test="close-dialog" @click="$emit(\'close\')">Close</button><slot /><slot name="footer" /></div>',
+          template: '<div v-if="show" role="dialog" :aria-label="title"><button data-test="close-dialog" @click="$emit(\'close\')">Close</button><slot /><slot name="footer" /></div>',
         },
         ConfirmDialog: true,
         EmptyState: true,
@@ -348,6 +349,62 @@ describe('user KeysView column settings', () => {
     finish()
     await flushPromises()
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it.each([{ variants: [] }, { variants: null }, { variants: [{ id: 'bad', available: false }] }])('blocks invalid variants without falling back to legacy prices %#', async ({ variants }) => {
+    const row = { media_type: 'image', unit: 'image', model: 'test-image', group_id: 4,
+      group_name: 'Images', prices: { default: 0.2 }, sizes: ['square'], available: true, variants }
+    directory.mockImplementation(async path => ({ data: path === '/image/models' ? [row] : [] }))
+    getAvailableGroups.mockResolvedValue([{ id: 4, platform: 'openai', name: 'Images', media_type: 'image' }])
+    const wrapper = await mountView({ image: row.model, group: '4' })
+    expect(wrapper.get('[role=dialog]').attributes('aria-label')).toBe('video.chooseImageKey')
+    expect(wrapper.text()).toContain('video.unavailable')
+    expect(wrapper.find('#key-form').exists()).toBe(false)
+    expect(keysAPI.create).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it.each(fixtures)('binds $model from a mixed group using only its declared retail variants', async m => {
+    directory.mockImplementation(async path => ({ data: path === '/' + m.media_type + '/models' ? [loginRow(m)] : [] }))
+    getAvailableGroups.mockResolvedValue([{ id: 3, platform: 'openai', subscription_type: 'standard',
+      name: '内部线路', description: 'private-account', media_models: [m] }])
+    const w = await mountView({ [m.media_type]: m.model, group: '3', variant: m.variants[0].id })
+    expect(w.get('#key-form-group').attributes('value')).toBe('3')
+    expect(w.text()).toContain(m.media_type === 'image' ? '¥0.47' : '¥0.57')
+    expect(w.html()).not.toMatch(/private-|purchase_fen|内部线路/)
+    expect(keysAPI.create).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it.each([[], null, [fixtures[0], fixtures[0]], [{ ...fixtures[0], media_type: 'other' }],
+    [{ ...fixtures[0], available: false }], [{ ...fixtures[0], variants: [{ ...fixtures[0].variants[0], total_cost: 0.1 }] }]
+  ].map(media_models => ({ media_models })))('never uses legacy permits over a declared restriction %#', async ({ media_models }) => {
+    const m = fixtures[0]
+    directory.mockImplementation(async path => ({ data: path === '/image/models' ? [loginRow(m)] : [] }))
+    getAvailableGroups.mockResolvedValue([{ id: 3, platform: 'openai', name: '图片生成', media_type: 'image',
+      allow_image_generation: true, media_models }])
+    const w = await mountView({ image: m.model, group: '3', variant: m.variants[0].id })
+    expect(w.text()).toContain('video.unavailable')
+    expect(w.find('#key-form').exists()).toBe(false)
+    expect(keysAPI.create).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
+  it('carries the image size to the key receipt and hides the route description', async () => {
+    const image = { media_type: 'image', unit: 'image', model: 'test-image', group_id: 4,
+      group_name: 'Images', prices: { default: 0.2 }, price_cny: 0.2, sizes: ['square', 'wide'], available: true }
+    directory.mockImplementation(async path => ({ data: path === '/image/models' ? [image] : [] }))
+    getAvailableGroups.mockResolvedValue([{ id: 4, platform: 'openai', name: 'Images', media_type: 'image', description: 'private-route' }])
+    vi.mocked(keysAPI.create).mockResolvedValue({ ...createApiKey(), group_id: 4 })
+    const wrapper = await mountView({ image: image.model, group: '4', size: 'wide' })
+    expect(wrapper.text()).toContain('¥0.20')
+    expect(wrapper.text()).not.toContain('private-route')
+    expect(wrapper.get('#key-form-group').attributes('value')).toBe('4')
+    await wrapper.get('#key-form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('/v1/images/generations')
+    expect(wrapper.text()).toContain('"size": "wide"')
     wrapper.unmount()
   })
 
@@ -909,6 +966,62 @@ describe('user KeysView column settings', () => {
 
     beforeEach(() => {
       getAvailableGroups.mockResolvedValue(availableGroups)
+    })
+
+    it.each(['active', 'empty', 'failed'])('preserves the ordinary option and blocks unrelated products in a mixed group (%s)', async state => {
+      const m = fixtures[1]
+      getAvailableGroups.mockResolvedValue([{ id: 3, name: '图片生成', platform: 'openai',
+        media_models: state === 'empty' ? [] : [m], allow_image_generation: true }])
+      directory.mockImplementation(async path => {
+        if (state === 'failed') throw { status: 503 }
+        return { data: [loginRow(path === '/video/models' ? m : fixtures[0])] }
+      })
+      const w = await openCreate()
+      await flushPromises()
+      expect(optionIds(w)).toEqual([3])
+      await getButtonByText(w, 'video.imageUse').trigger('click')
+      await flushPromises()
+      expect(optionIds(w)).toEqual([])
+      await getButtonByText(w, 'video.videoUse').trigger('click')
+      await flushPromises()
+      expect(optionIds(w)).toEqual(state === 'active' ? [3] : [])
+      expect(keysAPI.create).not.toHaveBeenCalled()
+      w.unmount()
+    })
+
+    it.each(['ready', 'empty', 'error', 'legacy'])('retains authorized images when adapter catalog is %s', async mode => {
+      const old = {
+        id: 73, name: 'GPT 图像', media_type: 'image', status: 'active', platform: 'openai',
+        subscription_type: 'standard', allow_image_generation: true, image_count_billing: true,
+        image_price_1k: 0.2, model_allowlist: { enabled: true, models: ['gpt-image-2'] }
+      }
+      const extra = { ...old, id: 74, name: 'Seedream', image_price_1k: 0.20, model_allowlist: { enabled: true, models: ['sr-5.5'] } }
+      const sr = {
+        model: 'sr-5.5', media_type: 'image', available: true, group_id: 74, group_name: 'Seedream', unit: 'image', price_cny: 0.20,
+        prices: { '1024x1024': 0.20 }, sizes: ['1024x1024'], qualities: ['1k'], brand: 'Seedream',
+        icon_key: 'seedream', supports_edit: false, max_images: 1
+      }
+      getAvailableGroups.mockResolvedValue([old, extra])
+      directory.mockImplementation(async (path: string) => {
+        if (path !== '/image/models') return { data: [] }
+        if (mode === 'legacy' || mode === 'error') throw { status: mode === 'legacy' ? 404 : 503 }
+        return { data: mode === 'empty' ? [] : [sr] }
+      })
+      const w = await openCreate()
+      await getButtonByText(w, 'video.imageUse').trigger('click')
+      await flushPromises()
+      expect(optionIds(w)).toEqual(mode === 'ready' ? [73, 74] : [73])
+      expect(keysAPI.create).not.toHaveBeenCalled()
+      if (mode === 'ready') {
+        groupSelect(w).vm.$emit('update:modelValue', 74)
+        await nextTick()
+        expect(w.text()).toContain('¥0.20')
+        expect(w.text()).toContain('1024x1024')
+        groupSelect(w).vm.$emit('update:modelValue', 73)
+        await nextTick()
+        expect(w.text()).not.toContain('1024x1024')
+      }
+      w.unmount()
     })
 
     it('hands the new key directly to copy and setup even if not in the refreshed page', async () => {

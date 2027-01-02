@@ -172,7 +172,7 @@
                     <GroupBadge
                       v-for="group in getKeyDisplayGroups(row)"
                       :key="group.id"
-                      :name="group.name"
+                      :name="group.name" :media-type="group.mediaType"
                       :platform="group.platform"
                       :show-rate="false"
                       :truncate="false"
@@ -182,7 +182,7 @@
                 </span>
                 <GroupBadge
                   v-else-if="row.group"
-                  :name="row.group.name"
+                  :name="groupLabel(row.group)" :media-type="kindOf(row.group)"
                   :platform="row.group.platform"
                   :subscription-type="row.group.subscription_type"
                   :rate-multiplier="row.group.rate_multiplier"
@@ -242,7 +242,7 @@
                   class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
                 />
                 <span v-else-if="Number.isFinite(usageStats[row.id]?.today_actual_cost)" class="font-medium text-gray-900 dark:text-white">
-                  ${{ usageStats[row.id].today_actual_cost.toFixed(4) }}
+                  {{ row.group && kindOf(row.group) ? t('video.balance') + ' ' : '$' }}{{ usageStats[row.id].today_actual_cost.toFixed(4) }}
                 </span>
                 <span v-else :title="t('usage.statsUnavailable')">—</span>
               </div>
@@ -253,7 +253,7 @@
                   class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
                 />
                 <span v-else-if="Number.isFinite(usageStats[row.id]?.total_actual_cost)" class="font-medium text-gray-900 dark:text-white">
-                  ${{ usageStats[row.id].total_actual_cost.toFixed(4) }}
+                  {{ row.group && kindOf(row.group) ? t('video.balance') + ' ' : '$' }}{{ usageStats[row.id].total_actual_cost.toFixed(4) }}
                 </span>
                 <span v-else :title="t('usage.statsUnavailable')">—</span>
               </div>
@@ -267,7 +267,7 @@
                     row.quota_used >= row.quota * 0.8 ? 'text-yellow-500' :
                     'text-gray-900 dark:text-white'
                   ]">
-                    ${{ row.quota_used?.toFixed(2) || '0.00' }} / ${{ row.quota?.toFixed(2) }}
+                    {{ row.group && kindOf(row.group) ? t('video.balance') + ' ' : '$' }}{{ row.quota_used?.toFixed(2) || '0.00' }} / {{ row.group && kindOf(row.group) ? t('video.balance') + ' ' : '$' }}{{ row.quota?.toFixed(2) }}
                   </span>
                 </div>
                 <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600">
@@ -297,7 +297,7 @@
                     row.usage_5h >= row.rate_limit_5h * 0.8 ? 'text-yellow-500' :
                     'text-gray-700 dark:text-gray-300'
                   ]">
-                    ${{ row.usage_5h?.toFixed(2) || '0.00' }}/${{ row.rate_limit_5h?.toFixed(2) }}
+                    {{ row.group && kindOf(row.group) ? t('video.balance') + ' ' : '$' }}{{ row.usage_5h?.toFixed(2) || '0.00' }}/{{ row.group && kindOf(row.group) ? t('video.balance') + ' ' : '$' }}{{ row.rate_limit_5h?.toFixed(2) }}
                   </span>
                 </div>
                 <div class="h-1 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600">
@@ -325,7 +325,7 @@
                     row.usage_1d >= row.rate_limit_1d * 0.8 ? 'text-yellow-500' :
                     'text-gray-700 dark:text-gray-300'
                   ]">
-                    ${{ row.usage_1d?.toFixed(2) || '0.00' }}/${{ row.rate_limit_1d?.toFixed(2) }}
+                    {{ row.group && kindOf(row.group) ? t('video.balance') + ' ' : '$' }}{{ row.usage_1d?.toFixed(2) || '0.00' }}/{{ row.group && kindOf(row.group) ? t('video.balance') + ' ' : '$' }}{{ row.rate_limit_1d?.toFixed(2) }}
                   </span>
                 </div>
                 <div class="h-1 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600">
@@ -353,7 +353,7 @@
                     row.usage_7d >= row.rate_limit_7d * 0.8 ? 'text-yellow-500' :
                     'text-gray-700 dark:text-gray-300'
                   ]">
-                    ${{ row.usage_7d?.toFixed(2) || '0.00' }}/${{ row.rate_limit_7d?.toFixed(2) }}
+                    {{ row.group && kindOf(row.group) ? t('video.balance') + ' ' : '$' }}{{ row.usage_7d?.toFixed(2) || '0.00' }}/{{ row.group && kindOf(row.group) ? t('video.balance') + ' ' : '$' }}{{ row.rate_limit_7d?.toFixed(2) }}
                   </span>
                 </div>
                 <div class="h-1 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-dark-600">
@@ -427,7 +427,11 @@
 
           <template #cell-actions="{ row }">
             <div class="key-tools">
-              <button v-if="canGenerate(row)" type="button" class="key-use" @click="openVideo(row)">
+              <button v-for="action in variantActions(row)" :key="action.media_type" type="button" class="key-use" @click="openVariant(row, action)">
+                <MediaIcon :kind="action.media_type!" />
+                <span class="text-xs">{{ t(action.unit === 'image' ? 'video.imageUse' : 'video.action') }}</span>
+              </button>
+              <button v-if="canGenerate(row) && offers.some(o => !o.variants && o.group_id === row.group_id)" type="button" class="key-use" @click="openVideo(row)">
                 <Icon name="play" size="sm" />
                 <span class="text-xs">{{ t('video.action') }}</span>
               </button>
@@ -530,26 +534,25 @@
           <legend class="input-label">{{ t('video.purpose') }}</legend>
           <div class="grid grid-cols-3 gap-1 rounded-xl bg-[var(--well)] p-1">
             <button v-for="use in purposes" :key="use" type="button" :aria-pressed="purpose === use"
-              class="min-h-11 rounded-lg px-1 text-sm font-medium"
+              class="min-h-11 rounded-lg px-1 text-xs font-medium [overflow-wrap:anywhere] sm:text-sm"
               :class="purpose === use ? 'bg-[var(--panel)] text-[var(--link)] shadow-sm' : 'text-[var(--muted)]'"
-              @click="setPurpose(use)">{{ t('video.' + use) }}</button>
+              @click="setPurpose(use)">
+              <MediaIcon v-if="use !== 'general'" :kind="use === 'imageUse' ? 'image' : 'video'" class="me-1" />
+              {{ t('video.' + use) }}
+            </button>
           </div>
-          <div v-if="purpose === 'videoUse'" class="mt-3 space-y-2 text-sm">
-            <p v-if="fromPlaza">{{ t('video.noKey') }}</p>
-            <p v-if="directoryBusy" role="status">{{ t('video.loading') }}</p>
-            <p v-else-if="directoryFailed || groupsFailed" role="alert">{{ t('video.loadError') }}
+          <div v-if="purpose !== 'general'" class="mt-3 space-y-2 text-sm" aria-live="polite">
+            <p v-if="fromPlaza">{{ t(purpose === 'imageUse' ? 'video.noImageKey' : 'video.noKey') }}</p>
+            <p v-if="mediaBusy" role="status">{{ t('video.loading') }}</p>
+            <p v-else-if="mediaFailed" role="alert">{{ t(purpose === 'imageUse' ? 'video.imageErrorList' : 'video.loadError') }}
               <button type="button" class="btn btn-secondary" @click="refreshVideo">{{ t('common.tryAgain') }}</button>
             </p>
-            <p v-else-if="!formGroupOptions.length" role="status">{{ t('video.noOffers') }}</p>
-            <p v-else>{{ t('video.oneGroup') }}</p>
-            <p v-for="o in formOffers" :key="o.model" class="break-all font-semibold text-[var(--link)]">
-              {{ o.model }} <span v-if="o.price_cny">· {{ t('video.rmb', { price: o.price_cny }) }}</span>
-              <span v-for="(price, tier) in o.prices" :key="tier" class="block font-normal">
-                {{ tier === 'default' ? t('video.uniform') : tier }} · {{ t('video.perJob', { price }) }}
-              </span>
-            </p>
+            <p v-else-if="!formGroupOptions.length" role="status">{{ t(purpose === 'imageUse' ? 'video.noImages' : 'video.noOffers') }}</p>
+            <p v-else-if="!formData.group_id">{{ t(purpose === 'imageUse' ? 'video.imageGroup' : 'video.oneGroup') }}</p>
+            <div v-if="selectedProducts.length" class="max-h-48 space-y-3 overflow-auto rounded-xl bg-[var(--well)] p-3" tabindex="0">
+              <MediaSummary v-for="o in selectedProducts" :key="o.model" :preferred="preferred(o)" :offer="o" compact />
+            </div>
           </div>
-          <p v-if="purpose === 'imageUse' && !formGroupOptions.length" class="input-hint">{{ t('common.noGroupsAvailable') }}</p>
         </fieldset>
         <fieldset v-if="!showEditModal && !formData.aggregate && purpose === 'general'" data-tour="key-form-provider">
           <legend class="input-label">{{ t('keys.providerLabel') }}</legend>
@@ -612,10 +615,10 @@
         </div>
         <div>
           <div v-if="formData.aggregate" class="max-h-64 space-y-2 overflow-auto rounded-lg border border-gray-200 p-3 dark:border-dark-600" data-testid="key-aggregate-groups">
-            <label v-for="option in groupOptions.filter(group => group.platform !== 'typesafe')" :key="option.value" class="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-100">
+            <label v-for="option in groupOptions.filter(group => group.platform !== 'typesafe' && (!group.mediaType || (showEditModal && formData.group_ids.includes(group.value))))" :key="option.value" class="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-100">
               <input v-model="formData.group_ids" type="checkbox" :value="option.value" :disabled="formData.group_ids.length >= 8 && !formData.group_ids.includes(option.value)" />
               <span class="flex min-w-0 flex-col items-start gap-1">
-                <GroupBadge :name="option.label" :platform="option.platform" :rate-multiplier="option.rate" :user-rate-multiplier="option.userRate" :subscription-type="option.subscriptionType" />
+                <GroupBadge :name="option.label" :platform="option.platform" :media-type="option.mediaType" :rate-multiplier="option.rate" :user-rate-multiplier="option.userRate" :subscription-type="option.subscriptionType" />
                 <span v-if="option.rateSummary" class="text-xs text-gray-700 dark:text-gray-200">{{ option.rateSummary }}</span>
               </span>
             </label>
@@ -639,6 +642,7 @@
                 v-if="option"
                 :name="(option as unknown as GroupOption).label"
                 :platform="(option as unknown as GroupOption).platform"
+                :media-type="(option as unknown as GroupOption).mediaType"
                 :subscription-type="(option as unknown as GroupOption).subscriptionType"
                 :rate-multiplier="(option as unknown as GroupOption).rate"
                 :user-rate-multiplier="(option as unknown as GroupOption).userRate"
@@ -653,6 +657,7 @@
               <GroupOptionItem
                 :name="(option as unknown as GroupOption).label"
                 :platform="(option as unknown as GroupOption).platform"
+                :media-type="(option as unknown as GroupOption).mediaType"
                 :subscription-type="(option as unknown as GroupOption).subscriptionType"
                 :rate-multiplier="(option as unknown as GroupOption).rate"
                 :user-rate-multiplier="(option as unknown as GroupOption).userRate"
@@ -797,18 +802,18 @@
           <div class="space-y-4">
             <div>
               <div class="relative">
-                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
+                <span v-if="!mediaForm" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
                 <input
                   v-model.number="formData.quota"
                   :aria-label="t('keys.quotaLimit')"
                   type="number"
                   step="0.01"
                   min="0"
-                  class="input pl-7"
-                  :placeholder="t('keys.quotaAmountPlaceholder')"
+                  class="input" :class="!mediaForm && 'pl-7'"
+                  :placeholder="t(mediaForm ? 'video.quotaBalance' : 'keys.quotaAmountPlaceholder')"
                 />
               </div>
-              <p class="input-hint">{{ t('keys.quotaAmountHint') }}</p>
+              <p class="input-hint">{{ t(mediaForm ? 'video.quotaHint' : 'keys.quotaAmountHint') }}</p>
             </div>
 
             <!-- Quota used display (only in edit mode) -->
@@ -817,11 +822,11 @@
               <div class="flex items-center gap-2">
                 <div class="flex-1 rounded-lg bg-gray-100 px-3 py-2 dark:bg-dark-700">
                   <span class="font-medium text-gray-900 dark:text-white">
-                    ${{ selectedKey.quota_used?.toFixed(4) || '0.0000' }}
+                    {{ mediaForm ? t('video.balance') + ' ' : '$' }}{{ selectedKey.quota_used?.toFixed(4) || '0.0000' }}
                   </span>
                   <span class="mx-2 text-gray-400">/</span>
                   <span class="text-gray-500 dark:text-gray-400">
-                    ${{ selectedKey.quota?.toFixed(2) || '0.00' }}
+                    {{ mediaForm ? t('video.balance') + ' ' : '$' }}{{ selectedKey.quota?.toFixed(2) || '0.00' }}
                   </span>
                 </div>
                 <button
@@ -865,16 +870,16 @@
             <p class="input-hint -mt-2">{{ t('keys.rateLimitHint') }}</p>
             <!-- 5-Hour Limit -->
             <div>
-              <label class="input-label">{{ t('keys.rateLimit5h') }}</label>
+              <label class="input-label">{{ t(mediaForm ? 'video.limit5h' : 'keys.rateLimit5h') }}</label>
               <div class="relative">
-                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
+                <span v-if="!mediaForm" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
                 <input
                   v-model.number="formData.rate_limit_5h"
-                  :aria-label="t('keys.rateLimit5h')"
+                  :aria-label="t(mediaForm ? 'video.limit5h' : 'keys.rateLimit5h')"
                   type="number"
                   step="0.01"
                   min="0"
-                  class="input pl-7"
+                  class="input" :class="!mediaForm && 'pl-7'"
                   :placeholder="'0'"
                 />
               </div>
@@ -888,11 +893,11 @@
                       selectedKey.usage_5h >= selectedKey.rate_limit_5h * 0.8 ? 'text-yellow-500' :
                       'text-gray-900 dark:text-white'
                     ]">
-                      ${{ selectedKey.usage_5h?.toFixed(4) || '0.0000' }}
+                      {{ mediaForm ? t('video.balance') + ' ' : '$' }}{{ selectedKey.usage_5h?.toFixed(4) || '0.0000' }}
                     </span>
                     <span class="mx-2 text-gray-400">/</span>
                     <span class="text-gray-500 dark:text-gray-400">
-                      ${{ selectedKey.rate_limit_5h?.toFixed(2) || '0.00' }}
+                      {{ mediaForm ? t('video.balance') + ' ' : '$' }}{{ selectedKey.rate_limit_5h?.toFixed(2) || '0.00' }}
                     </span>
                   </div>
                 </div>
@@ -912,16 +917,16 @@
 
             <!-- Daily Limit -->
             <div>
-              <label class="input-label">{{ t('keys.rateLimit1d') }}</label>
+              <label class="input-label">{{ t(mediaForm ? 'video.limit1d' : 'keys.rateLimit1d') }}</label>
               <div class="relative">
-                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
+                <span v-if="!mediaForm" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
                 <input
                   v-model.number="formData.rate_limit_1d"
-                  :aria-label="t('keys.rateLimit1d')"
+                  :aria-label="t(mediaForm ? 'video.limit1d' : 'keys.rateLimit1d')"
                   type="number"
                   step="0.01"
                   min="0"
-                  class="input pl-7"
+                  class="input" :class="!mediaForm && 'pl-7'"
                   :placeholder="'0'"
                 />
               </div>
@@ -935,11 +940,11 @@
                       selectedKey.usage_1d >= selectedKey.rate_limit_1d * 0.8 ? 'text-yellow-500' :
                       'text-gray-900 dark:text-white'
                     ]">
-                      ${{ selectedKey.usage_1d?.toFixed(4) || '0.0000' }}
+                      {{ mediaForm ? t('video.balance') + ' ' : '$' }}{{ selectedKey.usage_1d?.toFixed(4) || '0.0000' }}
                     </span>
                     <span class="mx-2 text-gray-400">/</span>
                     <span class="text-gray-500 dark:text-gray-400">
-                      ${{ selectedKey.rate_limit_1d?.toFixed(2) || '0.00' }}
+                      {{ mediaForm ? t('video.balance') + ' ' : '$' }}{{ selectedKey.rate_limit_1d?.toFixed(2) || '0.00' }}
                     </span>
                   </div>
                 </div>
@@ -959,16 +964,16 @@
 
             <!-- 7-Day Limit -->
             <div>
-              <label class="input-label">{{ t('keys.rateLimit7d') }}</label>
+              <label class="input-label">{{ t(mediaForm ? 'video.limit7d' : 'keys.rateLimit7d') }}</label>
               <div class="relative">
-                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
+                <span v-if="!mediaForm" class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">$</span>
                 <input
                   v-model.number="formData.rate_limit_7d"
-                  :aria-label="t('keys.rateLimit7d')"
+                  :aria-label="t(mediaForm ? 'video.limit7d' : 'keys.rateLimit7d')"
                   type="number"
                   step="0.01"
                   min="0"
-                  class="input pl-7"
+                  class="input" :class="!mediaForm && 'pl-7'"
                   :placeholder="'0'"
                 />
               </div>
@@ -982,11 +987,11 @@
                       selectedKey.usage_7d >= selectedKey.rate_limit_7d * 0.8 ? 'text-yellow-500' :
                       'text-gray-900 dark:text-white'
                     ]">
-                      ${{ selectedKey.usage_7d?.toFixed(4) || '0.0000' }}
+                      {{ mediaForm ? t('video.balance') + ' ' : '$' }}{{ selectedKey.usage_7d?.toFixed(4) || '0.0000' }}
                     </span>
                     <span class="mx-2 text-gray-400">/</span>
                     <span class="text-gray-500 dark:text-gray-400">
-                      ${{ selectedKey.rate_limit_7d?.toFixed(2) || '0.00' }}
+                      {{ mediaForm ? t('video.balance') + ' ' : '$' }}{{ selectedKey.rate_limit_7d?.toFixed(2) || '0.00' }}
                     </span>
                   </div>
                 </div>
@@ -1102,7 +1107,7 @@
           <button
             form="key-form"
             type="submit"
-            :disabled="submitting"
+            :disabled="submitting || (purpose !== 'general' && (!formData.group_id || mediaBusy || groupsFailed))"
             class="btn btn-primary"
             data-tour="key-form-submit"
           >
@@ -1157,7 +1162,10 @@
             <span aria-live="polite">{{ copiedKeyId === createdKey.id ? t('keys.copied') : t('keys.copyToClipboard') }}</span>
           </button>
         </div>
-        <template v-if="canGenerate(createdKey)">
+        <button v-if="createdProduct?.variants && variantsFor(createdKey).length" class="btn btn-primary w-full" type="button"
+          @click="openVariant(createdKey, createdProduct)">{{ t(createdProduct.unit === 'image' ? 'video.imageUse' : 'video.action') }}</button>
+        <ImageGuide v-else-if="createdImage && !createdImage.variants" :offer="createdImage" :size="imageSize" />
+        <template v-else-if="canGenerate(createdKey) && createdOffer && !createdOffer.variants">
           <button type="button" class="btn btn-primary w-full" @click="openVideo(createdKey, createdOffer)">
             {{ t('video.action') }}
           </button>
@@ -1200,7 +1208,7 @@
     <ConfirmDialog
       :show="showResetQuotaDialog"
       :title="t('keys.resetQuotaTitle')"
-      :message="t('keys.resetQuotaConfirmMessage', { name: selectedKey?.name, used: selectedKey?.quota_used?.toFixed(4) })"
+      :message="t(selectedKey?.group && kindOf(selectedKey.group) ? 'video.resetBalance' : 'keys.resetQuotaConfirmMessage', { name: selectedKey?.name, used: selectedKey?.quota_used?.toFixed(4) })"
       :confirm-text="t('keys.reset')"
       :cancel-text="t('common.cancel')"
       :danger="true"
@@ -1220,22 +1228,23 @@
       @cancel="showResetRateLimitDialog = false"
     />
 
-    <BaseDialog :show="matching || !!matchError || matches.length > 0" :title="t('video.chooseKey')" width="narrow" @close="dismissMatch">
+    <BaseDialog :show="matching || !!matchError || matches.length > 0" :title="t(typeof route?.query.image === 'string' ? 'video.chooseImageKey' : 'video.chooseKey')" width="narrow" @close="dismissMatch">
       <p v-if="matching" role="status">{{ t('video.match') }}</p>
       <div v-else-if="matchError" role="alert">
         {{ t(matchError) }}
         <button type="button" class="btn btn-secondary" @click="refreshVideo">{{ t('common.tryAgain') }}</button>
-        <RouterLink class="btn btn-secondary" to="/model-plaza?embedded=1&kind=video">{{ t('video.newFromPlaza') }}</RouterLink>
+        <RouterLink class="btn btn-secondary" :to="route?.query.image ? '/model-plaza?embedded=1&kind=images' : '/model-plaza?embedded=1&kind=video'" >{{ route?.query.image ? t('modelPlaza.title') : t('video.newFromPlaza') }}</RouterLink>
       </div>
       <div v-else-if="incoming" class="space-y-3">
         <p class="break-all font-semibold">{{ incoming.model }}</p>
-        <p class="text-sm">{{ t('video.chooseKeyHint', { group: incoming.group_name }) }}</p>
+        <p class="text-sm">{{ t('video.chooseKeyHint', { group: publicName(incoming.group_name, t(incoming.unit === 'image' ? 'video.imageUse' : 'video.videoUse')) }) }}</p>
         <button v-for="item in matches" :key="item.id" type="button" class="btn btn-secondary w-full break-all"
-          @click="openVideo(item, incoming)">{{ item.name }} →</button>
+          @click="incoming.variants ? openVariant(item, incoming) : openVideo(item, incoming as Offer)">{{ item.name }} →</button>
         <button type="button" class="btn btn-secondary" @click="createForVideo">{{ t('video.createInstead') }}</button>
       </div>
     </BaseDialog>
-    <VideoDialog v-if="videoKey" :api-key="videoKey" :offers="offers.filter(o => o.group_id === videoKey?.group_id)"
+    <VariantDialog v-if="variantSession" v-bind="variantSession" @close="variantSession = null" />
+    <VideoDialog v-if="videoKey" :api-key="videoKey" :offers="offers.filter(o => !o.variants && o.group_id === videoKey?.group_id)"
       :initial-model="chosenModel" :initial-resolution="chosenResolution" @close="videoKey = null" />
 
     <!-- Use Key Modal -->
@@ -1328,12 +1337,13 @@
         ref="dropdownRef"
         @keydown.esc.stop="dismissGroup"
         @focusout="onGroupFocusOut"
-        class="animate-in fade-in slide-in-from-top-2 fixed z-[100000020] w-max max-w-[calc(100vw-16px)] overflow-hidden rounded-xl bg-white shadow-lg ring-1 ring-black/5 duration-200 sm:min-w-[380px] dark:bg-dark-800 dark:ring-white/10"
+        class="animate-in fade-in slide-in-from-top-2 fixed z-[100000020] flex w-[380px] flex-col max-w-[calc(100vw-16px)] overflow-hidden rounded-xl bg-white shadow-lg ring-1 ring-black/5 duration-200 sm:min-w-[380px] dark:bg-dark-800 dark:ring-white/10"
         style="pointer-events: auto !important;"
         :style="{
           top: dropdownPosition.top !== undefined ? dropdownPosition.top + 'px' : undefined,
           bottom: dropdownPosition.bottom !== undefined ? dropdownPosition.bottom + 'px' : undefined,
-          left: dropdownPosition.left + 'px'
+          left: dropdownPosition.left + 'px',
+          maxHeight: 'calc(100dvh - ' + ((dropdownPosition.top ?? dropdownPosition.bottom ?? 0) + 8) + 'px)'
         }"
       >
         <!-- Search box -->
@@ -1353,7 +1363,7 @@
           </div>
         </div>
         <!-- Group list -->
-        <div class="max-h-80 overflow-y-auto p-1.5">
+        <div class="max-h-80 overflow-y-auto overscroll-contain p-1.5">
           <button
             v-for="option in filteredGroupOptions"
             :key="option.value ?? 'null'"
@@ -1370,7 +1380,7 @@
           >
             <GroupOptionItem
               :name="option.label"
-              :platform="option.platform"
+              :platform="option.platform" :media-type="option.mediaType"
               :subscription-type="option.subscriptionType"
               :rate-multiplier="option.rate"
               :user-rate-multiplier="option.userRate"
@@ -1398,7 +1408,17 @@
 <script setup lang="ts">
 import { inject } from 'vue'
 import { routeLocationKey } from 'vue-router'
-import { useVideoDirectory, type Offer } from '@/features/video/directory'
+import { activeMediaKey } from '@/features/media/protocol'
+import VariantDialog from '@/features/media/VariantDialog.vue'
+import { options } from '@/features/media/variants'
+import type { Product } from '@/features/media/catalog'
+import MediaIcon from '@/features/media/MediaIcon.vue'
+import ImageGuide from '@/features/media/ImageGuide.vue'
+import MediaSummary from '@/features/media/MediaSummary.vue'
+import { supportsExistingImages } from '@/features/media/legacy'
+import { restrictProduct } from '@/features/media/variants'
+import { groupKind, publicName, sizes, type ImageOffer, type Media } from '@/features/media/catalog'
+import { useImageDirectory, useVideoDirectory, type Offer } from '@/features/video/directory'
 import VideoGuide from '@/features/video/VideoGuide.vue'
 import { supportsVideo } from '@/features/video/pricing'
 import VideoDialog from '@/features/video/VideoDialog.vue'
@@ -1453,6 +1473,7 @@ const formatDateTimeLocal = (isoDate: string): string => {
 }
 
 interface GroupOption {
+  mediaType?: Media
   value: number
   label: string
   description: string | null
@@ -1587,7 +1608,7 @@ const groups = ref<Group[]>([])
 // Keep every selected group visible even if it is no longer available to select.
 const getKeyDisplayGroups = (key: ApiKey) => (key.group_ids ?? []).map((id) => {
   const group = groups.value.find((group) => group.id === id) || (key.group?.id === id ? key.group : undefined)
-  return { id, name: group?.name || `${t('keys.group')} #${id}`, platform: group?.platform }
+  return { id, mediaType: group && kindOf(group), name: group ? groupLabel(group) : `${t('keys.group')} #${id}`, platform: group?.platform }
 })
 const loading = ref(false)
 const submitting = ref(false)
@@ -1739,7 +1760,7 @@ const shouldSubmitEditStatus = (key: ApiKey, status: 'active' | 'inactive') => {
 const groupFilterOptions = computed(() => [
   { value: '', label: t('keys.allGroups') },
   { value: 0, label: t('keys.noGroup') },
-  ...groups.value.map((g) => ({ value: g.id, label: g.name }))
+  ...groups.value.map((g) => ({ value: g.id, label: groupLabel(g) }))
 ])
 
 const statusFilterOptions = computed(() => [
@@ -1778,13 +1799,15 @@ const onStatusFilterChange = (value: string | number | boolean | null) => {
 // Convert groups to Select options format with rate multiplier and subscription type
 const groupOptions = computed(() =>
   groups.value.map((group) => {
-    const count = group.model_rate_multiplier_count ?? 0
+    const mediaType = kindOf(group)
+    const count = mediaType ? 0 : group.model_rate_multiplier_count ?? 0
     const rateSummary = count > 0 ? t('keys.modelRateSummary', { count }) : ''
     return {
       value: group.id,
-      label: group.name,
+      mediaType,
+      label: groupLabel(group),
       rateSummary,
-      description: rateSummary ? [rateSummary, group.description].filter(Boolean).join('\n') : group.description,
+      description: mediaType ? groupModels(group.id, mediaType) : 'media_models' in group ? rateSummary : rateSummary ? [rateSummary, group.description].filter(Boolean).join('\n') : group.description,
       rate: group.rate_multiplier,
       userRate: userGroupRates.value[group.id] ?? null,
       peakRateEnabled: group.peak_rate_enabled,
@@ -1805,28 +1828,114 @@ const createProvider = ref<KeyGroupProvider>('anthropic')
 const createProviderOptions = computed(() => KEY_GROUP_PROVIDERS.map((value) => ({
   value,
   label: t(`keys.providers.${value}`),
-  count: groups.value.filter((group) => getKeyGroupProvider(group.platform) === value).length
+  count: groups.value.filter((group) => !kindOf(group) && getKeyGroupProvider(group.platform) === value).length
 })))
 
 const purposes = ['general', 'imageUse', 'videoUse'] as const
 const purpose = ref<typeof purposes[number]>('general')
 const route = inject(routeLocationKey, null)
-const { offers, busy: directoryBusy, failed: directoryFailed, reload } = useVideoDirectory(computed(() => true))
+const { catalog: videoCatalog, offers: videoSales, busy: directoryBusy, failed: directoryFailed, reload } = useVideoDirectory(computed(() => true))
+const { catalog: imageCatalog, offers: imageSales, busy: imagesBusy, failed: imagesFailed, reload: reloadImages } = useImageDirectory(computed(() => true))
+// A new group declaration narrows the authenticated directory, never grants an offer.
+function bindable<T extends Product>(items: T[]): T[] {
+  if (groupsFailed.value) return []
+  return items.flatMap<T>(o => {
+    const group = groups.value.find(g => g.id === o.group_id)
+    if (!group) return o.variants ? [] : [o]
+    if (group.available === false || group.status === 'inactive' ||
+      (group.media_type && group.media_type !== (o.media_type ?? 'video'))) return []
+    if (!('media_models' in group)) return [o]
+    return restrictProduct(o, group.media_models) ?? []
+  })
+}
+const offers = computed(() => bindable(videoSales.value))
+const images = computed(() => bindable(imageSales.value))
+function legacyImages(g: Group) {
+  return !imageCatalog.value.some(o => o.group_id === g.id && o.variants) && supportsExistingImages(g)
+}
+const createdImage = ref<ImageOffer>()
+const imageSize = ref('')
+const mediaBusy = computed(() => purpose.value === 'imageUse'
+  ? imagesBusy.value
+  : directoryBusy.value)
+const mediaFailed = computed(() => groupsFailed.value || (purpose.value === 'imageUse' ? imagesFailed.value : directoryFailed.value))
+function kindOf(group: Partial<Group>) {
+  const current = groups.value.find(g => g.id === group.id) ?? group
+  return groupKind(current, videoCatalog.value, imageCatalog.value)
+}
+function groupLabel(group: Group) {
+  const kind = kindOf(group)
+  const current = groups.value.find(g => g.id === group.id) ?? group
+  return kind || 'media_models' in current ? publicName(current.name, t(kind ? 'video.' + kind + 'Use' : 'keys.group')) : group.name
+}
+function groupModels(id: number, type: Media) {
+  return (type === 'video' ? offers.value : images.value).filter(o => o.group_id === id).map(o => o.model).join(' · ')
+}
+const mediaForm = computed(() => purpose.value !== 'general' || !!groupOptions.value.find(g => g.value === formData.value.group_id)?.mediaType)
+const selectedProducts = computed(() => (purpose.value === 'imageUse' ? images.value : offers.value)
+  .filter(o => o.group_id === formData.value.group_id))
 const matching = ref(false)
 const matches = ref<ApiKey[]>([])
 const matchError = ref('')
-const incoming = ref<Offer>()
+const incoming = ref<Product>()
+const variantSession = ref<{ apiKey: ApiKey; products: Product[]; initialModel: string; initialVariant?: string } | null>(null)
+function preferred(o: Product) {
+  const q = route?.query
+  return q && q[o.unit === 'image' ? 'image' : 'video'] === o.model && Number(q.group) === o.group_id &&
+    typeof q.variant === 'string' ? q.variant : undefined
+}
+function allowedSelection(o: Product) {
+  if (route?.query.variant == null) return true
+  return options(o).some(v => v.id === preferred(o))
+}
+function variantsFor(key: ApiKey) {
+  const group = groups.value.find(g => g.id === key.group_id) ?? key.group
+  if (!group || group.status === 'inactive' || group.available === false || !activeMediaKey(key)) return []
+  const list = [...images.value, ...(canGenerate(key) ? offers.value : [])]
+  return list.filter(o => o.group_id === key.group_id && !!o.variants)
+}
+function variantActions(key: ApiKey) {
+  const items = variantsFor(key)
+  return items.filter((item, i) => items.findIndex(o => o.media_type === item.media_type) === i)
+}
+function openVariant(key: ApiKey, item?: Product) {
+  const products = variantsFor(key).filter(o => !item || o.media_type === item.media_type)
+  const initial = item ?? products[0]
+  if (!initial || !products.some(p => p.model === initial.model && p.group_id === initial.group_id)) return
+  dismissMatch()
+  createdKey.value = null
+  variantSession.value = { apiKey: key, products, initialModel: initial.model, initialVariant: item && preferred(item) }
+}
 const createdOffer = ref<Offer>()
+const createdProduct = computed(() => createdImage.value ?? createdOffer.value)
 const fromPlaza = ref(false)
 const chosenModel = ref('')
 const chosenResolution = ref('')
+// Follow a changed media group only while the name is still our suggestion.
+const suggestedName = ref('')
+watch(() => formData.value.group_id, (id, previous) => {
+  if (!showCreateModal.value || !previous || id === previous) return
+  fromPlaza.value = false
+  if (suggestedName.value && formData.value.name === suggestedName.value) {
+    suggestedName.value = selectedProducts.value[0]?.model ?? ''
+    formData.value.name = suggestedName.value
+  }
+})
 const formOffers = computed(() => offers.value.filter(o => o.group_id === formData.value.group_id))
+const eligibleGroups = computed(() => groupOptions.value.filter(option => {
+    const g = groups.value.find(group => group.id === option.value)
+    return g && g.available !== false && g.status !== 'inactive' &&
+      (!option.mediaType || !!option.description || (option.mediaType === 'image' && legacyImages(g)))
+  }))
 const formGroupOptions = computed(() => showEditModal.value
-  ? groupOptions.value
+  ? eligibleGroups.value
   : groupOptions.value.filter(group => {
-    if (purpose.value === 'videoUse') return offers.value.some(o => o.group_id === group.value)
-    if (purpose.value === 'imageUse') return groups.value.some(g => g.id === group.value && g.allow_image_generation)
-    return getKeyGroupProvider(group.platform) === createProvider.value
+    const g = groups.value.find(g => g.id === group.value)
+    if (!g || g.status === 'inactive' || g.available === false) return false
+    if (purpose.value === 'videoUse') return (group.mediaType === 'video' || 'media_models' in g) && offers.value.some(o => o.group_id === group.value)
+    if (purpose.value === 'imageUse') return group.mediaType !== 'video' && g.media_type !== 'text' &&
+      (images.value.some(o => o.group_id === group.value) || legacyImages(g))
+    return !group.mediaType && getKeyGroupProvider(group.platform) === createProvider.value
   })
 )
 
@@ -1846,8 +1955,11 @@ watch(formGroupOptions, options => {
 }, { immediate: true })
 
 function canGenerate(key: ApiKey) {
-  return supportsVideo(key, groups.value) && offers.value.some(o => o.group_id === key.group_id) &&
-    (!key.expires_at || Date.parse(key.expires_at) > Date.now()) && (!key.quota || key.quota_used < key.quota)
+  const group = groups.value.find(g => g.id === key.group_id) ?? key.group
+  if (!activeMediaKey(key) ||
+    !group || group.status === 'inactive' || group.available === false) return false
+  return offers.value.some(o => o.group_id === key.group_id &&
+    (o.variants || (kindOf(group) === 'video' && supportsVideo(key, groups.value))))
 }
 
 let lookup: AbortController | undefined
@@ -1872,19 +1984,30 @@ function createForVideo() {
   if (!incoming.value) return
   const noKey = !matches.value.length
   dismissMatch()
-  setPurpose('videoUse')
+  setPurpose(incoming.value.unit === 'image' ? 'imageUse' : 'videoUse')
   fromPlaza.value = noKey
   formData.value.group_id = incoming.value.group_id
-  formData.value.name = incoming.value.model
+  formData.value.name = suggestedName.value = incoming.value.model
   showCreateModal.value = true
 }
 
 async function matchVideo() {
-  if (typeof route?.query.video !== 'string') return
+  const image = typeof route?.query.image === 'string'
+  const name = image ? route?.query.image : route?.query.video
+  if (typeof name !== 'string') return
   dismissMatch()
-  const offer = offers.value.find(o => o.model === route.query.video && o.group_id === Number(route.query.group))
-  if (!offer || !groups.value.some(g => g.id === offer.group_id)) {
-    matchError.value = directoryFailed.value || groupsFailed.value ? 'video.loadError' : 'video.unavailable'
+  const offer = (image ? images.value : offers.value).find(o => o.model === name && o.group_id === Number(route?.query.group))
+  if (!offer || !allowedSelection(offer) || !groups.value.some(g => g.id === offer.group_id &&
+      ('media_models' in g || kindOf(g) === (image ? 'image' : 'video')) && g.status !== 'inactive' && g.available !== false)) {
+    matchError.value = groupsFailed.value || (image ? imagesFailed.value : directoryFailed.value)
+      ? image ? 'video.imageErrorList' : 'video.loadError' : 'video.unavailable'
+    return
+  }
+  if (image && !offer.variants) {
+    setPurpose('imageUse')
+    formData.value.group_id = offer.group_id
+    formData.value.name = suggestedName.value = offer.model
+    showCreateModal.value = true
     return
   }
   incoming.value = offer
@@ -1895,11 +2018,15 @@ async function matchVideo() {
     for (let page = 1; ; page++) {
       const result = await keysAPI.list(page, 100, { status: 'active', group_id: offer.group_id }, { signal: controller.signal })
       if (controller.signal.aborted) return
-      eligible.push(...result.items.filter(k => k.group_id === offer.group_id && canGenerate(k)))
+      eligible.push(...result.items.filter(k => k.group_id === offer.group_id &&
+        (offer.variants ? variantsFor(k).some(o => o.model === offer.model && o.media_type === offer.media_type) : canGenerate(k))))
       if (!result.items.length || page >= result.pages || page * result.page_size >= result.total) break
     }
     if (eligible.length === 0) createForVideo()
-    else if (eligible.length === 1) openVideo(eligible[0], offer)
+    else if (eligible.length === 1) {
+      if (offer.variants) openVariant(eligible[0], offer)
+      else if (offer.unit !== 'image') openVideo(eligible[0], offer)
+    }
     else matches.value = eligible
   } catch {
     if (!controller.signal.aborted) matchError.value = 'video.matchingError'
@@ -1909,7 +2036,7 @@ async function matchVideo() {
 }
 async function refreshVideo() {
   const retryMatch = !!matchError.value
-  await Promise.all([reload(), loadGroups()])
+  await Promise.all([reload(), reloadImages(), loadGroups()])
   if (retryMatch && matchError.value) void matchVideo()
 }
 
@@ -1934,8 +2061,9 @@ watch([showCreateModal, createProviderOptions], ([isOpen, providers], [wasOpen])
 const groupSearchQuery = ref('')
 const filteredGroupOptions = computed(() => {
   const query = groupSearchQuery.value.trim().toLowerCase()
-  if (!query) return groupOptions.value
-  return groupOptions.value.filter((opt) => {
+  const eligible = eligibleGroups.value
+  if (!query) return eligible
+  return eligible.filter((opt) => {
     return opt.label.toLowerCase().includes(query) ||
       (opt.description && opt.description.toLowerCase().includes(query))
   })
@@ -2212,7 +2340,12 @@ const cancelDelete = () => {
 
 const handleSubmit = async () => {
   if (submitting.value) return
-  if (purpose.value !== 'general' && (formData.value.aggregate || !formGroupOptions.value.some(g => g.value === formData.value.group_id))) {
+  if (!showEditModal.value && formData.value.aggregate && groupOptions.value.some(group =>
+    group.mediaType && formData.value.group_ids.includes(group.value))) {
+    appStore.showError(t('video.oneGroup'))
+    return
+  }
+  if (purpose.value !== 'general' && (mediaBusy.value || groupsFailed.value || formData.value.aggregate || !formGroupOptions.value.some(g => g.value === formData.value.group_id))) {
     appStore.showError(t('keys.groupRequired'))
     return
   }
@@ -2307,7 +2440,10 @@ const handleSubmit = async () => {
       if (onboardingStore.isCurrentStep('[data-tour="key-form-submit"]')) {
         onboardingStore.nextStep(500)
       } else if (result?.key) {
-        createdOffer.value = formOffers.value.find(o => o.model === incoming.value?.model) ?? formOffers.value[0]
+        createdImage.value = purpose.value !== 'imageUse' ? undefined : images.value.find(o => o.group_id === result.group_id && o.model === route?.query.image) ??
+          images.value.find(o => o.group_id === result.group_id)
+        imageSize.value = createdImage.value && sizes(createdImage.value).includes(String(route?.query.size)) ? String(route?.query.size) : ''
+        createdOffer.value = purpose.value !== 'videoUse' ? undefined : formOffers.value.find(o => o.model === incoming.value?.model) ?? formOffers.value[0]
         createdKey.value = result
       }
     }
@@ -2350,6 +2486,7 @@ const handleDelete = async () => {
 }
 
 const closeModals = () => {
+  suggestedName.value = ''
   purpose.value = 'general'
   fromPlaza.value = false
   showCreateModal.value = false
@@ -2564,8 +2701,8 @@ function formatResetTime(resetAt: string | null): string {
 }
 
 const groupsReady = ref(false)
-const stopMatching = watch([groupsReady, directoryBusy], ([ready, busy]) => {
-  if (ready && !busy) {
+const stopMatching = watch([groupsReady, directoryBusy, imagesBusy], ([ready, busy, loadingImages]) => {
+  if (ready && !(route?.query.image ? loadingImages : busy)) {
     stopMatching()
     void matchVideo()
   }

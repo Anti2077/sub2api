@@ -1,9 +1,32 @@
 import type { ApiKey, Group } from '@/types'
 
 export const resolutions = ['480p', '720p', '1080p'] as const
-export type Tier = typeof resolutions[number] | 'default'
+// Old key-only traffic has no login catalog. Keep its defaults isolated here.
+export const legacyDefaults = { resolution: '720p', seconds: 5, ratios: ['16:9', '9:16', '1:1'] }
+export type Tier = string
+export function resolutionKey(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-z0-9][a-z0-9._-]{0,63}$/i.test(value) &&
+    value !== 'default' && !Object.prototype.hasOwnProperty.call(Object.prototype, value)
+}
 export type Rates = Partial<Record<Tier, number>>
-export interface VideoModel {
+export interface VideoLimits {
+  resolutions?: string[]
+  ratios?: string[]
+  durations?: number[]
+  supports_image?: boolean
+}
+
+export function validLimits(item: VideoLimits) {
+  return (item.resolutions === undefined || (Array.isArray(item.resolutions) && item.resolutions.length > 0 &&
+      item.resolutions.every(resolutionKey) && new Set(item.resolutions).size === item.resolutions.length)) &&
+    (item.durations === undefined || (Array.isArray(item.durations) && item.durations.length > 0 &&
+      item.durations.every(n => Number.isInteger(n) && n >= 1 && n <= 60))) &&
+    (item.ratios === undefined || (Array.isArray(item.ratios) && item.ratios.length > 0 &&
+      item.ratios.every(r => typeof r === 'string' && /^[1-9]\d{0,2}:[1-9]\d{0,2}$/.test(r)))) &&
+    (item.supports_image === undefined || typeof item.supports_image === 'boolean')
+}
+
+export interface VideoModel extends VideoLimits {
   model: string
   format: 'prompt' | 'content'
   unit: 'request' | 'second'
@@ -24,15 +47,21 @@ export function supportsVideo(key: ApiKey, groups: Group[]) {
 }
 
 export function validRates(rates: Rates, purchase?: Rates) {
-  if (!rates || typeof rates !== 'object') return false
+  if (!rates || Array.isArray(rates) || typeof rates !== 'object') return false
   const keys = Object.keys(rates) as Tier[]
   return keys.length > 0 && (!purchase || Object.keys(purchase).length === keys.length) &&
-    keys.every(k => (k === 'default' ? keys.length === 1 : resolutions.some(r => r === k)) &&
+    keys.every(k => (k === 'default' ? keys.length === 1 : resolutionKey(k)) &&
       positive(rates[k]) && (!purchase || positive(purchase[k])))
 }
 
 function positive(n: unknown): n is number {
   return typeof n === 'number' && Number.isFinite(n) && n > 0
+}
+
+export function legacyChoices(m: VideoModel) {
+  if (m.resolutions) return m.resolutions
+  if (m.prices.default != null) return [legacyDefaults.resolution, ...resolutions.filter(r => r !== legacyDefaults.resolution)]
+  return Object.keys(m.prices).filter(resolutionKey)
 }
 
 export function validModel(m: VideoModel) {

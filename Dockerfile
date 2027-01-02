@@ -125,6 +125,7 @@ LABEL org.opencontainers.image.source="https://github.com/Wei-Shaw/sub2api"
 RUN apk upgrade --no-cache && apk add --no-cache \
     'ca-certificates>=20261020-r0' \
     tzdata \
+    ffmpeg \
     su-exec \
     tini \
     libpq \

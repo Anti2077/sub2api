@@ -49,3 +49,40 @@ it('rejects credentials on foreign paths and refuses an upstream URL for Muse', 
   expect((await api.job(signal, id)).url).toBe(keyPath)
   expect((await api.job(signal, id)).url).toBeUndefined()
 })
+
+it('shows expiry without a URL and never retries a gone response', async () => {
+  const request = vi.fn().mockResolvedValue({ status: 410 })
+  vi.stubGlobal('fetch', request)
+  const wrapper = mount(VideoMedia, { props: { id, model, expiresAt: 1700000000, credential: 'test-key' } })
+  expect(wrapper.text()).toContain('video.expired')
+  expect(wrapper.find('button').exists()).toBe(false)
+  await wrapper.setProps({ expiresAt: new Date(Date.now() + 60000).toISOString(), path: keyPath })
+  await wrapper.get('button').trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('video.expired')
+  expect(wrapper.find('button').exists()).toBe(false)
+  expect(request).toHaveBeenCalledTimes(1)
+  wrapper.unmount()
+})
+
+it('revokes an already loaded MAGI video when its Unix expiry is reached', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+  const revoke = vi.fn()
+  vi.stubGlobal('URL', { createObjectURL: () => 'blob:local', revokeObjectURL: revoke })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, headers: new Headers({ 'Content-Type': 'video/mp4' }),
+    blob: async () => new Blob(['0000ftypisom']) }))
+  const wrapper = mount(VideoMedia, { props: { id, model: 'magi-2-pack', credential: 'example',
+    path: keyPath, expiresAt: Math.floor(Date.now() / 1000) + 4 } })
+  try {
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('video').exists()).toBe(true)
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(wrapper.text()).toContain('video.expired')
+    expect(wrapper.find('button,video,a').exists()).toBe(false)
+    expect(revoke).toHaveBeenCalledWith('blob:local')
+  } finally {
+    wrapper.unmount()
+    vi.useRealTimers()
+  }
+})

@@ -65,6 +65,12 @@ type modelPlazaTimePricing struct {
 
 // modelPlazaModel 广场模型条目：实收口径展示定价（白名单形态）+ 官方参考价。
 type modelPlazaModel struct {
+	Unit                string                     `json:"unit,omitempty"`
+	Variants            []service.MediaVariant     `json:"variants,omitempty"`
+	Available           *bool                      `json:"available,omitempty"`
+	MediaType           string                     `json:"media_type,omitempty"`
+	Brand               string                     `json:"brand,omitempty"`
+	IconKey             string                     `json:"icon_key,omitempty"`
 	ModelRateMultiplier *float64                   `json:"model_rate_multiplier,omitempty"`
 	Name                string                     `json:"name"`
 	Platform            string                     `json:"platform"`
@@ -203,7 +209,12 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) mo
 	models := make([]modelPlazaModel, 0, len(g.Models))
 	for i := range g.Models {
 		m := &g.Models[i]
-		models = append(models, modelPlazaModel{
+		if item := m.Media; item != nil {
+			models = append(models, modelPlazaModel{Name: m.Name, Platform: m.Platform, MediaType: item.MediaType, Unit: item.Unit, Available: &item.Available, Variants: item.Variants})
+			continue
+		}
+		kind, brand, icon := service.MediaCategory(m.Name)
+		models = append(models, modelPlazaModel{MediaType: kind, Brand: brand, IconKey: icon,
 			ModelRateMultiplier: m.ModelRateMultiplier,
 			Name:                m.Name,
 			Platform:            m.Platform,

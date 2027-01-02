@@ -1,11 +1,16 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -16,13 +21,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const museVideoModel = "muse-video-2.0"
-const musePriceCNY = 3
-
-// Use the same base credit conversion as the site's CNY recharge flow. The
-// subscription exchange rate and optional bonus credits do not price a job.
-// An unknown conversion or additional payment fee cannot back this offer.
-func (s *OpenAIGatewayService) museBalancePrice(ctx context.Context) (float64, error) {
+func (s *OpenAIGatewayService) mediaBalanceMultiplier(ctx context.Context) (float64, error) {
 	if s.settingService == nil || s.settingService.settingRepo == nil {
 		return 0, ErrVideoUnavailable
 	}
@@ -43,26 +42,14 @@ func (s *OpenAIGatewayService) museBalancePrice(ctx context.Context) (float64, e
 			return 0, nil
 		}
 	}
-	return calculateCreditedBalance(musePriceCNY, mult), nil
-}
-
-// Fail closed on tariff or effective multiplier drift. Other adapters retain
-// their configured tariffs. The approved SKU never falls back to an untested tier.
-func approvedMuse(m asyncvideo.Model, price float64) bool {
-	return m.Model == museVideoModel && m.Format == "prompt" && m.Unit == "request" && price > 0 && m.Prices["720p"] == price
-}
-func approvedMuseInput(r asyncvideo.Request) bool {
-	return r.Model == museVideoModel && r.Duration == "5" && r.Ratio == "16:9" && r.Resolution == "720p" && len(r.Images) == 0 && len(r.Content) == 0
+	return mult, nil
 }
 
 type UserVideoModel struct {
-	asyncvideo.Model
-	PriceCNY      float64  `json:"price_cny"`
-	GroupID       int64    `json:"group_id"`
-	GroupName     string   `json:"group_name"`
-	Durations     []int    `json:"durations"`
-	Ratios        []string `json:"ratios"`
-	SupportsImage bool     `json:"supports_image"`
+	KeyVideoModel
+	PriceCNY  float64 `json:"price_cny,omitempty"`
+	GroupID   int64   `json:"group_id"`
+	GroupName string  `json:"group_name"`
 }
 
 func (s *OpenAIGatewayService) UserVideoModels(ctx context.Context, keys *APIKeyService, uid int64, lang string) ([]UserVideoModel, error) {
@@ -93,10 +80,23 @@ func (s *OpenAIGatewayService) UserVideoModels(ctx context.Context, keys *APIKey
 		if e != nil {
 			return nil, e
 		}
-		if offer, ok := offers[museVideoModel]; ok {
-			out = append(out, UserVideoModel{Model: offer.public, PriceCNY: musePriceCNY, GroupID: gid, GroupName: g.I18n.LocalizeName(lang, g.Name), Durations: []int{5}, Ratios: []string{"16:9"}})
+		for name, offer := range offers {
+			if !ManagedVideo(name) && len(offer.public.SKUs) == 0 {
+				continue
+			}
+			m := UserVideoModel{KeyVideoModel: videoModelInfo(offer.public), GroupID: gid, GroupName: g.I18n.LocalizeName(lang, g.Name)}
+			if spec := videoSpecs[name]; spec.Retail > 0 {
+				m.PriceCNY = spec.Retail
+			}
+			out = append(out, m)
 		}
 	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].GroupID != out[j].GroupID {
+			return out[i].GroupID < out[j].GroupID
+		}
+		return out[i].Model.Model < out[j].Model.Model
+	})
 	return out, nil
 }
 
@@ -106,6 +106,9 @@ type VideoTaskFilter struct {
 	TaskID, Model, Status string
 }
 type UserVideoTask struct {
+	Unit       string           `json:"unit"`
+	MonoMedia  bool             `json:"-"`
+	ExpiresAt  int64            `json:"expires_at,omitempty"`
 	ID         string           `json:"id"`
 	Model      string           `json:"model"`
 	KeyID      int64            `json:"api_key_id"`
@@ -148,7 +151,7 @@ func (s *OpenAIGatewayService) UserVideoTasks(ctx context.Context, uid int64, f 
 	}
 	for i := range page.Items {
 		t := &page.Items[i]
-		if t.Status == asyncvideo.Completed && t.Model == museVideoModel && ValidVideoTaskID(t.ID) {
+		if t.Status == asyncvideo.Completed && (t.MonoMedia || ManagedVideo(t.Model)) && !videoExpired(t.ExpiresAt) && ValidVideoTaskID(t.ID) {
 			t.URL = "/api/v1/video/tasks/" + t.ID + "/content"
 		}
 	}
@@ -171,14 +174,17 @@ func (s *OpenAIGatewayService) VideoContent(ctx context.Context, uid int64, key 
 	} else {
 		j, err = s.video.jobs.UserVideoResult(ctx, uid, id)
 	}
-	if err != nil || j.Status != asyncvideo.Completed || j.Model != museVideoModel {
+	if err != nil || j.Status != asyncvideo.Completed || !j.MonoMedia && !ManagedVideo(j.Model) {
 		return nil, ErrVideoNotFound
+	}
+	if videoExpired(j.ExpiresAt) {
+		return nil, ErrVideoExpired
 	}
 	r, err := s.video.receipt(j)
 	if err != nil {
 		return nil, ErrVideoUnavailable
 	}
-	if !s.allowedMuseMedia(r.URL) {
+	if !s.allowedVideoMedia(r.URL, j.MonoMedia) {
 		return nil, ErrVideoUnavailable
 	}
 	ctx = WithHTTPUpstreamPublicHostsOnly(WithHTTPUpstreamRedirectsDisabled(ctx))
@@ -196,16 +202,31 @@ func (s *OpenAIGatewayService) VideoContent(ctx context.Context, uid int64, key 
 		_ = resp.Body.Close()
 		return nil, ErrVideoUnavailable
 	}
+	if j.Variant != "" {
+		defer func() { _ = resp.Body.Close() }()
+		b, e := io.ReadAll(io.LimitReader(resp.Body, resp.ContentLength+1))
+		if e != nil || int64(len(b)) != resp.ContentLength || fmt.Sprintf("%x", sha256.Sum256(b)) != j.Digest {
+			return nil, ErrVideoUnavailable
+		}
+		return &http.Response{Body: io.NopCloser(bytes.NewReader(b)), ContentLength: int64(len(b)), Header: resp.Header, StatusCode: 200}, nil
+	}
 	return resp, nil
 }
 
 // Check the exact same playback policy before settlement and again on read.
-func (s *OpenAIGatewayService) allowedMuseMedia(raw string) bool {
+func (s *OpenAIGatewayService) allowedVideoMedia(raw string, mono bool) bool {
 	if s == nil || !asyncvideo.PublicURL(raw) {
 		return false
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Port() != "" || !strings.HasSuffix(strings.ToLower(u.Hostname()), ".r2.cloudflarestorage.com") || !strings.HasSuffix(strings.ToLower(u.Path), ".mp4") {
+	if err != nil || u.Scheme != "https" || u.Port() != "" || u.Host != u.Hostname() || !strings.HasSuffix(strings.ToLower(u.Path), ".mp4") {
+		return false
+	}
+	if mono {
+		if u.Host != monoMediaHost {
+			return false
+		}
+	} else if !strings.HasSuffix(strings.ToLower(u.Hostname()), ".r2.cloudflarestorage.com") {
 		return false
 	}
 	_, err = s.validateOutboundURL(raw)

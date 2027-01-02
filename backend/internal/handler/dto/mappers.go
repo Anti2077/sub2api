@@ -129,6 +129,7 @@ func APIKeyFromService(k *service.APIKey) *APIKey {
 }
 
 type AvailableGroup struct {
+	MediaModels *[]service.MediaProduct `json:"media_models,omitempty"`
 	Group
 	ModelRateMultiplierCount int `json:"model_rate_multiplier_count"`
 }
@@ -196,6 +197,7 @@ func GroupFromServiceAdmin(g *service.Group) *AdminGroup {
 
 func groupFromServiceBase(g *service.Group) Group {
 	return Group{
+		MediaType:                       g.DedicatedMediaType(),
 		ID:                              g.ID,
 		Name:                            g.Name,
 		Description:                     g.Description,
@@ -717,6 +719,23 @@ func usageLogFromServiceUser(l *service.UsageLog) UsageLog {
 	if requestedModel == "" {
 		requestedModel = l.Model
 	}
+	kind, unit := l.MediaType, ""
+	if l.BillingMode != nil {
+		switch *l.BillingMode {
+		case string(service.BillingModeVideo):
+			v := "video"
+			kind = &v
+			if l.BillingTier != nil && (*l.BillingTier == "request" || *l.BillingTier == "second") {
+				unit = *l.BillingTier
+			}
+		case string(service.BillingModeImage):
+			if l.ImageCount > 0 {
+				v := "image"
+				kind = &v
+				unit = "image"
+			}
+		}
+	}
 	return UsageLog{
 		ID:                        l.ID,
 		UserID:                    l.UserID,
@@ -762,7 +781,12 @@ func usageLogFromServiceUser(l *service.UsageLog) UsageLog {
 		ImageOutputCost:           l.ImageOutputCost,
 		ImageSizeSource:           l.ImageSizeSource,
 		ImageSizeBreakdown:        l.ImageSizeBreakdown,
-		MediaType:                 l.MediaType,
+		MediaType:                 kind,
+		MediaUnit:                 unit,
+		Unit:                      unit,
+		VideoCount:                l.VideoCount,
+		VideoResolution:           l.VideoResolution,
+		VideoDurationSeconds:      l.VideoDurationSeconds,
 		UserAgent:                 l.UserAgent,
 		IPAddress:                 l.IPAddress,
 		SessionID:                 l.SessionID,

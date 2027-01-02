@@ -241,6 +241,7 @@ const dropdownStyle = computed(() => {
     left: `${left}px`,
     minWidth: `${minWidth}px`,
     maxWidth: `${availableWidth}px`,
+    maxHeight: Math.max(0, (dropdownPosition.value === 'top' ? rect.top : window.innerHeight - rect.bottom) - 12) + 'px',
     zIndex: '100000020'
   }
 
@@ -370,26 +371,20 @@ const handleOptionMouseEnter = (option: any, index: number) => {
 // Update trigger rect periodically while open to follow scroll/resize
 const updateTriggerRect = () => {
   if (containerRef.value) {
-    triggerRect.value = containerRef.value.getBoundingClientRect()
+    const rect = triggerRect.value = containerRef.value.getBoundingClientRect()
+    const below = window.innerHeight - rect.bottom
+    const list = optionsListRef.value
+    const dropdown = dropdownRef.value
+    const needed = list && dropdown
+      ? dropdown.offsetHeight - list.clientHeight + Math.min(list.scrollHeight, 320)
+      : Math.min(380, (isSearchable.value ? 44 : 0) + Math.max(1, filteredOptions.value.length) * 64)
+    dropdownPosition.value = below < needed + 12 && rect.top > below ? 'top' : 'bottom'
   }
 }
 
 const calculateDropdownPosition = () => {
-  if (!containerRef.value) return
   updateTriggerRect()
-
-  nextTick(() => {
-    if (!dropdownRef.value || !triggerRect.value) return
-    const dropdownHeight = dropdownRef.value.offsetHeight || 240
-    const spaceBelow = window.innerHeight - triggerRect.value.bottom
-    const spaceAbove = triggerRect.value.top
-
-    if (spaceBelow < dropdownHeight && spaceAbove > dropdownHeight) {
-      dropdownPosition.value = 'top'
-    } else {
-      dropdownPosition.value = 'bottom'
-    }
-  })
+  nextTick(updateTriggerRect)
 }
 
 const toggle = () => {
@@ -492,7 +487,7 @@ const onDropdownKeyDown = (e: KeyboardEvent) => {
       }
       break
     case 'Escape':
-      if (preferExisting.value) e.stopPropagation()
+      e.stopPropagation()
       e.preventDefault()
       isOpen.value = false
       triggerRef.value?.focus()
@@ -595,7 +590,7 @@ onUnmounted(() => {
 
 <style>
 .select-dropdown-portal {
-  @apply w-max min-w-[200px];
+  @apply flex w-max min-w-[200px] flex-col;
   @apply bg-white dark:bg-surface-raised;
   @apply rounded-xl;
   @apply border border-gray-200 dark:border-dark-700;
@@ -610,14 +605,14 @@ onUnmounted(() => {
 }
 
 .select-dropdown-portal .select-search-input {
-  @apply flex-1 bg-transparent text-sm;
+  @apply min-w-0 flex-1 bg-transparent text-sm;
   @apply text-gray-900 dark:text-content-primary;
   @apply placeholder:text-gray-400 dark:placeholder:text-content-muted;
   @apply focus:outline-none;
 }
 
 .select-dropdown-portal .select-options {
-  @apply max-h-80 overflow-y-auto py-1 outline-none;
+  @apply min-h-0 max-h-80 overflow-y-auto overscroll-contain py-1 outline-none;
 }
 
 .select-dropdown-portal .select-option {

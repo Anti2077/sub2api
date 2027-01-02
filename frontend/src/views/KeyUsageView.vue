@@ -116,14 +116,14 @@
                 v-for="(m, i) in modelStats"
                 :key="i"
                >
-                <td>{{ m.model || '-' }}</td>
+                <td>{{ usageMedia(m) ? usageName(m, t) : m.model || '-' }}<span v-if="usageUnit(m, t)" class="muted"> · {{ usageUnit(m, t) }}</span><span v-if="usageDetails(m)" class="muted"> · {{ usageDetails(m) }}</span></td>
                 <td>{{ fmtNum(m.requests) }}</td>
                 <td>{{ fmtNum(m.input_tokens) }}</td>
                 <td>{{ fmtNum(m.output_tokens) }}</td>
                 <td>{{ fmtNum(m.cache_creation_tokens) }}</td>
                 <td>{{ fmtNum(m.cache_read_tokens) }}</td>
                 <td>{{ fmtNum(m.total_tokens) }}</td>
-                <td>{{ usd(m.actual_cost != null ? m.actual_cost : m.cost) }}</td>
+                <td>{{ settledCharge(m) }}</td>
               </tr>
             </tbody>
           </table>
@@ -156,13 +156,13 @@
                 v-for="row in dailyUsageRows"
                 :key="row.date"
                >
-                <td>{{ row.date }}</td>
+                <td>{{ row.date }}<span v-if="usageUnit(row, t)"> · {{ usageUnit(row, t) }}</span><span v-if="usageDetails(row)"> · {{ usageDetails(row) }}</span></td>
                 <td>{{ fmtNum(row.requests) }}</td>
                 <td>{{ fmtNum(row.input_tokens) }}</td>
                 <td>{{ fmtNum(row.output_tokens) }}</td>
                 <td>{{ fmtNum(row.cache_read_tokens) }}</td>
                 <td>{{ fmtNum(row.cache_write_tokens) }}</td>
-                <td>{{ usd(row.actual_cost != null ? row.actual_cost : row.cost) }}</td>
+                <td>{{ settledCharge(row) }}</td>
               </tr>
             </tbody>
           </table>
@@ -181,6 +181,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { type MediaUsage, usageCharge, usageDetails, usageMedia, usageName, usageUnit } from '@/features/media/usage'
 import { useAppStore } from '@/stores'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import PublicMasthead from '@/components/publicPages/PublicMasthead.vue'
@@ -499,7 +500,7 @@ const usageStatCells = computed<StatCell[]>(() => {
   const total = usage.total || {}
 
   return [
-    { label: t('keyUsage.todayCost'), value: usd(today.actual_cost) },
+    { label: t('keyUsage.todayCost'), value: settledCharge(today) },
     { label: t('keyUsage.todayRequests'), value: fmtNum(today.requests) },
     { label: t('keyUsage.todayInputTokens'), value: fmtNum(today.input_tokens) },
     { label: t('keyUsage.todayOutputTokens'), value: fmtNum(today.output_tokens) },
@@ -507,7 +508,7 @@ const usageStatCells = computed<StatCell[]>(() => {
     { label: t('keyUsage.todayCacheCreation'), value: fmtNum(today.cache_creation_tokens) },
     { label: t('keyUsage.todayCacheRead'), value: fmtNum(today.cache_read_tokens) },
     { label: t('keyUsage.rpmTpm'), value: `${usage.rpm || 0} / ${usage.tpm || 0}` },
-    { label: t('keyUsage.totalCost'), value: usd(total.actual_cost) },
+    { label: t('keyUsage.totalCost'), value: settledCharge(total) },
     { label: t('keyUsage.totalRequests'), value: fmtNum(total.requests) },
     { label: t('keyUsage.totalInputTokens'), value: fmtNum(total.input_tokens) },
     { label: t('keyUsage.totalOutputTokens'), value: fmtNum(total.output_tokens) },
@@ -521,7 +522,7 @@ const usageStatCells = computed<StatCell[]>(() => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const modelStats = computed<any[]>(() => resultData.value?.model_stats || [])
 
-interface DailyUsageRow {
+interface DailyUsageRow extends MediaUsage {
   date: string
   requests: number
   input_tokens: number
@@ -529,7 +530,6 @@ interface DailyUsageRow {
   cache_read_tokens: number
   cache_write_tokens: number
   cost: number
-  actual_cost?: number
 }
 
 const dailyUsageRows = computed<DailyUsageRow[]>(() => {
@@ -540,6 +540,13 @@ const dailyUsageRows = computed<DailyUsageRow[]>(() => {
 const showDailyUsage = computed(() => Boolean(resultData.value && Array.isArray(resultData.value.daily_usage)))
 
 // ==================== Utility Functions ====================
+
+// Standard cost is not a settlement, even for untyped or mixed aggregates.
+function settledCharge(row: MediaUsage) {
+  const amount = row.actual_cost
+  if (amount == null || !Number.isFinite(amount) || amount < 0) return '—'
+  return usageMedia(row) ? usageCharge(amount, t) : usd(amount)
+}
 
 function usd(value: number | null | undefined): string {
   if (value == null || value < 0) return '-'

@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/monomedia"
 	"github.com/Wei-Shaw/sub2api/internal/util/urlvalidator"
 	"github.com/shopspring/decimal"
 )
@@ -29,6 +30,7 @@ type Config struct {
 
 // Model is the only catalog representation exposed to API clients.
 type Model struct {
+	SKUs   []monomedia.SKU    `json:"-"`
 	Model  string             `json:"model"`
 	Format string             `json:"format"`
 	Unit   string             `json:"unit"`
@@ -70,7 +72,8 @@ func Parse(raw any) (Config, error) {
 		}
 		seen[name] = true
 		for tier, p := range t.Prices {
-			if (!validResolution(tier) && (tier != "default" || len(t.Prices) != 1)) || !validRate(p) || !validRate(t.Costs[tier]) {
+			allowed := validResolution(tier) || (extendedResolution(tier) && monomedia.Kind(name) == "video") || (tier == "default" && len(t.Prices) == 1)
+			if !allowed || !validRate(p) || !validRate(t.Costs[tier]) {
 				return Config{}, ErrConfig
 			}
 		}
@@ -82,7 +85,8 @@ func validRate(v float64) bool {
 	return v > 0 && v <= 1e8 && decimal.NewFromFloat(v).Exponent() >= -8
 }
 
-func validResolution(s string) bool { return s == "480p" || s == "720p" || s == "1080p" }
+func extendedResolution(s string) bool { return s == "768p" || s == "2k" || s == "4k" }
+func validResolution(s string) bool    { return s == "480p" || s == "720p" || s == "1080p" }
 
 // Public applies the effective group multiplier once, before the UI or server
 // multiplies by duration. Both sides use the same eight-decimal unit price.
@@ -143,14 +147,17 @@ type Part struct {
 	Image *Image `json:"image_url,omitempty"`
 }
 type Request struct {
-	Model      string   `json:"model"`
-	Prompt     string   `json:"prompt,omitempty"`
-	Duration   string   `json:"duration,omitempty"`
-	Images     []string `json:"ref_images,omitempty"`
-	Content    []Part   `json:"content,omitempty"`
-	Seconds    int      `json:"seconds,omitempty"`
-	Ratio      string   `json:"ratio"`
-	Resolution string   `json:"resolution"`
+	ReferenceSeconds int               `json:"-"` // counted locally, never sourced from the client
+	Assets           []monomedia.Asset `json:"assets,omitempty"`
+	VariantID        string            `json:"variant_id,omitempty"`
+	Model            string            `json:"model"`
+	Prompt           string            `json:"prompt,omitempty"`
+	Duration         string            `json:"duration,omitempty"`
+	Images           []string          `json:"ref_images,omitempty"`
+	Content          []Part            `json:"content,omitempty"`
+	Seconds          int               `json:"seconds,omitempty"`
+	Ratio            string            `json:"ratio"`
+	Resolution       string            `json:"resolution"`
 }
 
 func (r Request) Length() int {
@@ -169,9 +176,18 @@ func Decode(body []byte) (Request, error) {
 	}
 	d := json.NewDecoder(bytes.NewReader(body))
 	d.DisallowUnknownFields()
-	if d.Decode(&r) != nil || r.Model == "" || len(r.Model) > 128 || !validResolution(r.Resolution) ||
-		(r.Ratio != "16:9" && r.Ratio != "9:16" && r.Ratio != "1:1") || r.Length() < 1 || r.Length() > 60 {
+	if d.Decode(&r) != nil || r.Model == "" || len(r.Model) > 128 || !r.validGeometry() || r.Length() < 1 || r.Length() > 60 {
 		return Request{}, ErrRequest
+	}
+	if len(r.Assets) > 0 {
+		if len(r.Assets) > 50 || r.VariantID == "" || len(r.Images)+len(r.Content) > 0 {
+			return Request{}, ErrRequest
+		}
+		for _, a := range r.Assets {
+			if !PublicURL(a.URL) {
+				return Request{}, ErrRequest
+			}
+		}
 	}
 	if len(r.Content) > 0 {
 		if r.Prompt != "" || r.Duration != "" || len(r.Images) > 0 || len(r.Content) > 51 {
@@ -221,4 +237,30 @@ func Endpoint(base string) (string, error) {
 		return "", ErrConfig
 	}
 	return "https://" + u.Host + "/v1/videos", nil
+}
+
+func (r Request) validGeometry() bool {
+	if validResolution(r.Resolution) && (r.Ratio == "16:9" || r.Ratio == "9:16" || r.Ratio == "1:1") {
+		return true
+	}
+	return r.VariantID != "" && monomedia.VideoGeometry(r.Resolution, r.Ratio)
+}
+func (r Request) supplierBody() ([]byte, error) {
+	body := map[string]any{"model": r.Model, "prompt": r.Prompt, "duration": r.Length(), "resolution": r.Resolution, "aspect_ratio": r.Ratio}
+	if r.ReferenceSeconds > 0 {
+		body["reference_video_seconds"] = r.ReferenceSeconds
+	}
+	for _, a := range r.Assets {
+		switch {
+		case a.Type == "image" && (a.Role == "first_frame" || a.Role == "last_frame"):
+			body[a.Role+"_url"] = a.URL
+		case a.Role == "reference" && (a.Type == "image" || a.Type == "video" || a.Type == "audio"):
+			key := a.Type + "_urls"
+			list, _ := body[key].([]string)
+			body[key] = append(list, a.URL)
+		default:
+			return nil, ErrRequest
+		}
+	}
+	return json.Marshal(body)
 }

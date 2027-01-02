@@ -550,6 +550,7 @@ func (s *UsageService) GetAPIKeyDailyUsage(ctx context.Context, userID, apiKeyID
 	points := make([]usagestats.APIKeyDailyUsagePoint, 0, len(trend))
 	for _, row := range trend {
 		points = append(points, usagestats.APIKeyDailyUsagePoint{
+			MediaSnapshot:    row.MediaSnapshot,
 			Date:             row.Date,
 			Requests:         row.Requests,
 			InputTokens:      row.InputTokens,
