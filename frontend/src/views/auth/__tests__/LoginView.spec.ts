@@ -2,8 +2,10 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import LoginView from '@/views/auth/LoginView.vue'
 
-const { getPublicSettingsMock, pushMock } = vi.hoisted(() => ({
+const { getPublicSettingsMock, policyMock, loginMock, pushMock } = vi.hoisted(() => ({
   getPublicSettingsMock: vi.fn(),
+  policyMock: vi.fn(),
+  loginMock: vi.fn(),
   pushMock: vi.fn()
 }))
 
@@ -50,7 +52,7 @@ vi.mock('vue-i18n', () => ({
 
 vi.mock('@/stores', () => ({
   useAuthStore: () => ({
-    login: vi.fn(),
+    login: loginMock,
     loginWithPasskey: vi.fn(),
     login2FA: vi.fn()
   }),
@@ -64,6 +66,7 @@ vi.mock('@/stores', () => ({
 vi.mock('@/api/auth', () => ({
   buildOAuthLoginStartURL: vi.fn(),
   getPublicSettings: (...args: unknown[]) => getPublicSettingsMock(...args),
+  getLoginTurnstileRequired: policyMock,
   isTotp2FARequired: vi.fn(() => false),
   isWeChatWebOAuthEnabled: vi.fn(() => false),
   startOAuthLogin: vi.fn()
@@ -82,7 +85,7 @@ function mountLogin() {
         OidcOAuthSection: true,
         RouterLink: { template: '<a><slot /></a>' },
         TotpLoginModal: true,
-        TurnstileWidget: true,
+        TurnstileWidget: { template: '<div data-test="challenge" />', methods: { reset: vi.fn() } },
         WechatOAuthSection: true,
         transition: false
       }
@@ -93,8 +96,50 @@ function mountLogin() {
 describe('LoginView registration entry', () => {
   beforeEach(() => {
     getPublicSettingsMock.mockReset()
+    loginMock.mockReset()
+    policyMock.mockReset()
     pushMock.mockReset()
     getPublicSettingsMock.mockResolvedValue(publicSettings)
+  })
+
+  const protectedSettings = { ...publicSettings, turnstile_enabled: true, turnstile_site_key: 'demo' }
+
+  it('omits the widget and accepts a tokenless submission only after an exemption', async () => {
+    getPublicSettingsMock.mockResolvedValueOnce(protectedSettings)
+    let resolvePolicy!: (value: boolean) => void
+    policyMock.mockReturnValueOnce(new Promise<boolean>((resolve) => { resolvePolicy = resolve }))
+    const wrapper = mountLogin()
+    await flushPromises()
+    expect(wrapper.find('[data-test=challenge]').exists()).toBe(false)
+    expect(wrapper.get('button[type=submit]').attributes('disabled')).toBeDefined()
+    resolvePolicy(false)
+    await flushPromises()
+    expect(wrapper.find('[data-test=challenge]').exists()).toBe(false)
+    expect(wrapper.get('button[type=submit]').attributes('disabled')).toBeUndefined()
+    await wrapper.get('#email').setValue('demo@example.org')
+    await wrapper.get('#password').setValue('longer-example')
+    loginMock.mockRejectedValueOnce({ reason: 'TURNSTILE_VERIFICATION_FAILED' })
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(loginMock).toHaveBeenCalledWith(expect.objectContaining({ turnstile_token: undefined }))
+    expect(wrapper.find('[data-test=challenge]').exists()).toBe(true)
+    expect(wrapper.get('button[type=submit]').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it.each(['required', 'offline'])('keeps verification when policy is %s', async (state) => {
+    getPublicSettingsMock.mockResolvedValueOnce(protectedSettings)
+    if (state === 'required') policyMock.mockResolvedValueOnce(true)
+    else policyMock.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mountLogin()
+    await flushPromises()
+    expect(wrapper.find('[data-test=challenge]').exists()).toBe(true)
+    expect(wrapper.get('button[type=submit]').attributes('disabled')).toBeDefined()
+    await wrapper.get('#email').setValue('demo@example.org')
+    await wrapper.get('#password').setValue('longer-example')
+    await wrapper.get('form').trigger('submit')
+    expect(loginMock).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('keeps sign-in closed until verification settings can be loaded again', async () => {
@@ -133,6 +178,7 @@ describe('LoginView registration entry', () => {
     const wrapper = mountLogin()
     await flushPromises()
 
+    expect(policyMock).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('auth.signUp')
   })
 

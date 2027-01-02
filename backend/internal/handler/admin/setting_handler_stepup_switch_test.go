@@ -231,3 +231,26 @@ func TestUpdateSettingsRejectsInvalidForwardedClientIPHeader(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 	require.JSONEq(t, `["X-Existing-IP"]`, repo.values[service.SettingKeyForwardedClientIPHeaders])
 }
+
+func TestUpdateSettingsTurnstileLoginAllowlist(t *testing.T) {
+	const key = service.SettingKeyTurnstileLoginAllowlist
+	h, repo := newStepUpSwitchTestHandler(t, map[string]string{})
+	write := func(entries []string, code int) {
+		t.Helper()
+		rec := doUpdateSettings(t, h, map[string]any{key: entries}, nil)
+		require.Equal(t, code, rec.Code)
+	}
+	write([]string{" 192.0.2.7 ", "192.0.2.7", "2001:db8::/48"}, http.StatusOK)
+	const want = `["192.0.2.7","2001:db8::/48"]`
+	require.JSONEq(t, want, repo.values[key])
+	for _, invalid := range []string{"*", "not an ip", "192.0.2.2/24", "0.0.0.0/0", "10.0.0.0/33", "fe80::1%eth0"} {
+		write([]string{"192.0.2.8", invalid}, http.StatusBadRequest)
+		require.JSONEq(t, want, repo.values[key])
+	}
+	rec := doUpdateSettings(t, h, map[string]any{"registration_enabled": true}, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), `"turnstile_login_allowlist":`+want)
+	require.JSONEq(t, want, repo.values[key])
+	write([]string{}, http.StatusOK)
+	require.JSONEq(t, "[]", repo.values[key])
+}

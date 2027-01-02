@@ -1835,7 +1835,8 @@ type TotpConfig struct {
 }
 
 type TurnstileConfig struct {
-	Required bool `mapstructure:"required"`
+	TrustCFConnectingIP bool `mapstructure:"trust_cf_connecting_ip"`
+	Required            bool `mapstructure:"required"`
 }
 
 type DefaultConfig struct {
@@ -2313,6 +2314,7 @@ func setDefaults() {
 	viper.SetDefault("billing.inflight_reservation.fail_closed_on_unpriced", false)
 
 	// Turnstile
+	viper.SetDefault("turnstile.trust_cf_connecting_ip", false)
 	viper.SetDefault("turnstile.required", false)
 
 	// LinuxDo Connect OAuth 登录

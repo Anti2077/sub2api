@@ -2164,6 +2164,26 @@
                       }}
                     </p>
                   </div>
+                  <div>
+                    <label
+                      for="turnstile-login-allowlist"
+                      class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300"
+                    >
+                      {{ t("admin.settings.turnstile.loginAllowlist") }}
+                    </label>
+                    <textarea
+                      id="turnstile-login-allowlist"
+                      v-model="turnstileLoginAllowlistInput"
+                      rows="4"
+                      class="input font-mono text-sm"
+                      spellcheck="false"
+                      aria-describedby="turnstile-login-allowlist-hint"
+                      placeholder="192.0.2.17&#10;2001:db8::/48"
+                    />
+                    <p id="turnstile-login-allowlist-hint" class="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+                      {{ t("admin.settings.turnstile.loginAllowlistHint") }}
+                    </p>
+                  </div>
                 </div>
 
                 <!-- Tencent Captcha fields -->
@@ -9272,6 +9292,7 @@ const registrationEmailSuffixWhitelistTags = ref<string[]>([]);
 const registrationEmailSuffixWhitelistDraft = ref("");
 const forwardedClientIpHeaderDraft = ref("");
 const tablePageSizeOptionsInput = ref("10, 20, 50, 100");
+const turnstileLoginAllowlistInput = ref("");
 const frontendUrlAllowlistInput = ref("");
 
 // Admin API Key 状态
@@ -9973,6 +9994,7 @@ const form = reactive<SettingsForm>({
   smtp_from_name: "",
   smtp_use_tls: true,
   // Cloudflare Turnstile
+  turnstile_login_allowlist: [],
   turnstile_enabled: false,
   turnstile_site_key: "",
   turnstile_secret_key: "",
@@ -11242,6 +11264,7 @@ async function loadSettings() {
     if (settings.openai_oauth_scheduling_rate_multiplier === null) {
       form.openai_oauth_scheduling_rate_multiplier = null;
     }
+    turnstileLoginAllowlistInput.value = (settings.turnstile_login_allowlist ?? []).join("\n");
     syncCaptchaProviderSelection();
     if (!form.claude_oauth_system_prompt_blocks?.trim()) {
       form.claude_oauth_system_prompt_blocks =
@@ -12050,6 +12073,15 @@ async function saveSettings() {
     );
     appendAuthSourceDefaultsToUpdateRequest(payload, authSourceDefaults);
 
+    const loginAllowlist = turnstileLoginAllowlistInput.value
+      .split("\n")
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+    // Saving an unrelated setting must not restore a revoked IP from a stale form.
+    if (loginAllowlist.join("\n") !== (form.turnstile_login_allowlist ?? []).join("\n")) {
+      payload.turnstile_login_allowlist = loginAllowlist;
+    }
+
     for (const [key, saved] of savedSecuritySwitches) {
       if (form[key] !== saved) {
         payload[key] = form[key];
@@ -12066,6 +12098,7 @@ async function saveSettings() {
       }
     }
     rememberSecuritySwitches();
+    turnstileLoginAllowlistInput.value = (updated.turnstile_login_allowlist ?? []).join("\n");
     if (updated.openai_oauth_scheduling_rate_multiplier === null) {
       form.openai_oauth_scheduling_rate_multiplier = null;
     }

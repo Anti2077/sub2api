@@ -432,6 +432,16 @@ func (s *AuthService) VerifyCaptchaForRegister(ctx context.Context, proof Captch
 }
 
 func (s *AuthService) VerifyCaptcha(ctx context.Context, proof CaptchaProof, remoteIP string) error {
+	return s.verifyCaptcha(ctx, proof, remoteIP, "")
+}
+
+// VerifyLoginCaptcha is exclusive to password login. Only the independently
+// resolved client address can qualify for a Turnstile exemption.
+func (s *AuthService) VerifyLoginCaptcha(ctx context.Context, proof CaptchaProof, remoteIP, clientIP string) error {
+	return s.verifyCaptcha(ctx, proof, remoteIP, clientIP)
+}
+
+func (s *AuthService) verifyCaptcha(ctx context.Context, proof CaptchaProof, remoteIP, loginIP string) error {
 	required := s.cfg != nil && s.cfg.Server.Mode == "release" && s.cfg.Turnstile.Required
 	if s.settingService == nil {
 		if required {
@@ -466,6 +476,9 @@ func (s *AuthService) VerifyCaptcha(ctx context.Context, proof CaptchaProof, rem
 	if turnstileEnabled {
 		if s.turnstileService == nil || strings.TrimSpace(providerConfig.TurnstileSecretKey) == "" {
 			return ErrTurnstileNotConfigured
+		}
+		if providerConfig.exemptLogin(loginIP) {
+			return nil
 		}
 		return s.turnstileService.VerifyTokenWithSecret(ctx, providerConfig.TurnstileSecretKey, proof.TurnstileToken, remoteIP)
 	}

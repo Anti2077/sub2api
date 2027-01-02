@@ -52,9 +52,10 @@ type UpdateSettingsRequest struct {
 	SMTPUseTLS   bool   `json:"smtp_use_tls"`
 
 	// Cloudflare Turnstile 设置
-	TurnstileEnabled   bool   `json:"turnstile_enabled"`
-	TurnstileSiteKey   string `json:"turnstile_site_key"`
-	TurnstileSecretKey string `json:"turnstile_secret_key"`
+	TurnstileLoginAllowlist []string `json:"turnstile_login_allowlist"`
+	TurnstileEnabled        bool     `json:"turnstile_enabled"`
+	TurnstileSiteKey        string   `json:"turnstile_site_key"`
+	TurnstileSecretKey      string   `json:"turnstile_secret_key"`
 
 	// 腾讯天御验证码设置
 	TencentCaptchaEnabled        bool   `json:"tencent_captcha_enabled"`
@@ -1589,6 +1590,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		SMTPFrom:                            req.SMTPFrom,
 		SMTPFromName:                        req.SMTPFromName,
 		SMTPUseTLS:                          req.SMTPUseTLS,
+		TurnstileLoginAllowlist:             req.TurnstileLoginAllowlist,
 		TurnstileEnabled:                    req.TurnstileEnabled,
 		TurnstileSiteKey:                    req.TurnstileSiteKey,
 		TurnstileSecretKey:                  req.TurnstileSecretKey,
@@ -2269,6 +2271,7 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		SMTPFrom:                                               updatedSettings.SMTPFrom,
 		SMTPFromName:                                           updatedSettings.SMTPFromName,
 		SMTPUseTLS:                                             updatedSettings.SMTPUseTLS,
+		TurnstileLoginAllowlist:                                updatedSettings.TurnstileLoginAllowlist,
 		TurnstileEnabled:                                       updatedSettings.TurnstileEnabled,
 		TurnstileSiteKey:                                       updatedSettings.TurnstileSiteKey,
 		TurnstileSecretKeyConfigured:                           updatedSettings.TurnstileSecretKeyConfigured,

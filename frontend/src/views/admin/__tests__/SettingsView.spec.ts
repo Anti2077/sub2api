@@ -974,6 +974,29 @@ describe("admin SettingsView payment visible method controls", () => {
     );
   });
 
+  it.each([
+    [" 192.0.2.8\n\n2001:db8::/48 ", ["192.0.2.8", "2001:db8::/48"]],
+    ["", []],
+  ])("loads and updates the login allowlist with %s", async (input, expected) => {
+    getSettings.mockResolvedValueOnce({
+      ...baseSettingsResponse,
+      turnstile_enabled: true,
+      turnstile_login_allowlist: ["192.0.2.7"],
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    await openSecurityTab(wrapper);
+    const field = wrapper.get("#turnstile-login-allowlist");
+    expect((field.element as HTMLTextAreaElement).value).toBe("192.0.2.7");
+    await field.setValue(input);
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ turnstile_login_allowlist: expected }),
+    );
+    wrapper.unmount();
+  });
+
   it("人机验证切换到腾讯天御并保存四项配置", async () => {
     const wrapper = mountView();
     await flushPromises();

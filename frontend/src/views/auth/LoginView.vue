@@ -254,6 +254,7 @@ import TurnstileWidget from '@/components/CaptchaChallenge.vue'
 import { useAuthStore, useAppStore } from '@/stores'
 import {
   buildOAuthLoginStartURL,
+  getLoginTurnstileRequired,
   isTotp2FARequired,
   isWeChatWebOAuthEnabled,
   startOAuthLogin,
@@ -396,9 +397,12 @@ onMounted(() => {
   }
 })
 
-const { settingsLoaded: publicSettingsLoaded, settingsFailed, loadSettings } = useAccessSettings((settings) => {
+const { settingsLoaded: publicSettingsLoaded, settingsFailed, loadSettings } = useAccessSettings(async (settings) => {
   registrationEnabled.value = settings.registration_enabled === true
+  // Wait before mounting the widget. An unavailable policy keeps the normal challenge.
   turnstileEnabled.value = settings.turnstile_enabled
+    ? await getLoginTurnstileRequired().catch(() => true)
+    : false
   turnstileSiteKey.value = settings.turnstile_site_key || ''
   tencentCaptchaEnabled.value = settings.tencent_captcha_enabled === true
   tencentCaptchaAppId.value = settings.tencent_captcha_app_id || ''
@@ -615,6 +619,10 @@ async function handleLogin(): Promise<void> {
     const redirectTo = (router.currentRoute.value.query.redirect as string) || '/dashboard'
     await router.push(redirectTo)
   } catch (error: unknown) {
+    // The client address or the allowlist may have changed after page load.
+    if ((error as { reason?: string } | null)?.reason === 'TURNSTILE_VERIFICATION_FAILED') {
+      turnstileEnabled.value = true
+    }
     errorMessage.value = extractI18nErrorMessage(error, t, 'auth.errors', t('auth.loginFailed'))
 
     // Also show error toast

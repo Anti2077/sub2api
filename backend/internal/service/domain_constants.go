@@ -274,9 +274,10 @@ const (
 	SettingKeySMTPUseTLS   = "smtp_use_tls"   // 是否使用TLS
 
 	// Cloudflare Turnstile 设置
-	SettingKeyTurnstileEnabled   = "turnstile_enabled"    // 是否启用 Turnstile 验证
-	SettingKeyTurnstileSiteKey   = "turnstile_site_key"   // Turnstile Site Key
-	SettingKeyTurnstileSecretKey = "turnstile_secret_key" // Turnstile Secret Key
+	SettingKeyTurnstileLoginAllowlist = "turnstile_login_allowlist"
+	SettingKeyTurnstileEnabled        = "turnstile_enabled"    // 是否启用 Turnstile 验证
+	SettingKeyTurnstileSiteKey        = "turnstile_site_key"   // Turnstile Site Key
+	SettingKeyTurnstileSecretKey      = "turnstile_secret_key" // Turnstile Secret Key
 
 	// 腾讯天御验证码设置
 	SettingKeyTencentCaptchaEnabled        = "tencent_captcha_enabled"

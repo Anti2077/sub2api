@@ -221,6 +221,15 @@ func (s *SettingService) buildSystemSettingsUpdates(ctx context.Context, setting
 	updates[SettingKeySMTPUseTLS] = strconv.FormatBool(settings.SMTPUseTLS)
 
 	// Cloudflare Turnstile 设置（只有非空才更新密钥）
+	loginAllowlist, err := normalizeLoginAllowlist(settings.TurnstileLoginAllowlist)
+	if err != nil {
+		return nil, infraerrors.BadRequest("INVALID_TURNSTILE_LOGIN_ALLOWLIST", err.Error())
+	}
+	allowlistJSON, err := json.Marshal(loginAllowlist)
+	if err != nil {
+		return nil, err
+	}
+	updates[SettingKeyTurnstileLoginAllowlist] = string(allowlistJSON)
 	updates[SettingKeyTurnstileEnabled] = strconv.FormatBool(settings.TurnstileEnabled)
 	updates[SettingKeyTurnstileSiteKey] = settings.TurnstileSiteKey
 	if settings.TurnstileSecretKey != "" {
