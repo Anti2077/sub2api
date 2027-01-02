@@ -1,0 +1,164 @@
+name: Pinned media ff93afd4 OCI
+on:
+  push:
+    branches: [momo/oci-ff93afd4]
+permissions:
+  contents: read
+  actions: read
+  packages: write
+concurrency:
+  group: media-ff93afd4-publish
+  cancel-in-progress: false
+env:
+  SOURCE: ff93afd47dd6f5afd9231ffa9823ba2a63fd03e9
+  TREE: a004bf854b50863dbba8c182809dac9edc682489
+  IMAGE: ghcr.io/anti2077/sub2api
+  VERSION: media-ff93afd47dd6f5afd9231ffa9823ba2a63fd03e9
+jobs:
+  publish:
+    if: github.repository == 'Anti2077/sub2api'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Verify application commit, tree and clean source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          test -z "$(git status --porcelain)"
+          test "$VERSION" = "media-$SOURCE"
+      - name: Verify container lifecycle fixtures
+        run: node --test deploy/tests/container-lifecycle.test.cjs deploy/tests/identity-server-stop.test.cjs deploy/tests/smoke-process-tree.test.cjs
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push by digest only
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          outputs: type=image,name=ghcr.io/anti2077/sub2api,push-by-digest=true,name-canonical=true,push=true
+          no-cache-filters: runtime
+          cache-from: |
+            type=registry,ref=ghcr.io/anti2077/sub2api:buildcache-dev
+            type=gha,scope=identity-smoke
+          provenance: mode=max
+          sbom: true
+          labels: |
+            org.opencontainers.image.source=https://github.com/Anti2077/sub2api
+            org.opencontainers.image.revision=${{ env.SOURCE }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            COMMIT=${{ env.SOURCE }}
+            BUILD_TYPE=container
+            UPDATE_REPO=Anti2077/sub2api
+            UPDATE_BRANCH=momo/media-login-20270102
+            UPDATE_IMAGE=${{ env.IMAGE }}:${{ env.VERSION }}
+      - name: Verify worker, backend and database startup together on published amd64 digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          child=$(docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" | jq -er '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64").digest] | select(length == 1) | .[0]')
+          docker pull --platform linux/amd64 "$IMAGE@$child"
+          docker tag "$IMAGE@$child" media-check:amd64
+          for program in /usr/bin/ffmpeg /usr/bin/ffprobe; do
+            docker run --rm --platform linux/amd64 --network none --user 1000:1000 --entrypoint "$program" media-check:amd64 -version
+          done
+          test "$(docker inspect -f '{{.Architecture}}' media-check:amd64)" = amd64
+          test "$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' media-check:amd64)" = "$SOURCE"
+          /bin/sh deploy/tests/single-image-smoke-test.sh media-check:amd64
+          echo "PASS amd64 $child /health=200 worker backend database startup and shutdown"
+      - name: Scan runtime amd64 HIGH and CRITICAL
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          version: v0.76.1
+          image-ref: media-check:amd64
+          scanners: vuln
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Pull and verify arm64
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          child=$(docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" | jq -er '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == "arm64").digest] | select(length == 1) | .[0]')
+          docker pull --platform linux/arm64 "$IMAGE@$child"
+          docker tag "$IMAGE@$child" media-check:arm64
+          for program in /usr/bin/ffmpeg /usr/bin/ffprobe; do
+            docker run --rm --platform linux/arm64 --network none --user 1000:1000 --entrypoint "$program" media-check:arm64 -version
+          done
+          test "$(docker inspect -f '{{.Architecture}}' media-check:arm64)" = arm64
+          test "$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' media-check:arm64)" = "$SOURCE"
+      - name: Scan runtime arm64 HIGH and CRITICAL
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          version: v0.76.1
+          image-ref: media-check:arm64
+          scanners: vuln
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Verify raw per-platform descriptors
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/oci"
+          cd "$RUNNER_TEMP/oci"
+          docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" > index.json
+          test "sha256:$(sha256sum index.json | cut -d' ' -f1)" = "$DIGEST"
+          for arch in amd64 arm64; do
+            child=$(jq -er --arg arch "$arch" '[.manifests[]|select(.platform.os=="linux" and .platform.architecture==$arch).digest]|select(length==1)|.[0]' index.json)
+            echo "$arch $child" | tee -a platforms.txt
+            docker buildx imagetools inspect --raw "$IMAGE@$child" > "$arch.json"
+            test "sha256:$(sha256sum "$arch.json" | cut -d' ' -f1)" = "$child"
+            test "$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.version" }}' media-check:$arch)" = "$VERSION"
+            jq -e '.config.digest | test("^sha256:[0-9a-f]{64}$")' "$arch.json"
+          done
+          echo "$SOURCE $TREE $IMAGE@$DIGEST" | tee source.txt
+          sha256sum *.json source.txt platforms.txt > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-oci-${{ env.SOURCE }}
+          path: ${{ runner.temp }}/oci
+          if-no-files-found: error
+      - name: Require successful target checks before tagging
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=push&head_sha=$SOURCE&per_page=100" > "$RUNNER_TEMP/runs.json"
+          # media-candidate.yml only triggers on older branches. Its lifecycle,
+          # runtime tools, startup and Trivy checks ran above on the exact digest.
+          for path in backend-ci.yml security-scan.yml; do
+            jq -e --arg sha "$SOURCE" --arg path ".github/workflows/$path" '
+              [.workflow_runs[] | select(.head_sha == $sha and .path == $path and .head_branch == "momo/media-login-20270102")]
+              | max_by(.id) | (.status == "completed" and .conclusion == "success")' "$RUNNER_TEMP/runs.json"
+          done
+      - name: Publish single fixed media tag and verify raw index
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          test "$VERSION" = "media-$SOURCE"
+          if docker buildx imagetools inspect --raw "$IMAGE:$VERSION" > "$RUNNER_TEMP/existing" 2>"$RUNNER_TEMP/lookup"; then
+            test "sha256:$(sha256sum "$RUNNER_TEMP/existing" | cut -d' ' -f1)" = "$DIGEST"
+          else
+            grep -Eiq 'not found|manifest unknown|404' "$RUNNER_TEMP/lookup"
+            docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE@$DIGEST"
+          fi
+          docker buildx imagetools inspect --raw "$IMAGE:$VERSION" > "$RUNNER_TEMP/index"
+          test "sha256:$(sha256sum "$RUNNER_TEMP/index" | cut -d' ' -f1)" = "$DIGEST"
+          echo "$IMAGE@$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/oci/platforms.txt" >> "$GITHUB_STEP_SUMMARY"
