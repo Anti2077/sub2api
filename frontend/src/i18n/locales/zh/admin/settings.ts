@@ -264,6 +264,8 @@ export default {
         saveFailed: '保存面板接口限流配置失败'
       },
       turnstile: {
+        loginAllowlist: '密码登录免验证 IP 白名单',
+        loginAllowlistHint: '每行一个 IP 或 CIDR 网段，最多 256 条，留空则所有人都需验证。仅跳过登录时的 Turnstile。请填客户端出口 IP，勿填代理或网关。反代须先配置 server.trusted_proxies 并确认安全覆写来源头后再开启 turnstile.trust_cf_connecting_ip。',
         title: 'Cloudflare Turnstile',
         description: '登录和注册的机器人防护',
         enableTurnstile: '启用 Turnstile',

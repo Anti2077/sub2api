@@ -529,6 +529,7 @@ export interface SystemSettings {
   smtp_from_name: string;
   smtp_use_tls: boolean;
   // Cloudflare Turnstile settings
+  turnstile_login_allowlist?: string[];
   turnstile_enabled: boolean;
   turnstile_site_key: string;
   turnstile_secret_key_configured: boolean;
@@ -884,6 +885,7 @@ export interface UpdateSettingsRequest {
   smtp_from_email?: string;
   smtp_from_name?: string;
   smtp_use_tls?: boolean;
+  turnstile_login_allowlist?: string[];
   turnstile_enabled?: boolean;
   turnstile_site_key?: string;
   turnstile_secret_key?: string;

@@ -490,14 +490,16 @@ type AliyunCaptchaConfig struct {
 }
 
 type CaptchaProviderConfig struct {
-	TurnstileEnabled   bool
-	TurnstileSecretKey string
-	Tencent            TencentCaptchaConfig
-	Aliyun             AliyunCaptchaConfig
+	TurnstileLoginAllowlist []string
+	TurnstileEnabled        bool
+	TurnstileSecretKey      string
+	Tencent                 TencentCaptchaConfig
+	Aliyun                  AliyunCaptchaConfig
 }
 
 func (s *SettingService) GetCaptchaProviderConfig(ctx context.Context) (CaptchaProviderConfig, error) {
 	values, err := s.settingRepo.GetMultiple(ctx, []string{
+		SettingKeyTurnstileLoginAllowlist,
 		SettingKeyTurnstileEnabled,
 		SettingKeyTurnstileSecretKey,
 		SettingKeyTencentCaptchaEnabled,
@@ -516,8 +518,9 @@ func (s *SettingService) GetCaptchaProviderConfig(ctx context.Context) (CaptchaP
 		return CaptchaProviderConfig{}, fmt.Errorf("read captcha provider settings: %w", err)
 	}
 	return CaptchaProviderConfig{
-		TurnstileEnabled:   values[SettingKeyTurnstileEnabled] == "true",
-		TurnstileSecretKey: values[SettingKeyTurnstileSecretKey],
+		TurnstileLoginAllowlist: parseLoginAllowlist(values[SettingKeyTurnstileLoginAllowlist]),
+		TurnstileEnabled:        values[SettingKeyTurnstileEnabled] == "true",
+		TurnstileSecretKey:      values[SettingKeyTurnstileSecretKey],
 		Tencent: TencentCaptchaConfig{
 			Enabled:        values[SettingKeyTencentCaptchaEnabled] == "true",
 			AppID:          values[SettingKeyTencentCaptchaAppID],

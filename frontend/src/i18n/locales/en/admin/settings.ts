@@ -264,6 +264,8 @@ export default {
         saveFailed: 'Failed to save panel rate limit settings'
       },
       turnstile: {
+        loginAllowlist: 'IP allowlist for password sign-in',
+        loginAllowlistHint: 'Enter one IP or CIDR network per line, up to 256. Leave empty to require verification for everyone. Only Turnstile at sign-in is skipped. Use client addresses, never proxy or gateway addresses. Set server.trusted_proxies and verify that proxies overwrite CF-Connecting-IP before enabling turnstile.trust_cf_connecting_ip.',
         title: 'Cloudflare Turnstile',
         description: 'Bot protection for login and registration',
         enableTurnstile: 'Enable Turnstile',

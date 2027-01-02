@@ -1317,6 +1317,12 @@ billing:
 # Turnstile 人机验证配置
 # =============================================================================
 turnstile:
+  # Only enable if EVERY server.trusted_proxies peer strips client-supplied
+  # CF-Connecting-IP and sets one verified client IP. Never trust all peers.
+  # 仅当 server.trusted_proxies 中每个代理都清除外来同名头并写入唯一、
+  # 已核验的来源 IP 时启用。代理缺头或未启用时不享受登录白名单。
+  # 直连仅使用 RemoteAddr。白名单请填客户端出口，勿填反代或网关。
+  trust_cf_connecting_ip: false
   # Require Turnstile in release mode (when enabled, login/register will fail if not configured)
   # 在 release 模式下要求 Turnstile 验证（启用后，若未配置则登录/注册会失败）
   required: false

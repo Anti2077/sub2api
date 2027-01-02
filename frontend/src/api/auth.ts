@@ -358,6 +358,15 @@ export async function getPublicSettings(): Promise<PublicSettings> {
   return data
 }
 
+// This response depends on the current client IP. Never store it with site settings.
+export async function getLoginTurnstileRequired(): Promise<boolean> {
+  const { data } = await apiClient.get<{ turnstile_required: boolean }>(
+    '/auth/login/turnstile',
+    { timeout: 5000 }
+  )
+  return data?.turnstile_required !== false
+}
+
 export type WeChatOAuthMode = 'open' | 'mp'
 export type WeChatOAuthUnavailableReason =
   | 'not_configured'
@@ -696,6 +705,7 @@ export const authAPI = {
   getRefreshToken,
   getTokenExpiresAt,
   clearAuthToken,
+  getLoginTurnstileRequired,
   getPublicSettings,
   sendVerifyCode,
   sendPendingOAuthVerifyCode,
