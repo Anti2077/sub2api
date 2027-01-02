@@ -5,23 +5,23 @@
       : (errorLoading || errorsFailed ? null : errorRows)">
       <section class="card usage-toolbar" data-smoke-pane>
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <div v-if="errorViewEnabled" v-tide-track class="usage-switch tide-choice" role="group" :aria-label="t('dashboard.recentRequests')">
+          <div v-tide-track class="usage-switch tide-choice" role="group" :aria-label="t('dashboard.recentRequests')">
             <button type="button" :aria-pressed="activeTab === 'usage'" @click="switchTab('usage')">
               <Icon name="bolt" size="sm" aria-hidden="true" />{{ t('usage.tabs.usage') }}
             </button>
-            <button type="button" :aria-pressed="activeTab === 'errors'" @click="switchTab('errors')">
+            <button type="button" :aria-pressed="activeTab === 'video'" @click="switchTab('video')">
+              <Icon name="play" size="sm" aria-hidden="true" />{{ t('video.tasks') }}
+            </button>
+            <button v-if="errorViewEnabled" type="button" :aria-pressed="activeTab === 'errors'" @click="switchTab('errors')">
               <Icon name="shield" size="sm" aria-hidden="true" />{{ t('usage.tabs.errors') }}
             </button>
           </div>
-          <h2 v-else class="flex items-center gap-2 font-semibold">
-            <Icon name="chart" aria-hidden="true" />{{ t('usage.tabs.usage') }}
-          </h2>
-          <div class="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+          <div v-if="activeTab !== 'video'" class="flex min-w-0 flex-wrap items-center gap-2 text-sm">
             <span>{{ t('admin.dashboard.timeRange') }}</span>
             <DateRangePicker v-model:start-date="startDate" v-model:end-date="endDate" @change="onDateRangeChange" />
           </div>
         </div>
-        <div class="grid min-w-0 gap-4">
+        <div v-if="activeTab !== 'video'" class="grid min-w-0 gap-4">
           <button
             type="button"
             class="btn btn-secondary usage-filter-toggle"
@@ -232,13 +232,15 @@
         </div>
       </template>
 
-      <div v-if="activeTab === 'errors' ? errorsFailed : logsFailed" role="alert" class="card flex flex-wrap items-center justify-between gap-3 p-4">
+      <VideoTasks v-if="activeTab === 'video'" :keys="apiKeys" :initial-task="selectedTask" :initial-key="selectedTask ? undefined : initialKeyId" />
+      <div v-else-if="activeTab === 'errors' ? errorsFailed : logsFailed" role="alert" class="card flex flex-wrap items-center justify-between gap-3 p-4">
         {{ t(activeTab === 'errors' ? 'usage.errors.failedToLoad' : 'usage.failedToLoad') }}
         <button type="button" class="btn btn-secondary" @click="activeTab === 'errors' ? loadErrors() : loadLogs()">{{ t('dashboard.retry') }}</button>
       </div>
       <template v-else-if="activeTab === 'usage'">
         <UsageTable
           :data="usageLogs"
+          @video-task="openTask"
           :loading="loading"
           :columns="visibleColumns"
           :server-side-sort="true"
@@ -294,6 +296,7 @@ import Pagination from '@/components/common/Pagination.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import UsageStatsCards from '@/components/admin/usage/UsageStatsCards.vue'
+import VideoTasks from '@/features/video/VideoTasks.vue'
 import UsageTable from '@/components/admin/usage/UsageTable.vue'
 import ColumnSettingsDropdown from '@/components/common/ColumnSettingsDropdown.vue'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
@@ -441,7 +444,8 @@ const groupDistributionMetric = ref<DistributionMetric>('tokens')
 const endpointDistributionMetric = ref<DistributionMetric>('tokens')
 const endpointDistributionSource = ref<EndpointSource>('inbound')
 const errorViewEnabled = computed(() => appStore.cachedPublicSettings?.allow_user_view_error_requests === true)
-const activeTab = ref<'usage' | 'errors'>(errorViewEnabled.value && route.query.tab === 'errors' ? 'errors' : 'usage')
+const selectedTask = ref(typeof route.query.task === 'string' ? route.query.task : '')
+const activeTab = ref<'usage' | 'errors' | 'video'>(route.query.tab === 'video' ? 'video' : errorViewEnabled.value && route.query.tab === 'errors' ? 'errors' : 'usage')
 
 const filterPanelId = useId()
 const filtersOpen = ref(initialKeyId !== undefined)
@@ -655,6 +659,7 @@ const applyFilters = () => {
 }
 
 const refreshData = () => {
+  if (activeTab.value === 'video') return
   if (activeTab.value === 'errors') {
     void loadErrors()
     return
@@ -1055,16 +1060,26 @@ const onErrorPageSize = (pageSize: number) => {
   void loadErrors()
 }
 
-function switchTab(tab: 'usage' | 'errors') {
+function openTask(id: string) {
+  selectedTask.value = id
+  switchTab('video')
+}
+function switchTab(tab: 'usage' | 'errors' | 'video') {
   if (tab === activeTab.value || (tab === 'errors' && !errorViewEnabled.value)) return
+  if (tab !== 'video') selectedTask.value = ''
   activeTab.value = tab
-  if (tab === 'errors') abortController?.abort()
-  else resetErrorRows()
+  if (tab !== 'usage') abortController?.abort()
+  if (tab === 'video') {
+    resetErrorRows()
+    return
+  }
+  if (tab === 'errors') return refreshData()
+  resetErrorRows()
   refreshData()
 }
 
 watch(errorViewEnabled, enabled => {
-  if (!enabled) switchTab('usage')
+  if (!enabled && activeTab.value === 'errors') switchTab('usage')
 })
 
 onMounted(() => {
@@ -1096,5 +1111,10 @@ onUnmounted(() => {
 .usage-toolbar { display: grid; gap: 1.125rem; padding: var(--panel-space); }
 .usage-switch { display: flex; flex-wrap: wrap; gap: .25rem; background: var(--well); padding: .25rem; border-radius: var(--control-radius); }
 .usage-switch button { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-height: 2.75rem; padding: .5rem .8rem; font-size: .875rem; border-radius: calc(var(--control-radius) - 3px); color: var(--muted); }
+@media (max-width: 540px) {
+  .usage-switch { width: 100%; flex-wrap: nowrap; }
+  .usage-switch button { flex: 1; min-width: 0; padding-inline: .125rem; font-size: .8rem; line-height: 1.25; }
+  .usage-switch button :deep(svg) { display: none; }
+}
 .usage-switch [aria-pressed='true'] { color: var(--link); background: var(--panel); box-shadow: var(--panel-shadow); font-weight: 650; }
 </style>

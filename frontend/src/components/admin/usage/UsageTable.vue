@@ -59,6 +59,9 @@
 
         <template #cell-model="{ row }">
           <div class="space-y-0.5 text-xs">
+            <button v-if="!showAccountBilling && !showUpstreamEndpoint && row.video_task_id" type="button"
+              class="block min-h-9 font-medium text-[var(--link)] underline underline-offset-2"
+              @click="emit('videoTask', row.video_task_id)">{{ t('video.details') }}</button>
             <div v-if="row.model_mapping_chain && row.model_mapping_chain.includes('→')" class="space-y-0.5">
               <div v-for="(step, stepIndex) in modelMappingSteps(row.model_mapping_chain)" :key="stepIndex"
                    class="break-all"
@@ -639,6 +642,7 @@ const props = withDefaults(defineProps<Props>(), {
   flat: false
 })
 const emit = defineEmits<{
+  videoTask: [id: string]
   userClick: [userID: number, email?: string]
   sort: [key: string, order: 'asc' | 'desc']
   ipGeoBatchFailed: []

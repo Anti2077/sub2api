@@ -427,7 +427,7 @@
 
           <template #cell-actions="{ row }">
             <div class="key-tools">
-              <button v-if="supportsVideo(row, groups)" type="button" class="key-use" @click="videoKey = row">
+              <button v-if="canGenerate(row)" type="button" class="key-use" @click="openVideo(row)">
                 <Icon name="play" size="sm" />
                 <span class="text-xs">{{ t('video.action') }}</span>
               </button>
@@ -526,7 +526,32 @@
           />
         </div>
 
-        <fieldset v-if="!showEditModal && !formData.aggregate" data-tour="key-form-provider">
+        <fieldset v-if="!showEditModal">
+          <legend class="input-label">{{ t('video.purpose') }}</legend>
+          <div class="grid grid-cols-3 gap-1 rounded-xl bg-[var(--well)] p-1">
+            <button v-for="use in purposes" :key="use" type="button" :aria-pressed="purpose === use"
+              class="min-h-11 rounded-lg px-1 text-sm font-medium"
+              :class="purpose === use ? 'bg-[var(--panel)] text-[var(--link)] shadow-sm' : 'text-[var(--muted)]'"
+              @click="setPurpose(use)">{{ t('video.' + use) }}</button>
+          </div>
+          <div v-if="purpose === 'videoUse'" class="mt-3 space-y-2 text-sm">
+            <p v-if="fromPlaza">{{ t('video.noKey') }}</p>
+            <p v-if="directoryBusy" role="status">{{ t('video.loading') }}</p>
+            <p v-else-if="directoryFailed || groupsFailed" role="alert">{{ t('video.loadError') }}
+              <button type="button" class="btn btn-secondary" @click="refreshVideo">{{ t('common.tryAgain') }}</button>
+            </p>
+            <p v-else-if="!formGroupOptions.length" role="status">{{ t('video.noOffers') }}</p>
+            <p v-else>{{ t('video.oneGroup') }}</p>
+            <p v-for="o in formOffers" :key="o.model" class="break-all font-semibold text-[var(--link)]">
+              {{ o.model }} <span v-if="o.price_cny">· {{ t('video.rmb', { price: o.price_cny }) }}</span>
+              <span v-for="(price, tier) in o.prices" :key="tier" class="block font-normal">
+                {{ tier === 'default' ? t('video.uniform') : tier }} · {{ t('video.perJob', { price }) }}
+              </span>
+            </p>
+          </div>
+          <p v-if="purpose === 'imageUse' && !formGroupOptions.length" class="input-hint">{{ t('common.noGroupsAvailable') }}</p>
+        </fieldset>
+        <fieldset v-if="!showEditModal && !formData.aggregate && purpose === 'general'" data-tour="key-form-provider">
           <legend class="input-label">{{ t('keys.providerLabel') }}</legend>
           <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <label
@@ -578,7 +603,7 @@
           </p>
         </fieldset>
 
-        <div class="space-y-2">
+        <div v-if="purpose === 'general'" class="space-y-2">
           <label class="flex items-center gap-2 text-sm text-gray-800 dark:text-gray-100">
             <input v-model="formData.aggregate" type="checkbox" data-testid="key-aggregate-toggle" />
             {{ t('keys.aggregate.label') }}
@@ -1132,7 +1157,16 @@
             <span aria-live="polite">{{ copiedKeyId === createdKey.id ? t('keys.copied') : t('keys.copyToClipboard') }}</span>
           </button>
         </div>
-        <button type="button" class="btn btn-secondary w-full" @click="useCreatedKey">
+        <template v-if="canGenerate(createdKey)">
+          <button type="button" class="btn btn-primary w-full" @click="openVideo(createdKey, createdOffer)">
+            {{ t('video.action') }}
+          </button>
+          <details v-if="createdOffer">
+            <summary class="cursor-pointer py-2 text-sm font-semibold">{{ t('video.guide') }}</summary>
+            <VideoGuide :offer="createdOffer" />
+          </details>
+        </template>
+        <button v-else type="button" class="btn btn-secondary w-full" @click="useCreatedKey">
           <Icon name="terminal" size="sm" class="mr-2" />{{ t('keys.useKey') }}
         </button>
       </div>
@@ -1186,7 +1220,23 @@
       @cancel="showResetRateLimitDialog = false"
     />
 
-    <VideoDialog v-if="videoKey" :api-key="videoKey" @close="videoKey = null" />
+    <BaseDialog :show="matching || !!matchError || matches.length > 0" :title="t('video.chooseKey')" width="narrow" @close="dismissMatch">
+      <p v-if="matching" role="status">{{ t('video.match') }}</p>
+      <div v-else-if="matchError" role="alert">
+        {{ t(matchError) }}
+        <button type="button" class="btn btn-secondary" @click="refreshVideo">{{ t('common.tryAgain') }}</button>
+        <RouterLink class="btn btn-secondary" to="/model-plaza?embedded=1&kind=video">{{ t('video.newFromPlaza') }}</RouterLink>
+      </div>
+      <div v-else-if="incoming" class="space-y-3">
+        <p class="break-all font-semibold">{{ incoming.model }}</p>
+        <p class="text-sm">{{ t('video.chooseKeyHint', { group: incoming.group_name }) }}</p>
+        <button v-for="item in matches" :key="item.id" type="button" class="btn btn-secondary w-full break-all"
+          @click="openVideo(item, incoming)">{{ item.name }} →</button>
+        <button type="button" class="btn btn-secondary" @click="createForVideo">{{ t('video.createInstead') }}</button>
+      </div>
+    </BaseDialog>
+    <VideoDialog v-if="videoKey" :api-key="videoKey" :offers="offers.filter(o => o.group_id === videoKey?.group_id)"
+      :initial-model="chosenModel" :initial-resolution="chosenResolution" @close="videoKey = null" />
 
     <!-- Use Key Modal -->
     <UseKeyModal
@@ -1346,6 +1396,10 @@
 </template>
 
 <script setup lang="ts">
+import { inject } from 'vue'
+import { routeLocationKey } from 'vue-router'
+import { useVideoDirectory, type Offer } from '@/features/video/directory'
+import VideoGuide from '@/features/video/VideoGuide.vue'
 import { supportsVideo } from '@/features/video/pricing'
 import VideoDialog from '@/features/video/VideoDialog.vue'
 	import { ref, reactive, computed, nextTick, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
@@ -1754,10 +1808,110 @@ const createProviderOptions = computed(() => KEY_GROUP_PROVIDERS.map((value) => 
   count: groups.value.filter((group) => getKeyGroupProvider(group.platform) === value).length
 })))
 
+const purposes = ['general', 'imageUse', 'videoUse'] as const
+const purpose = ref<typeof purposes[number]>('general')
+const route = inject(routeLocationKey, null)
+const { offers, busy: directoryBusy, failed: directoryFailed, reload } = useVideoDirectory(computed(() => true))
+const matching = ref(false)
+const matches = ref<ApiKey[]>([])
+const matchError = ref('')
+const incoming = ref<Offer>()
+const createdOffer = ref<Offer>()
+const fromPlaza = ref(false)
+const chosenModel = ref('')
+const chosenResolution = ref('')
+const formOffers = computed(() => offers.value.filter(o => o.group_id === formData.value.group_id))
 const formGroupOptions = computed(() => showEditModal.value
   ? groupOptions.value
-  : groupOptions.value.filter((group) => getKeyGroupProvider(group.platform) === createProvider.value)
+  : groupOptions.value.filter(group => {
+    if (purpose.value === 'videoUse') return offers.value.some(o => o.group_id === group.value)
+    if (purpose.value === 'imageUse') return groups.value.some(g => g.id === group.value && g.allow_image_generation)
+    return getKeyGroupProvider(group.platform) === createProvider.value
+  })
 )
+
+function setPurpose(value: typeof purpose.value) {
+  if (value === purpose.value) return
+  purpose.value = value
+  formData.value.aggregate = false
+  formData.value.group_ids = []
+  formData.value.group_id = null
+  fromPlaza.value = false
+}
+watch(formGroupOptions, options => {
+  if (showEditModal.value || purpose.value === 'general') return
+  if (!options.some(g => g.value === formData.value.group_id)) {
+    formData.value.group_id = options.length === 1 ? options[0].value : null
+  }
+}, { immediate: true })
+
+function canGenerate(key: ApiKey) {
+  return supportsVideo(key, groups.value) && offers.value.some(o => o.group_id === key.group_id) &&
+    (!key.expires_at || Date.parse(key.expires_at) > Date.now()) && (!key.quota || key.quota_used < key.quota)
+}
+
+let lookup: AbortController | undefined
+function dismissMatch() {
+  lookup?.abort()
+  matching.value = false
+  matches.value = []
+  matchError.value = ''
+}
+
+function openVideo(key: ApiKey, offer?: Offer) {
+  if (!canGenerate(key)) return
+  dismissMatch()
+  createdKey.value = null
+  chosenModel.value = offer?.model ?? ''
+  chosenResolution.value = offer && offer.model === route?.query.video && typeof route.query.resolution === 'string'
+    ? route.query.resolution : ''
+  videoKey.value = key
+}
+
+function createForVideo() {
+  if (!incoming.value) return
+  const noKey = !matches.value.length
+  dismissMatch()
+  setPurpose('videoUse')
+  fromPlaza.value = noKey
+  formData.value.group_id = incoming.value.group_id
+  formData.value.name = incoming.value.model
+  showCreateModal.value = true
+}
+
+async function matchVideo() {
+  if (typeof route?.query.video !== 'string') return
+  dismissMatch()
+  const offer = offers.value.find(o => o.model === route.query.video && o.group_id === Number(route.query.group))
+  if (!offer || !groups.value.some(g => g.id === offer.group_id)) {
+    matchError.value = directoryFailed.value || groupsFailed.value ? 'video.loadError' : 'video.unavailable'
+    return
+  }
+  incoming.value = offer
+  const controller = lookup = new AbortController()
+  matching.value = true
+  try {
+    const eligible: ApiKey[] = []
+    for (let page = 1; ; page++) {
+      const result = await keysAPI.list(page, 100, { status: 'active', group_id: offer.group_id }, { signal: controller.signal })
+      if (controller.signal.aborted) return
+      eligible.push(...result.items.filter(k => k.group_id === offer.group_id && canGenerate(k)))
+      if (!result.items.length || page >= result.pages || page * result.page_size >= result.total) break
+    }
+    if (eligible.length === 0) createForVideo()
+    else if (eligible.length === 1) openVideo(eligible[0], offer)
+    else matches.value = eligible
+  } catch {
+    if (!controller.signal.aborted) matchError.value = 'video.matchingError'
+  } finally {
+    if (!controller.signal.aborted) matching.value = false
+  }
+}
+async function refreshVideo() {
+  const retryMatch = !!matchError.value
+  await Promise.all([reload(), loadGroups()])
+  if (retryMatch && matchError.value) void matchVideo()
+}
 
 const selectCreateProvider = (provider: KeyGroupProvider) => {
   if (createProvider.value === provider) return
@@ -1767,7 +1921,7 @@ const selectCreateProvider = (provider: KeyGroupProvider) => {
 
 // Also handles groups arriving after the create dialog has already opened.
 watch([showCreateModal, createProviderOptions], ([isOpen, providers], [wasOpen]) => {
-  if (!isOpen) return
+  if (!isOpen || purpose.value !== 'general') return
   if (!wasOpen || !providers.some((provider) => provider.value === createProvider.value && provider.count > 0)) {
     selectCreateProvider(providers.find((provider) => provider.count > 0)?.value ?? 'anthropic')
   }
@@ -2058,6 +2212,10 @@ const cancelDelete = () => {
 
 const handleSubmit = async () => {
   if (submitting.value) return
+  if (purpose.value !== 'general' && (formData.value.aggregate || !formGroupOptions.value.some(g => g.value === formData.value.group_id))) {
+    appStore.showError(t('keys.groupRequired'))
+    return
+  }
   // Validate group_id is required
   if (formData.value.aggregate ? formData.value.group_ids.length < 2 : formData.value.group_id === null) {
     appStore.showError(t(formData.value.aggregate ? 'keys.aggregate.required' : 'keys.groupRequired'))
@@ -2149,6 +2307,7 @@ const handleSubmit = async () => {
       if (onboardingStore.isCurrentStep('[data-tour="key-form-submit"]')) {
         onboardingStore.nextStep(500)
       } else if (result?.key) {
+        createdOffer.value = formOffers.value.find(o => o.model === incoming.value?.model) ?? formOffers.value[0]
         createdKey.value = result
       }
     }
@@ -2191,6 +2350,8 @@ const handleDelete = async () => {
 }
 
 const closeModals = () => {
+  purpose.value = 'general'
+  fromPlaza.value = false
   showCreateModal.value = false
   showEditModal.value = false
   selectedKey.value = null
@@ -2402,10 +2563,17 @@ function formatResetTime(resetAt: string | null): string {
   return `${mins}m`
 }
 
+const groupsReady = ref(false)
+const stopMatching = watch([groupsReady, directoryBusy], ([ready, busy]) => {
+  if (ready && !busy) {
+    stopMatching()
+    void matchVideo()
+  }
+})
 onMounted(() => {
   loadSavedColumns()
   loadApiKeys()
-  loadGroups()
+  void loadGroups().then(() => { groupsReady.value = true })
   loadUserGroupRates()
   loadPublicSettings()
   document.addEventListener('click', closeGroupSelector)
@@ -2413,6 +2581,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  lookup?.abort()
   abortController?.abort()
   ccsModelsController?.abort()
   document.removeEventListener('click', closeGroupSelector)

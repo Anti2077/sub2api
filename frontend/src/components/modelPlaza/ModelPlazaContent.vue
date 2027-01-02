@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-5">
     <ModelServiceNav v-if="embedded" :busy="loading" :failed="error" :model="linkedModel(names)"
-      :summary="error ? t('modelPlaza.loadFailed') : t('serviceRail.models', { count: names.length, groups: filteredGroups.length })" />
+      :summary="error ? t('modelPlaza.loadFailed') : t('serviceRail.models', { count: names.length, groups: visibleGroupCount })" />
     <!-- 页头(独立形态下展示标题;后台形态 AppHeader 已有页面标题) -->
     <div v-if="!embedded" data-smoke-quiet>
       <div class="flex flex-wrap items-center gap-2">
@@ -42,6 +42,12 @@
       <button type="button" class="btn btn-secondary mx-3" @click="$emit('retry')">{{ t('common.tryAgain') }}</button>
     </div>
     <template v-else>
+      <div class="flex flex-wrap gap-1 rounded-xl bg-[var(--well)] p-1 sm:w-fit" role="group" :aria-label="t('video.kind')">
+        <button v-for="kind in kinds" :key="kind" type="button" :aria-pressed="category === kind"
+          class="min-h-11 flex-1 rounded-lg px-2 text-sm font-medium sm:flex-none sm:px-5"
+          :class="category === kind ? 'bg-[var(--panel)] text-[var(--link)] shadow-sm' : 'text-[var(--muted)]'"
+          @click="category = kind">{{ t('video.' + kind) }}</button>
+      </div>
       <!-- 筛选区:平台 → 分组 → 倍率 -->
       <PlazaFilterBar
         class="card p-4"
@@ -61,6 +67,18 @@
         <Icon name="refresh" size="sm" />{{ t('serviceRail.reset') }}
       </button>
 
+      <template v-if="category === 'video' || category === 'all'">
+        <RouterLink v-if="!isAuthenticated && category === 'video'" class="btn btn-primary"
+          :to="{ path: '/login', query: { redirect: '/model-plaza?embedded=1&kind=video' } }">{{ t('video.login') }}</RouterLink>
+        <p v-if="busy && category === 'video'" role="status">{{ t('video.loading') }}</p>
+        <div v-else-if="failed && category === 'video'" role="alert" class="card p-4">
+          {{ t('video.loadError') }}
+          <button type="button" class="btn btn-secondary" @click="reload">{{ t('common.tryAgain') }}</button>
+        </div>
+        <div v-if="visibleOffers.length" class="grid gap-4 lg:grid-cols-2">
+          <VideoOffer v-for="item in visibleOffers" :key="item.group_id + '/' + item.model" :offer="item" />
+        </div>
+      </template>
       <!-- 分组分节的模型清单(默认按生效倍率升序) -->
       <div v-if="filteredGroups.length > 0" v-tide-results="filteredGroups" class="space-y-5">
         <PlazaGroupSection v-for="g in filteredGroups" :key="g.id" :group="g">
@@ -74,19 +92,22 @@
         </PlazaGroupSection>
       </div>
       <div
-        v-else
-        class="rounded-2xl border border-dashed border-gray-300 bg-[var(--panel)] px-5 py-12 text-center text-sm text-[var(--muted)] dark:border-dark-600"
+        v-else-if="!visibleOffers.length && (category !== 'video' || (isAuthenticated && !failed && !busy))"
+        role="status" class="rounded-2xl border border-dashed border-gray-300 bg-[var(--panel)] px-5 py-12 text-center text-sm text-[var(--muted)] dark:border-dark-600"
       >
-        {{ searchActive ? t('modelPlaza.noSearchResult') : t('modelPlaza.empty') }}
+        {{ category === 'video' ? t('video.noOffers') : searchActive ? t('modelPlaza.noSearchResult') : t('modelPlaza.empty') }}
       </div>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { vTideResults } from '@/components/common/tideResults'
+import { routeLocationKey } from 'vue-router'
+import VideoOffer from '@/features/video/VideoOffer.vue'
+import { useVideoDirectory } from '@/features/video/directory'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import Icon from '@/components/icons/Icon.vue'
@@ -116,6 +137,10 @@ const appStore = useAppStore()
 const showChannels = computed(() => props.embedded && isAuthenticated.value && !authStore.isSimpleMode &&
   !appStore.backendModeEnabled && isFeatureFlagEnabled(FeatureFlags.availableChannels))
 
+const route = inject(routeLocationKey, null)
+const kinds = ['all', 'text', 'images', 'video'] as const
+const category = ref<typeof kinds[number]>(route?.query.kind === 'video' ? 'video' : 'all')
+const { offers, busy, failed, reload } = useVideoDirectory(isAuthenticated)
 const selectedPlatform = ref<string>('all')
 const selectedGroupId = ref<number | 'all'>('all')
 const selectedRate = ref<number | 'all'>('all')
@@ -146,17 +171,29 @@ function rowRate(g: ModelPlazaGroup, m: ModelPlazaGroup['models'][number]): numb
   return g.user_rate_multiplier ?? m.model_rate_multiplier ?? g.rate_multiplier
 }
 
+const sources = computed(() => props.response?.groups ?? [])
+const extraGroups = computed(() => [...new Map(offers.value
+  .filter(o => !sources.value.some(g => g.id === o.group_id))
+  .map(o => [o.group_id, { id: o.group_id, name: o.group_name, platform: 'openai', rates: [] as number[] }])).values()])
+const visibleOffers = computed(() => offers.value.filter(o => {
+  if (category.value !== 'video' && category.value !== 'all') return false
+  const group = sources.value.find(g => g.id === o.group_id)
+  return (selectedGroupId.value === 'all' || selectedGroupId.value === o.group_id) &&
+    (selectedPlatform.value === 'all' || selectedPlatform.value === (group?.platform ?? 'openai')) &&
+    (selectedRate.value === 'all' || (group && effectiveRate(group) === selectedRate.value)) && matches(o.model)
+}))
+
 const platforms = computed(() =>
-  [...new Set((props.response?.groups ?? []).map((g) => g.platform).filter(Boolean))].sort()
+  [...new Set([...sources.value, ...extraGroups.value].map((g) => g.platform).filter(Boolean))].sort()
 )
 
 const groupOptions = computed(() =>
-  (props.response?.groups ?? []).map((g) => ({
+  sources.value.map((g) => ({
     id: g.id,
     name: g.name,
     platform: g.platform,
     rates: g.models.map((m) => rowRate(g, m))
-  }))
+  })).concat(extraGroups.value)
 )
 
 /** 全量生效倍率;当前组合下不可用的项由 FilterBar 置灰而非隐藏。 */
@@ -172,7 +209,12 @@ watch(rates, (list) => {
 })
 
 const filteredGroups = computed(() => {
-  let groups = props.response?.groups ?? []
+  let groups = sources.value.map(g => ({ ...g, models: g.models.filter(m => {
+    if (offers.value.some(o => o.group_id === g.id && o.model === m.name)) return false
+    const mode = m.pricing?.billing_mode
+    const kind = mode === 'video' ? 'video' : mode === 'image' ? 'images' : 'text'
+    return category.value === 'all' || category.value === kind
+  }) })).filter(g => g.models.length > 0)
   if (selectedPlatform.value !== 'all') {
     groups = groups.filter((g) => g.platform === selectedPlatform.value)
   }
@@ -195,7 +237,12 @@ const filteredGroups = computed(() => {
     (a, b) => effectiveRate(a) - effectiveRate(b) || a.name.localeCompare(b.name)
   )
 })
-const names = computed(() => [...new Set(filteredGroups.value.flatMap(group => group.models.map(model => model.name)))])
+const visibleGroupCount = computed(() => new Set([
+  ...visibleOffers.value.map(o => o.group_id), ...filteredGroups.value.map(g => g.id)
+]).size)
+const names = computed(() => [...new Set([
+  ...visibleOffers.value.map(o => o.model), ...filteredGroups.value.flatMap(group => group.models.map(model => model.name))
+])])
 </script>
 
 <style scoped>

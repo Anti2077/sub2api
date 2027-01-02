@@ -46,16 +46,36 @@ func (a *videoFakeAccounts) GetByID(_ context.Context, id int64) (*service.Accou
 	return &a.account, nil
 }
 
+type videoFlowSettings struct {
+	service.SettingRepository
+	multiplier string
+}
+
+func (s *videoFlowSettings) GetMultiple(context.Context, []string) (map[string]string, error) {
+	return map[string]string{service.SettingBalanceRechargeMult: s.multiplier, service.SettingRechargeFeeRate: "0"}, nil
+}
+
 type mockVideoVendor struct {
+	settings videoFlowSettings
 	service.HTTPUpstream
-	posts, gets atomic.Int32
-	poll        string
-	postError   error
-	postCode    int
-	onPost      func()
+	muse          bool
+	mediaRequests atomic.Int32
+	posts, gets   atomic.Int32
+	poll          string
+	postError     error
+	postCode      int
+	onPost        func()
 }
 
 func (v *mockVideoVendor) Do(req *http.Request, proxy string, account int64, n int) (*http.Response, error) {
+	if req.URL.Host == "test.r2.cloudflarestorage.com" {
+		if req.Method != "GET" || req.Header.Get("Authorization") != "" || req.Header.Get("Cookie") != "" || req.Header.Get("X-Forwarded-For") != "" || proxy != "" || !service.HTTPUpstreamRedirectsDisabled(req.Context()) || !service.HTTPUpstreamPublicHostsOnly(req.Context()) {
+			return nil, fmt.Errorf("unsafe media request")
+		}
+		v.mediaRequests.Add(1)
+		body := string(routeTestMP4Bytes())
+		return &http.Response{StatusCode: 200, ContentLength: int64(len(body)), Header: http.Header{"Content-Type": {"video/mp4"}, "Set-Cookie": {"private"}, "Location": {"private"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+	}
 	if account != 702 || req.Header.Get("Authorization") != "Bearer mock-upstream" || req.URL.Host != "video.example.org" || req.Header.Get("Idempotency-Key") != "" {
 		return nil, fmt.Errorf("unexpected vendor identity")
 	}
@@ -97,13 +117,39 @@ func newVideoFlow(t *testing.T, db *sql.DB, v *mockVideoVendor) (*gin.Engine, *s
 		keys.keys[name] = &service.APIKey{ID: int64(703 + i), Key: name, UserID: 700, Status: service.StatusActive, GroupID: &gid, Group: group, User: &service.User{ID: 700, Role: service.RoleUser, Status: service.StatusActive, Balance: 6, Concurrency: 5}}
 	}
 	accounts := &videoFakeAccounts{account: service.Account{ID: 702, GroupIDs: []int64{701}, Status: service.StatusActive, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, Schedulable: true, Concurrency: 3, Credentials: map[string]any{"base_url": "https://video.example.org", "api_key": "mock-upstream"}, Extra: map[string]any{service.VideoAdapterExtraKey: map[string]any{"enabled": true, "models": []any{map[string]any{"model": "video-test", "unit": "request", "format": "prompt", "prices": map[string]any{"default": 3}, "costs": map[string]any{"default": 2}}}}}}}
+	if v.muse {
+		group.Name = "Studio"
+		group.IsExclusive = true
+		group.VideoRateIndependent = true
+		group.VideoRateMultiplier = 1
+		for _, key := range keys.keys {
+			key.User.AllowedGroups = []int64{gid}
+		}
+		accounts.account.Extra = map[string]any{service.VideoAdapterExtraKey: map[string]any{"enabled": true, "models": []any{map[string]any{"model": "muse-video-2.0", "unit": "request", "format": "prompt", "prices": map[string]any{"720p": 3, "1080p": 30}, "costs": map[string]any{"720p": 1.60, "1080p": 12}}}}}
+		_, err = db.Exec(`UPDATE accounts SET extra='{"video_adapter":{"enabled":true}}' WHERE id=702`)
+		require.NoError(t, err)
+	}
 	rates := &videoRouteRateRepo{}
-	auth := service.NewAPIKeyService(keys, nil, &videoRouteGroupRepo{groups: map[int64]*service.Group{gid: group}}, nil, rates, nil, cfg)
-	gateway := service.NewOpenAIGatewayService(accounts, nil, nil, nil, nil, rates, nil, cfg, nil, nil, nil, nil, nil, v, nil, nil, nil, nil, nil, nil, nil, nil)
+	auth := service.NewAPIKeyService(keys, &consoleVideoUsers{}, &videoRouteGroupRepo{groups: map[int64]*service.Group{gid: group}}, nil, rates, nil, cfg)
+	v.settings.multiplier = "1"
+	gateway := service.NewOpenAIGatewayService(accounts, nil, nil, nil, nil, rates, nil, cfg, nil, nil, nil, nil, nil, v, nil, nil, nil, nil, nil, nil, service.NewSettingService(&v.settings, cfg), nil)
 	runtime := gateway.ConfigureVideoJobs(repository.NewVideoJobs(db), cipher, nil)
 	t.Cleanup(gateway.CloseOpenAIWSPool)
 	h := &handler.Handlers{Gateway: &handler.GatewayHandler{}, OpenAIGateway: handler.NewOpenAIGatewayHandler(gateway, nil, nil, auth, nil, nil, nil, nil, cfg), AsyncImage: handler.NewAsyncImageHandler(nil, nil)}
 	router := gin.New()
+	registerUserVideoRoutes(router.Group("/api/v1"), h.OpenAIGateway, func(c *gin.Context) {
+		var uid int64
+		switch c.GetHeader("Test-Owner") {
+		case "self":
+			uid = 700
+		case "other":
+			uid = 701
+		}
+		if uid != 0 {
+			c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: uid})
+		}
+		c.Next()
+	})
 	RegisterGatewayRoutes(router, h, middleware.NewAPIKeyAuthMiddleware(auth, nil, cfg), nil, nil, nil, nil, nil, cfg)
 	h.Admin = &handler.AdminHandlers{Account: &adminhandler.AccountHandler{}}
 	authAdmin := middleware.AdminAuthMiddleware(func(c *gin.Context) {

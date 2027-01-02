@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+
 	"github.com/Wei-Shaw/sub2api/internal/pkg/asyncvideo"
 )
 
@@ -14,16 +15,19 @@ var (
 )
 
 type VideoJob struct {
-	ID, Token, Hash, Fingerprint, Model, Resolution, Unit string
-	UserID, KeyID, GroupID, AccountID                     int64
-	Seconds, Attempts                                     int
-	Multiplier                                            float64
-	Quote                                                 asyncvideo.Quote
-	Status                                                asyncvideo.State
-	UpstreamID, Ciphertext                                string
+	ID, Token, Hash, Fingerprint, Model, Resolution, Unit, Ratio string
+	UserID, KeyID, GroupID, AccountID                            int64
+	Seconds, Attempts                                            int
+	Multiplier                                                   float64
+	Quote                                                        asyncvideo.Quote
+	Status                                                       asyncvideo.State
+	UpstreamID, Ciphertext                                       string
 }
 
 type VideoJobs interface {
+	VideoGroupIDs(context.Context) ([]int64, error)
+	ListUserVideoTasks(context.Context, int64, VideoTaskFilter) (VideoTaskPage, error)
+	UserVideoResult(context.Context, int64, string) (VideoJob, error)
 	ListVideoOrders(ctx context.Context, q, status, before string) (VideoOrderPage, error)
 	FindVideo(ctx context.Context, user, key, group int64, id, token string) (VideoJob, error)
 	ReserveVideo(ctx context.Context, j VideoJob) (VideoJob, bool, error)

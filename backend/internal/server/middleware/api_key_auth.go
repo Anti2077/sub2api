@@ -185,7 +185,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		// Async image task polling only reads data that already belongs to the
 		// authenticated key and must remain available after the completed
 		// generation consumes the key's remaining balance.
-		videoRead := c.Request.Method == http.MethodGet && c.FullPath() == "/v1/videos/:request_id" &&
+		videoRead := c.Request.Method == http.MethodGet && (c.FullPath() == "/v1/videos/:request_id" || c.FullPath() == "/v1/videos/:request_id/content") &&
 			strings.HasPrefix(c.Param("request_id"), "vid_") && apiKey.AsyncVideoGroup() &&
 			apiKey.Status != service.StatusAPIKeyExpired && !apiKey.IsExpired()
 		skipBilling := c.Request.URL.Path == "/v1/usage" || videoRead ||

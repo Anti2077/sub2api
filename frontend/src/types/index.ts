@@ -1870,6 +1870,7 @@ export type ImageSizeSource = 'output' | 'input' | 'default' | 'legacy'
 export type ImageSizeBreakdown = Record<string, number>
 
 export interface UsageLog {
+  video_task_id?: string
   id: number
   user_id: number
   api_key_id: number

@@ -15,6 +15,11 @@ export function validId(id: unknown): id is string {
   return typeof id === 'string' && /^[a-zA-Z0-9_-]+$/.test(id) && id !== 'models'
 }
 
+export function mediaPath(id: string, path: unknown, viaKey = false): path is string {
+  return /^vid_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id) &&
+    path === (viaKey ? '/v1/videos/' : '/api/v1/video/tasks/') + id + '/content'
+}
+
 export function serialize(model: VideoModel, text: string, seconds: number, ratio: string, resolution: string, image: string) {
   const base = { model: model.model, ratio, resolution }
   if (model.format === 'prompt') {
@@ -59,7 +64,8 @@ export function videoClient(key: string) {
         throw new Error('Invalid job')
       }
       const { id, status, model, cost, url } = job
-      return { id, status, model, cost, url: status === 'completed' && https(url) && !url.includes(key) ? url : undefined }
+      const allowed = model === 'muse-video-2.0' ? mediaPath(id, url, true) : https(url)
+      return { id, status, model, cost, url: status === 'completed' && allowed && !url.includes(key) ? url : undefined }
     }
   }
 }

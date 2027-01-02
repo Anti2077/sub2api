@@ -13,10 +13,10 @@ import (
 
 type videoJobs struct{ db *sql.DB }
 
-const videoColumns = `id,user_id,api_key_id,group_id,account_id,account_fingerprint,idempotency_key,request_hash,model,resolution,seconds,unit,base_cost,charge,purchase,multiplier,status,COALESCE(upstream_id,''),COALESCE(result_ciphertext,''),attempts`
+const videoColumns = `id,user_id,api_key_id,group_id,account_id,account_fingerprint,idempotency_key,request_hash,model,resolution,seconds,unit,COALESCE(ratio,''),base_cost,charge,purchase,multiplier,status,COALESCE(upstream_id,''),COALESCE(result_ciphertext,''),attempts`
 
 func scanVideo(row *sql.Row) (j service.VideoJob, err error) {
-	err = row.Scan(&j.ID, &j.UserID, &j.KeyID, &j.GroupID, &j.AccountID, &j.Fingerprint, &j.Token, &j.Hash, &j.Model, &j.Resolution, &j.Seconds, &j.Unit, &j.Quote.Base, &j.Quote.Charge, &j.Quote.Purchase, &j.Multiplier, &j.Status, &j.UpstreamID, &j.Ciphertext, &j.Attempts)
+	err = row.Scan(&j.ID, &j.UserID, &j.KeyID, &j.GroupID, &j.AccountID, &j.Fingerprint, &j.Token, &j.Hash, &j.Model, &j.Resolution, &j.Seconds, &j.Unit, &j.Ratio, &j.Quote.Base, &j.Quote.Charge, &j.Quote.Purchase, &j.Multiplier, &j.Status, &j.UpstreamID, &j.Ciphertext, &j.Attempts)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = service.ErrVideoNotFound
 	}
@@ -34,9 +34,9 @@ func (r *videoJobs) ReserveVideo(ctx context.Context, j service.VideoJob) (servi
 	}
 	defer func() { _ = tx.Rollback() }()
 	res, err := tx.ExecContext(ctx, `INSERT INTO async_video_jobs
- (id,user_id,api_key_id,group_id,account_id,account_fingerprint,idempotency_key,request_hash,model,resolution,seconds,unit,base_cost,charge,purchase,multiplier,status,poll_after)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'submitting',now()+interval '2 minutes')
- ON CONFLICT(api_key_id,idempotency_key) DO NOTHING`, j.ID, j.UserID, j.KeyID, j.GroupID, j.AccountID, j.Fingerprint, j.Token, j.Hash, j.Model, j.Resolution, j.Seconds, j.Unit, j.Quote.Base, j.Quote.Charge, j.Quote.Purchase, j.Multiplier)
+ (id,user_id,api_key_id,group_id,account_id,account_fingerprint,idempotency_key,request_hash,model,resolution,seconds,unit,base_cost,charge,purchase,multiplier,ratio,status,poll_after)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,NULLIF($17,''),'submitting',now()+interval '2 minutes')
+ ON CONFLICT(api_key_id,idempotency_key) DO NOTHING`, j.ID, j.UserID, j.KeyID, j.GroupID, j.AccountID, j.Fingerprint, j.Token, j.Hash, j.Model, j.Resolution, j.Seconds, j.Unit, j.Quote.Base, j.Quote.Charge, j.Quote.Purchase, j.Multiplier, j.Ratio)
 	if err != nil {
 		return j, false, err
 	}

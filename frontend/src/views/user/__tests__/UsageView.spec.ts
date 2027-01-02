@@ -160,6 +160,7 @@ function mountUsageView() {
   return mount(UsageView, {
     global: {
       stubs: {
+        VideoTasks: { props: ['initialTask'], template: '<div data-test="tasks">{{ initialTask }}</div>' },
         AppLayout: simpleStub,
         Pagination: true,
         Select: true,
@@ -244,7 +245,7 @@ describe('user UsageView', () => {
       expect(localStorage.getItem(key)).toBeNull()
       await first.get(toggle).trigger('click')
       expect(first.find('#usage-analysis').exists()).toBe(true)
-      await first.findAll('.usage-switch button')[1].trigger('click')
+      await first.findAll('.usage-switch button').find(b => b.text().includes('Error records'))!.trigger('click')
       expect(first.find('#usage-analysis').exists()).toBe(false)
       expect(localStorage.getItem(key)).toBe('true')
       first.unmount()
@@ -309,7 +310,7 @@ describe('user UsageView', () => {
     wrapper.unmount()
   })
 
-  it('counts balance billing as an active choice and keeps the two tabs separate', async () => {
+  it('counts balance billing as an active choice and keeps usage and error filters separate', async () => {
     const wrapper = mountUsageView()
     await flushPromises()
     const toggle = wrapper.get('.usage-filter-toggle')
@@ -319,7 +320,7 @@ describe('user UsageView', () => {
     billing.vm.$emit('update:modelValue', 0)
     await flushPromises()
     expect(toggle.text()).toContain('1')
-    await wrapper.findAll('.usage-switch button')[1].trigger('click')
+    await wrapper.findAll('.usage-switch button').find(b => b.text().includes('Error records'))!.trigger('click')
     expect(toggle.text()).not.toContain('1')
     expect(wrapper.findAllComponents(Select).every(field => field.props('ariaLabel'))).toBe(true)
     await wrapper.findAll('.usage-switch button')[0].trigger('click')
@@ -348,6 +349,22 @@ describe('user UsageView', () => {
     await wrapper.get('.usage-switch button').trigger('click')
     await flushPromises()
     expect(getStats).toHaveBeenCalledWith(expect.objectContaining({ start_date: '2026-03-01', end_date: '2026-03-08' }))
+    wrapper.unmount()
+  })
+
+  it('opens linked tasks independently of error access and avoids loading usage totals', async () => {
+    appStoreState.cachedPublicSettings = { allow_user_view_error_requests: false }
+    Object.assign(locationQuery, { tab: 'video', task: 'vid_demo' })
+    const wrapper = mountUsageView()
+    await flushPromises()
+    expect(wrapper.get('[data-test="tasks"]').text()).toBe('vid_demo')
+    expect(wrapper.findAll('.usage-switch button')).toHaveLength(2)
+    expect(wrapper.find('.usage-filter-toggle').exists()).toBe(false)
+    expect(query).not.toHaveBeenCalled()
+    expect(getStats).not.toHaveBeenCalled()
+    expect(listMyErrorRequests).not.toHaveBeenCalled()
+    await wrapper.get('.usage-switch button').trigger('click')
+    expect(wrapper.find('.usage-filter-toggle').exists()).toBe(true)
     wrapper.unmount()
   })
 
