@@ -318,6 +318,12 @@ function animateLimits() {
 
 // ==================== Computed Data ====================
 
+// Wallet responses have a balance and a fixed server label. Subscription names are user data.
+function planLabel(data: { balance?: number; planName?: string; subscription?: unknown }) {
+  if (!data.subscription && data.balance != null) return t('keyUsage.walletBalance')
+  return data.planName || t('keyUsage.walletBalance')
+}
+
 const statusInfo = computed(() => {
   const data = resultData.value
   if (!data) return null
@@ -337,7 +343,7 @@ const statusInfo = computed(() => {
   }
 
   return {
-    label: data.planName || t('keyUsage.walletBalance'),
+    label: planLabel(data),
     statusText: t('keyUsage.active'),
     isActive: true,
   }
@@ -446,7 +452,7 @@ const detailRows = computed<DetailRow[]>(() => {
     rows.push({
       // 订阅功能关闭后这一行只会是「钱包余额」，标签改用不带「订阅」字样的「计费方式」。
       label: subscriptionFeatureEnabled.value ? t('keyUsage.subscriptionType') : t('keyUsage.billingType'),
-      value: data.planName || t('keyUsage.walletBalance'), valueClass: '',
+      value: planLabel(data), valueClass: '',
     })
 
     if (data.subscription) {
@@ -498,9 +504,12 @@ const usageStatCells = computed<StatCell[]>(() => {
 
   const today = usage.today || {}
   const total = usage.total || {}
+  // Today/total lack a media discriminator. Only inherit the display unit when
+  // typed historical rows cover the entire key, including zero-charge requests.
+  const mediaOnly = coversMediaHistory(total, dailyUsageRows.value)
 
   return [
-    { label: t('keyUsage.todayCost'), value: settledCharge(today) },
+    { label: t('keyUsage.todayCost'), value: settledCharge(today, mediaOnly) },
     { label: t('keyUsage.todayRequests'), value: fmtNum(today.requests) },
     { label: t('keyUsage.todayInputTokens'), value: fmtNum(today.input_tokens) },
     { label: t('keyUsage.todayOutputTokens'), value: fmtNum(today.output_tokens) },
@@ -508,7 +517,7 @@ const usageStatCells = computed<StatCell[]>(() => {
     { label: t('keyUsage.todayCacheCreation'), value: fmtNum(today.cache_creation_tokens) },
     { label: t('keyUsage.todayCacheRead'), value: fmtNum(today.cache_read_tokens) },
     { label: t('keyUsage.rpmTpm'), value: `${usage.rpm || 0} / ${usage.tpm || 0}` },
-    { label: t('keyUsage.totalCost'), value: settledCharge(total) },
+    { label: t('keyUsage.totalCost'), value: settledCharge(total, mediaOnly) },
     { label: t('keyUsage.totalRequests'), value: fmtNum(total.requests) },
     { label: t('keyUsage.totalInputTokens'), value: fmtNum(total.input_tokens) },
     { label: t('keyUsage.totalOutputTokens'), value: fmtNum(total.output_tokens) },
@@ -542,10 +551,27 @@ const showDailyUsage = computed(() => Boolean(resultData.value && Array.isArray(
 // ==================== Utility Functions ====================
 
 // Standard cost is not a settlement, even for untyped or mixed aggregates.
-function settledCharge(row: MediaUsage) {
+function coversMediaHistory(total: MediaUsage & { requests?: number }, days: DailyUsageRow[]) {
+  if (!days.length || !Number.isSafeInteger(total.requests) || total.billing_mode || total.media_type) return false
+  const kind = usageMedia(days[0])
+  const unit = days[0].unit
+  if (!kind || !usageUnit(days[0], t)) return false
+  let requests = 0
+  let actual = 0
+  for (const day of days) {
+    if (usageMedia(day) !== kind || day.unit !== unit || !Number.isSafeInteger(day.requests) || day.requests <= 0 ||
+        day.actual_cost == null || !Number.isFinite(day.actual_cost) || day.actual_cost < 0) return false
+    requests += day.requests
+    actual += day.actual_cost
+  }
+  return requests === total.requests && total.actual_cost != null && Math.abs(actual - total.actual_cost) < 1e-9
+}
+
+function settledCharge(row: MediaUsage, mediaOnly = false) {
   const amount = row.actual_cost
   if (amount == null || !Number.isFinite(amount) || amount < 0) return '—'
-  return usageMedia(row) ? usageCharge(amount, t) : usd(amount)
+  return usageMedia(row) || (mediaOnly && !row.billing_mode && !row.media_type)
+    ? usageCharge(amount, t) : usd(amount)
 }
 
 function usd(value: number | null | undefined): string {

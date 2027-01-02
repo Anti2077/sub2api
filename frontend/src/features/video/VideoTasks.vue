@@ -66,6 +66,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { useMediaBalance } from '@/features/media/balance'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiClient } from '@/api/client'
@@ -84,6 +85,7 @@ interface Task {
   unit?: 'second' | 'request'
   variant_id?: string; resolution: string; seconds: number; ratio?: string; created_at: string; url?: string; expires_at?: string | number
 }
+const refreshBalance = useMediaBalance()
 const props = defineProps<{ keys: ApiKey[]; initialTask?: string; initialKey?: number }>()
 const { t, locale } = useI18n()
 const status = ref('')
@@ -141,6 +143,7 @@ async function load(number: number) {
           (!status.value || r.status === status.value))) throw new Error('Invalid tasks')
     rows.value = data.items
     total.value = data.total
+    if (data.items.some(r => r.status === 'completed' || r.status === 'failed')) refreshBalance()
   } catch {
     if (!controller.signal.aborted) failed.value = true
   } finally {

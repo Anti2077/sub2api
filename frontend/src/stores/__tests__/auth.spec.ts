@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
+import { computed } from 'vue'
+import { useMediaBalance } from '@/features/media/balance'
 import { useAuthStore } from '@/stores/auth'
 
 // Mock authAPI
@@ -72,6 +74,22 @@ describe('useAuthStore', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('refreshes the shared balance after reservation and settlement without reloading', async () => {
+    mockLogin.mockResolvedValueOnce({ ...fakeAuthResponse, user: { ...fakeUser, balance: 6 } })
+    const store = useAuthStore()
+    await store.login({ email: fakeUser.email, password: 'test' })
+    const displayed = computed(() => [store.user?.balance, store.user?.frozen_balance])
+    const refresh = useMediaBalance()
+    expect(displayed.value[0]).toBe(6)
+    for (const frozen of [0.57, 0]) {
+      mockGetCurrentUser.mockResolvedValueOnce({ data: { ...fakeUser, balance: 5.43, frozen_balance: frozen } })
+      refresh()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(displayed.value).toEqual([5.43, frozen])
+      expect(JSON.parse(localStorage.getItem('auth_user')!).balance).toBe(5.43)
+    }
   })
 
   // --- login ---

@@ -6,6 +6,7 @@ import VideoDialog from '../VideoDialog.vue'
 import { https } from '../pricing'
 import { videoClient } from '../client'
 
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAuthenticated: false }) }))
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({ t: (key: string, values?: object) => key + (values ? JSON.stringify(values) : '') })
 }))

@@ -120,11 +120,11 @@ export function dimensions(v: Variant, t: Translate) {
     v.seconds && v.seconds + ' s'].filter(Boolean).join(' · ')
 }
 export function quote(v: Sale, t: Translate) {
-  const cny = +v.total_cny.toFixed(2) === v.total_cny ? v.total_cny.toFixed(2) : credits(v.total_cny)
-  const suffix = ' / ' + t('video.units.' + v.unit)
   const balance = ' ' + t('video.balance')
-  if (v.unit !== 'second' && v.total_cost === v.price && v.total_cny === v.price) return '¥' + cny + suffix
-  return credits(v.price) + balance + suffix + ' · ' + t('video.sum') + ' ¥' + cny + ' (' + credits(v.total_cost) + balance + ')'
+  const rate = credits(v.price) + balance + ' / ' + t('video.units.' + v.unit)
+  return v.unit === 'second' || v.price !== v.total_cost
+    ? rate + ' · ' + t('video.sum') + ' ' + credits(v.total_cost) + balance
+    : rate
 }
 export function assetLabel(a: AssetRule, t: Translate) {
   return [t('video.roles.' + a.role) + ' · ' + t('video.types.' + a.type),

@@ -174,6 +174,30 @@ describe('KeyUsageView daily detail', () => {
   })
 
   it.each([
+    { count: 1, amount: 0.57, expected: '0.57 video.balance' },
+    { count: 1, amount: 0, expected: '0 video.balance' },
+    { count: 1, amount: null, expected: '—' },
+    { count: 2, amount: 0.57, expected: '$0.57' }
+  ])('localizes the wallet and checks aggregate coverage %#', async ({ count, amount, expected }) => {
+    const stats = { requests: count, actual_cost: amount, cost: 9 }
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({
+      mode: 'unrestricted', planName: '钱包余额', balance: 5.43, remaining: 5.43, isValid: true,
+      usage: { today: stats, total: stats },
+      daily_usage: [{ date: '2027-01-02', requests: 1, media_type: 'video', unit: 'second', actual_cost: amount }]
+    }) } as Response)
+    const w = mount(KeyUsageView, { global: { stubs: { RouterLink: true, LocaleSwitcher: true, Icon: true } } })
+    await w.get('input').setValue('synthetic')
+    await w.get('input').trigger('keydown.enter')
+    await flushPromises()
+    expect(w.text()).not.toContain('钱包余额')
+    expect(w.text()).toContain('Wallet Balance')
+    for (const label of ['Today Cost', 'Total Cost']) {
+      expect(w.text().replace(/\s+/g, '')).toContain(label.replace(' ', '') + expected.replace(' ', ''))
+    }
+    w.unmount()
+  })
+
+  it.each([
     { label: 'null', fields: { actual_cost: null }, expected: '—' },
     { label: 'absent', fields: {}, expected: '—' },
     { label: 'zero', fields: { actual_cost: 0 }, expected: '$0.00' },

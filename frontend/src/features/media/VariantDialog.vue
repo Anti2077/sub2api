@@ -61,6 +61,7 @@
   </BaseDialog>
 </template>
 <script setup lang="ts">
+import { useMediaBalance } from '@/features/media/balance'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -74,6 +75,7 @@ import { assetLabel, dimensions, matchesKey, material, options, payload, quote }
 import MediaIcon from './MediaIcon.vue'
 import VariantPicker from './VariantPicker.vue'
 
+const refreshBalance = useMediaBalance()
 const props = defineProps<{ apiKey: ApiKey; products: Product[]; initialModel: string; initialVariant?: string }>()
 const emit = defineEmits<{close: []}>()
 const { t } = useI18n()
@@ -203,6 +205,7 @@ async function submit() {
       if (!img.naturalWidth || !img.naturalHeight || (/^\d+x\d+$/.test(v.size!) && v.size !== img.naturalWidth + 'x' + img.naturalHeight)) throw new Error()
       fileName.value = type === 'jpeg' ? 'image.jpg' : 'image.' + type
       picture.value = img.src
+      refreshBalance()
       history.save('')
     } else {
       const result = await videoClient(key.key).job(controller.signal, { uuid, body, expected })
@@ -210,6 +213,7 @@ async function submit() {
       job.value = result
       posted.value = result.id
       history.save(result.id)
+      refreshBalance()
     }
   } catch (e) {
     if (e instanceof VideoPriceChanged) {

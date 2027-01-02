@@ -94,9 +94,5 @@ export function priceLabel(o: Product, size: string, t: (k: string) => string) {
   const price = amount(o, size)
   if (!sizes(o).includes(size) || !Number.isFinite(price)) return t('video.noQuote')
   const label = credits(price) + ' ' + t('video.balance')
-  const currency = o.price_cny && new Set(Object.values(o.prices)).size === 1
-    ? '¥' + (o.unit === 'image' && o.price_cny < 1 && +o.price_cny.toFixed(2) === o.price_cny
-      ? o.price_cny.toFixed(2) : credits(o.price_cny)) : ''
-  return (currency ? currency + (o.price_cny === price ? '' : ' (' + label + ')') : label) +
-    ' / ' + t('video.units.' + o.unit)
+  return label + ' / ' + t('video.units.' + o.unit)
 }

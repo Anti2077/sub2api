@@ -20,10 +20,10 @@ describe('media catalogs', () => {
       expect(validImage({ ...image, ...change } as ImageOffer)).toBe(false)
     }
   })
-  it('respects billing units and only combines equal prices', () => {
-    expect(priceLabel(image, 'wide', t)).toBe('¥0.20 / image')
+  it('shows only the billed credits even when retail CNY differs', () => {
+    expect(priceLabel(image, 'wide', t)).toBe('0.2 balance / image')
     expect(priceLabel({ ...image, price_cny: undefined }, 'wide', t)).toBe('0.2 balance / image')
-    expect(priceLabel({ ...image, price_cny: 0.3 }, 'wide', t)).toBe('¥0.30 (0.2 balance) / image')
+    expect(priceLabel({ ...image, price_cny: 0.3 }, 'wide', t)).toBe('0.2 balance / image')
     expect(priceLabel(video, '1080p', t)).toBe('0.1 balance / second')
     expect(credits(video.prices.default!, 7)).toBe('0.7')
     expect(validOffer(video)).toBe(true)

@@ -98,6 +98,7 @@
 </template>
 
 <script setup lang="ts">
+import { useMediaBalance } from '@/features/media/balance'
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -109,6 +110,7 @@ import { lastSubmission, serialize, validId, videoClient, type Job, type Submiss
 import { credits, https, legacyChoices, legacyDefaults, type VideoModel } from './pricing'
 
 import type { Offer } from './directory'
+const refreshBalance = useMediaBalance()
 const props = defineProps<{ apiKey: ApiKey; offers?: Offer[]; initialModel?: string; initialResolution?: string }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
@@ -249,6 +251,7 @@ async function run(input: string | Submission, delay = 2000) {
   try {
     const result = await client.job(controller.signal, input)
     if (controller !== request) return
+    if (posting.value || result.status === 'completed' || result.status === 'failed') refreshBalance()
     job.value = result
     if (posting.value) pending.value = ''
     if (!pending.value) history.save(result.id)

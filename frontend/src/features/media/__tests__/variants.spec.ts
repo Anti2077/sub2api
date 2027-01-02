@@ -8,6 +8,11 @@ import type { ApiKey } from '@/types'
 import VideoOffer from '../../video/VideoOffer.vue'
 import VariantDialog from '../VariantDialog.vue'
 import video from '@/i18n/locales/zh/video'
+import english from '@/i18n/locales/en/video'
+import { usageCharge } from '../usage'
+
+const refreshUser = vi.hoisted(() => vi.fn(async () => undefined))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAuthenticated: true, refreshUser }) }))
 
 const base = { id: 'a', mode: 'text_to_video', ratio: '16:9', seconds: 7, assets: [], resolution: '768p',
   unit: 'second', price: 0.2, total_cost: 1.4, total_cny: 1.1, available: true } as Variant
@@ -59,7 +64,7 @@ describe('bound media combinations', () => {
     w = mount(VideoOffer, { props: { offer: normalizeRow(vid) }, global })
     expect(w.text()).not.toContain('内部线路')
     expect(w.text()).toContain('售价待定')
-    expect(w.text()).toContain('¥1.10')
+    expect(w.text()).toContain('1.4 余额')
     await w.get('[data-field=resolution]').setValue('2K')
     expect(w.get('[data-field=ratio]').text()).toBe('21:9')
     expect(w.get('[data-field=seconds]').text()).toBe('10 s')
@@ -125,7 +130,8 @@ describe('bound media combinations', () => {
     reply({ data: [product] })
     reply(image ? {} : { error: { code: 'video_price_changed' } }, 412)
     await review()
-    expect(w.text()).toContain(String(spec.total_cny))
+    expect(w.text()).toContain(String(spec.total_cost) + ' 余额')
+    expect(w.text()).not.toContain(String(spec.total_cny))
     const confirm = w.get('[data-testid=confirm]')
     await Promise.all([confirm.trigger('click'), confirm.trigger('click')])
     await flushPromises()
@@ -149,6 +155,7 @@ describe('bound media combinations', () => {
     expect(send).toHaveBeenCalledTimes(2)
   })
   it('submits the full frame pair once after key verification with exact total', async () => {
+    refreshUser.mockClear()
     open(vid, 'c')
     reply({ data: [vid] })
     reply({ id: 'vid_11111111-1111-4111-8111-111111111111', model: 'sample', status: 'queued', cost: 1.4 })
@@ -167,6 +174,7 @@ describe('bound media combinations', () => {
     expect(JSON.parse(init.body)).toMatchObject({ variant_id: 'c', duration: '7', resolution: '4K',
       assets: [{ role: 'first_frame' }, { role: 'last_frame' }] })
     expect(init.headers['X-Video-Expected-Cost']).toBe('1.4')
+    expect(refreshUser).toHaveBeenCalledTimes(1)
     expect(w.text()).toContain('排队中')
     expect(w.html()).not.toContain(key.key)
   })
@@ -245,7 +253,7 @@ describe('configuration contract with one required reference', () => {
     reply({ data: [row] })
     reply({ error: { code: 'video_price_changed' } }, 412)
     await review()
-    expect(w.text()).toContain(image ? '¥0.47' : '¥0.57')
+    expect(w.text()).toContain(image ? '0.47 余额' : '0.57 余额')
     expect(w.html()).not.toMatch(/private-|purchase_fen|内部线路/)
     await w.get('[data-testid=confirm]').trigger('click')
     await flushPromises()
@@ -273,4 +281,17 @@ describe('configuration contract with one required reference', () => {
       expect(send).toHaveBeenCalledTimes(1)
       expect(w.find('[data-testid=confirm]').exists()).toBe(false)
     })
+})
+
+it.each([
+  { messages: video, rate: '0.19 余额 / 秒', settled: '0.57 余额' },
+  { messages: english, rate: '0.19 credits / sec', settled: '0.57 credits' }
+])('matches the review and recorded charge in both locales %#', ({ messages, rate, settled }) => {
+  const i18n = createI18n({ legacy: false, locale: 'test', messages: { test: { video: messages } } })
+  const t = (key: string) => i18n.global.t(key)
+  const spec = options(normalizeRow(loginRow(fixtures[1]) as Product))[0]
+  expect(quote(spec, t)).toContain(rate)
+  expect(quote(spec, t)).toContain(settled)
+  expect(quote(spec, t)).not.toMatch(/[¥$]/)
+  expect(usageCharge(0.57, t)).toBe(settled)
 })

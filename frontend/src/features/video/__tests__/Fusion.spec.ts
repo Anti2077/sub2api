@@ -12,7 +12,8 @@ import type { ApiKey } from '@/types'
 const get = vi.hoisted(() => vi.fn())
 vi.mock('@/api/client', () => ({ apiClient: { get } }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({}) }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAuthenticated: true }) }))
+const refreshUser = vi.hoisted(() => vi.fn(async () => undefined))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAuthenticated: true, refreshUser }) }))
 vi.mock('vue-i18n', async () => ({ ...await vi.importActual<typeof import('vue-i18n')>('vue-i18n'), useI18n: () => ({
   t: (key: string, values?: object) => key + (values ? JSON.stringify(values) : ''), locale: { value: 'zh' }
 }) }))
@@ -114,6 +115,7 @@ describe('video purchase flow', () => {
     await flushPromises()
     resolve({ data: { items: [], total: 0 } })
     await flushPromises()
+    expect(refreshUser).toHaveBeenCalled()
     expect(wrapper.text()).toContain('video.unsafe')
     expect(wrapper.html()).not.toContain('javascript:')
     await wrapper.findAll('input')[1].setValue('sk-secret')
@@ -135,7 +137,7 @@ describe('public media declarations', () => {
   it.each(fixtures)('shows one read-only $model retail listing without format, keeping ordinary models', async m => {
     await show([{ ...m, name: m.model, brand: 'private-brand', purchase_fen: 37 }], [])
     expect(wrapper.findAll('article')).toHaveLength(1)
-    expect(wrapper.get('article').text()).toContain(m.media_type === 'image' ? '¥0.47' : '¥0.57')
+    expect(wrapper.get('article').text()).toContain(m.media_type === 'image' ? '0.47 video.balance' : '0.57 video.balance')
     expect(wrapper.find('article a').exists()).toBe(false)
     expect(wrapper.get('aside').text()).toContain('ordinary')
     expect(wrapper.get('aside').text()).not.toContain(m.model)
