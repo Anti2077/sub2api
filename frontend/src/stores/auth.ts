@@ -459,7 +459,7 @@ export const useAuthStore = defineStore('auth', () => {
    * @returns Promise resolving to the updated user
    * @throws Error if not authenticated or request fails
    */
-  async function refreshUser(): Promise<User> {
+  async function refreshUser(signal?: AbortSignal): Promise<User> {
     if (!token.value) {
       throw new Error('Not authenticated')
     }
@@ -486,7 +486,10 @@ export const useAuthStore = defineStore('auth', () => {
     }
 
     try {
-      const response = await authAPI.getCurrentUser(avatarVersion)
+      const response = await (signal
+        ? authAPI.getCurrentUser(avatarVersion, signal)
+        : authAPI.getCurrentUser(avatarVersion))
+      signal?.throwIfAborted()
       if (!isSameSession(response.data.id)) throw sessionChangedError()
       // Keep a local profile edit, but let a later read replace an earlier read.
       if (user.value && user.value !== cachedUser && user.value !== lastProfileUser) return user.value
@@ -581,6 +584,10 @@ export const useAuthStore = defineStore('auth', () => {
     logout,
     checkAuth,
     refreshUser,
+    captureSession() {
+      const version = sessionVersion
+      return () => version === sessionVersion && isAuthenticated.value
+    },
     setPendingAuthSession,
     clearPendingAuthSession
   }

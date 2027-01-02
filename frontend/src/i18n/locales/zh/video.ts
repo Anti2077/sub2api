@@ -10,6 +10,7 @@ export default {
   links: '每行填写一个可访问的 HTTPS 链接。请勿包含密钥，文件规格由服务端复核。',
   badAssets: '请按数量要求填写有效的 HTTPS 素材链接。', verifying: '正在核对密钥权限和费用…',
   verifyFailed: '无法核对密钥报价，未提交。请重试。', saveImage: '保存图片',
+  syncingBalance: '图片已生成，正在刷新余额…', checkUsage: '暂未确认本次扣费，请查看使用记录。无需重新生成。',
   imageCharge: '确认后将提交一次计费请求。请保持窗口打开，返回图片后及时保存。',
   balance: '余额', units: { image: '张', second: '秒', request: '单' },
   expired: '视频已过期，无法再下载。', imageKey: '使用「{group}」密钥，携带 Authorization: Bearer YOUR_API_KEY。',

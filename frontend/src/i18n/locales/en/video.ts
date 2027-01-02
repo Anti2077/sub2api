@@ -10,6 +10,7 @@ export default {
   links: 'Enter one accessible HTTPS URL per line. Omit credentials. File limits are checked by the service.',
   badAssets: 'Check the number of URLs and use valid HTTPS links.', verifying: 'Checking key permissions and price…',
   verifyFailed: 'Could not verify price. Nothing sent. Please retry.', saveImage: 'Save image',
+  syncingBalance: 'Image ready. Refreshing balance…', checkUsage: 'Charge not yet confirmed. Check Usage without generating again.',
   imageCharge: 'Confirm to place one paid order. Keep this window open and save the returned image.',
   balance: 'credits', units: { image: 'image', second: 'sec', request: 'job' },
   expired: 'This video has expired and is no longer available for download.', imageKey: 'Use a key for {group} with Authorization: Bearer YOUR_API_KEY.',

@@ -192,8 +192,9 @@ export async function register(userData: RegisterRequest): Promise<AuthResponse>
  * Get current authenticated user
  * @returns User profile data
  */
-export async function getCurrentUser(avatarVersion?: string) {
+export async function getCurrentUser(avatarVersion?: string, signal?: AbortSignal) {
   return apiClient.get<CurrentUserResponse>('/auth/me', {
+    signal,
     params: avatarVersion ? { avatar_version: avatarVersion } : undefined
   })
 }

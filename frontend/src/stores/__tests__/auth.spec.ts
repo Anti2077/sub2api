@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { computed } from 'vue'
-import { useMediaBalance } from '@/features/media/balance'
+import { computed, effectScope } from 'vue'
+import { useImageBalance, useMediaBalance } from '@/features/media/balance'
 import { useAuthStore } from '@/stores/auth'
 
 // Mock authAPI
@@ -93,6 +93,72 @@ describe('useAuthStore', () => {
   })
 
   // --- login ---
+  async function imageSession() {
+    mockLogin.mockResolvedValueOnce({ ...fakeAuthResponse, user: { ...fakeUser, balance: 5.43 } })
+    const store = useAuthStore()
+    await store.login({ email: fakeUser.email, password: 'test' })
+    const scope = effectScope()
+    const { sync, status } = scope.run(useImageBalance)!
+    return { store, scope, sync, status }
+  }
+
+  it('reads past an old image balance, failed read and unrelated credit without computing a charge', async () => {
+    const { store, scope, sync, status } = await imageSession()
+    const profile = (balance: number) => ({ data: { ...fakeUser, balance } })
+    mockGetCurrentUser.mockResolvedValueOnce(profile(5.43)).mockRejectedValueOnce({ status: 503 })
+      .mockResolvedValueOnce(profile(6.43)).mockResolvedValueOnce(profile(6.23))
+    sync()
+    sync()
+    await vi.advanceTimersByTimeAsync(1800)
+    expect(store.user?.balance).toBe(6.43)
+    expect(status.value).toBe('syncingBalance')
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(store.user?.balance).toBe(6.23)
+    expect(status.value).toBe('')
+    expect(mockGetCurrentUser).toHaveBeenCalledTimes(4)
+    scope.stop()
+  })
+
+  it.each(['zero', 'failed'])('bounds image reads without inventing a debit for %s', async mode => {
+    const { store, scope, sync, status } = await imageSession()
+    for (let i = 0; i < 4; i++) {
+      if (mode === 'zero') mockGetCurrentUser.mockResolvedValueOnce({ data: { ...fakeUser, balance: 5.43 } })
+      else mockGetCurrentUser.mockRejectedValueOnce({ status: 503 })
+    }
+    sync()
+    await vi.advanceTimersByTimeAsync(12000)
+    expect(status.value).toBe('checkUsage')
+    expect(mockGetCurrentUser).toHaveBeenCalledTimes(4)
+    expect(store.user?.balance).toBe(5.43)
+    scope.stop()
+  })
+
+  it.each(['timeout', 'unmount', 'logout'])('aborts image read on %s and ignores late responses', async mode => {
+    const { store, scope, sync, status } = await imageSession()
+    const late = delayProfile()
+    sync()
+    const signal = mockGetCurrentUser.mock.calls[0][1]
+    if (mode === 'unmount') scope.stop()
+    if (mode === 'logout') await store.logout()
+    await vi.advanceTimersByTimeAsync(8000)
+    expect(signal.aborted).toBe(true)
+    late.resolve({ data: { ...fakeUser, balance: 1 } })
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(status.value).toBe(mode === 'timeout' ? 'checkUsage' : '')
+    expect(mockGetCurrentUser).toHaveBeenCalledTimes(1)
+    expect(store.user?.balance).toBe(mode === 'logout' ? undefined : 5.43)
+    scope.stop()
+  })
+
+  it('does not read for another login while an image is decoding', async () => {
+    const { store, sync, scope } = await imageSession()
+    mockLogin.mockResolvedValueOnce(fakeAuthResponse)
+    await store.login({ email: fakeUser.email, password: 'test' })
+    sync()
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(mockGetCurrentUser).not.toHaveBeenCalled()
+    scope.stop()
+  })
 
   describe('login', () => {
     it('成功登录后设置 token 和 user', async () => {

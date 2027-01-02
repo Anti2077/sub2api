@@ -7,6 +7,7 @@
       <template v-if="posted">
         <code class="block select-all">{{ posted }}</code>
         <template v-if="picture">
+          <p v-if="balanceStatus" role="status">{{ t('video.' + balanceStatus) }}</p>
           <img :src="picture" :alt="model" class="max-h-[50vh] w-full rounded-xl object-contain" />
           <a :href="picture" :download="fileName" class="btn btn-primary">{{ t('video.saveImage') }}</a>
         </template>
@@ -61,7 +62,7 @@
   </BaseDialog>
 </template>
 <script setup lang="ts">
-import { useMediaBalance } from '@/features/media/balance'
+import { useImageBalance, useMediaBalance } from '@/features/media/balance'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
@@ -76,6 +77,7 @@ import MediaIcon from './MediaIcon.vue'
 import VariantPicker from './VariantPicker.vue'
 
 const refreshBalance = useMediaBalance()
+const { sync, status: balanceStatus } = useImageBalance()
 const props = defineProps<{ apiKey: ApiKey; products: Product[]; initialModel: string; initialVariant?: string }>()
 const emit = defineEmits<{close: []}>()
 const { t } = useI18n()
@@ -205,7 +207,7 @@ async function submit() {
       if (!img.naturalWidth || !img.naturalHeight || (/^\d+x\d+$/.test(v.size!) && v.size !== img.naturalWidth + 'x' + img.naturalHeight)) throw new Error()
       fileName.value = type === 'jpeg' ? 'image.jpg' : 'image.' + type
       picture.value = img.src
-      refreshBalance()
+      sync()
       history.save('')
     } else {
       const result = await videoClient(key.key).job(controller.signal, { uuid, body, expected })

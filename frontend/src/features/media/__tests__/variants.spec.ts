@@ -12,7 +12,7 @@ import english from '@/i18n/locales/en/video'
 import { usageCharge } from '../usage'
 
 const refreshUser = vi.hoisted(() => vi.fn(async () => undefined))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAuthenticated: true, refreshUser }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAuthenticated: true, captureSession: () => () => true, refreshUser }) }))
 
 const base = { id: 'a', mode: 'text_to_video', ratio: '16:9', seconds: 7, assets: [], resolution: '768p',
   unit: 'second', price: 0.2, total_cost: 1.4, total_cny: 1.1, available: true } as Variant
@@ -205,6 +205,7 @@ describe('bound media combinations', () => {
       expect(w.find('img').exists()).toBe(false)
       expect(w.text()).toContain('核对账单')
     } else {
+      expect(w.text()).toContain(video.syncingBalance)
       expect(w.get('img').attributes('src')).toContain('data:image/' + kind)
       expect(w.get('a').attributes('download')).toBe(kind === 'jpeg' ? 'image.jpg' : 'image.' + kind)
     }
