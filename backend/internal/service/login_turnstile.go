@@ -28,7 +28,7 @@ func parseLoginAllowlist(raw string) []string {
 
 func normalizeLoginAllowlist(entries []string) ([]string, error) {
 	if len(entries) > 256 {
-		return nil, fmt.Errorf("Turnstile login allowlist supports at most 256 entries")
+		return nil, fmt.Errorf("turnstile login allowlist supports at most 256 entries")
 	}
 	result := make([]string, 0, len(entries))
 	seen := make(map[string]bool)
@@ -39,7 +39,7 @@ func normalizeLoginAllowlist(entries []string) ([]string, error) {
 		} else if prefix, err := netip.ParsePrefix(entry); err == nil && prefix.Bits() > 0 && !prefix.Addr().Is4In6() && prefix == prefix.Masked() {
 			entry = prefix.String()
 		} else {
-			return nil, fmt.Errorf("Turnstile login allowlist entry %d must be an IP or network CIDR with a nonzero prefix", i+1)
+			return nil, fmt.Errorf("turnstile login allowlist entry %d must be an IP or network CIDR with a nonzero prefix", i+1)
 		}
 		if !seen[entry] {
 			result = append(result, entry)
