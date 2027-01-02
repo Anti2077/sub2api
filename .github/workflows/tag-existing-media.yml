@@ -1,0 +1,110 @@
+name: Verify and tag existing media digest ff93afd4
+on:
+  push:
+    branches: [momo/oci-tag-ff93afd4]
+permissions:
+  contents: read
+  packages: write
+  actions: read
+concurrency:
+  group: media-ff93afd4-publish
+  cancel-in-progress: false
+env:
+  SOURCE: ff93afd47dd6f5afd9231ffa9823ba2a63fd03e9
+  TREE: a004bf854b50863dbba8c182809dac9edc682489
+  CONTROL: 1c7fe1cbaeabb9d38ed4e37e15d5e5791a7f908a
+  IMAGE: ghcr.io/anti2077/sub2api
+  VERSION: media-ff93afd47dd6f5afd9231ffa9823ba2a63fd03e9
+  DIGEST: sha256:9618808dc7f82a03f0205a44b0d899ba6a0b2ea6d33abb7eebb917494b77a401
+jobs:
+  promote:
+    if: github.repository == 'Anti2077/sub2api'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Require successful target checks and verified source tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/git/commits/$SOURCE" --jq .tree.sha)" = "$TREE"
+          test "$(gh api "$repo/git/commits/$CONTROL" --jq '.parents[0].sha')" = "$SOURCE"
+          gh api "$repo/actions/runs?event=push&head_sha=$SOURCE&per_page=100" > runs.json
+          for path in backend-ci.yml security-scan.yml; do
+            jq -e --arg sha "$SOURCE" --arg path ".github/workflows/$path" '
+              [.workflow_runs[] | select(.head_sha == $sha and .path == $path and .head_branch == "momo/media-login-20270102")]
+              | max_by(.id) | (.status == "completed" and .conclusion == "success")' runs.json
+          done
+      - name: Require original scans, runtime checks and bound build artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$api/jobs/164987734243" | jq -e --arg c "$CONTROL" '
+            .head_sha == $c and .run_id == 53276088213 and .status == "completed" and
+            (.steps | length == 24) and
+            ([.steps[] | select(.conclusion != "success") | [.name,.conclusion]] ==
+              [["Require successful target checks before tagging","failure"],["Publish single fixed media tag and verify raw index","skipped"]]) and
+            (.steps[8].name == "Verify worker, backend and database startup together on published amd64 digest") and
+            (.steps[9].name == "Scan runtime amd64 HIGH and CRITICAL") and
+            (.steps[10].name == "Pull and verify arm64") and
+            (.steps[11].name == "Scan runtime arm64 HIGH and CRITICAL")'
+          gh api "$api/artifacts/18457695547" | jq -e --arg c "$CONTROL" '.workflow_run.id == 53276088213 and .workflow_run.head_sha == $c'
+          gh api "$api/artifacts/18457695547/zip" > checked.zip
+          echo '95ab0f2064d9661ea0fea39410ac9371deffbe58fafff448b7ba75fcdfe58331  checked.zip' | sha256sum -c -
+          unzip -q checked.zip
+          sha256sum -c SHA256SUMS
+          test "$(cat source.txt)" = "$SOURCE $TREE $IMAGE@$DIGEST"
+          test "sha256:$(sha256sum index.json | cut -d' ' -f1)" = "$DIGEST"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Match original index, manifests and runtime configs
+        run: |
+          set -euo pipefail
+          docker buildx imagetools inspect --raw "$IMAGE@$DIGEST" > live
+          cmp index.json live
+          for arch in amd64 arm64; do
+            child=$(jq -er --arg a "$arch" '[.manifests[]|select(.platform.os=="linux" and .platform.architecture==$a).digest]|select(length==1)|.[0]' index.json)
+            docker buildx imagetools inspect --raw "$IMAGE@$child" > child
+            cmp "$arch.json" child
+            test "sha256:$(sha256sum child | cut -d' ' -f1)" = "$child"
+          done
+          python3 - <<'PY'
+          import json,hashlib,os,urllib.request as http
+          from pathlib import Path
+          with http.urlopen('https://ghcr.io/token?service=ghcr.io&scope=repository:anti2077/sub2api:pull',timeout=25) as r:
+              pull=json.load(r)['token']
+          for arch in ('amd64','arm64'):
+              config=json.loads(Path(arch+'.json').read_bytes())['config']
+              req=http.Request('https://ghcr.io/v2/anti2077/sub2api/blobs/'+config['digest'])
+              req.add_unredirected_header('Authorization','Bearer '+pull)
+              with http.urlopen(req,timeout=30) as r:
+                  assert r.geturl().startswith('https://')
+                  body=r.read()
+              assert len(body)==config['size']
+              assert 'sha256:'+hashlib.sha256(body).hexdigest()==config['digest']
+              doc=json.loads(body)
+              assert doc['os']=='linux' and doc['architecture']==arch
+              labels=doc['config']['Labels']
+              assert labels['org.opencontainers.image.revision']==os.environ['SOURCE']
+              assert labels['org.opencontainers.image.version']==os.environ['VERSION']
+              print(arch,config['digest'],labels['org.opencontainers.image.revision'])
+          PY
+      - name: Tag once without rebuild and verify unchanged index
+        run: |
+          set -euo pipefail
+          test "$VERSION" = "media-$SOURCE"
+          if docker buildx imagetools inspect --raw "$IMAGE:$VERSION" > existing 2>lookup; then
+            cmp index.json existing
+          else
+            grep -Eiq 'not found|manifest unknown|404' lookup
+            docker buildx imagetools create --tag "$IMAGE:$VERSION" "$IMAGE@$DIGEST"
+          fi
+          docker buildx imagetools inspect --raw "$IMAGE:$VERSION" > final
+          cmp index.json final
+          cat source.txt >> "$GITHUB_STEP_SUMMARY"
